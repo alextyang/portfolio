@@ -190,7 +190,13 @@ export function getPrintPlate(imageUrl: string, image: CanvasImageSource, gw: nu
     let plate = plateCache.get(key);
     if (!plate) {
         plate = buildPrintPlate(image, gw, gh, { seed: printSeed(imageUrl) });
-        plateCache.set(key, plate);
+    } else {
+        plateCache.delete(key);
+    }
+    plateCache.set(key, plate);
+    while (plateCache.size > 16) {
+        const oldestKey = plateCache.keys().next().value;
+        if (oldestKey !== undefined) plateCache.delete(oldestKey);
     }
     return plate;
 }
