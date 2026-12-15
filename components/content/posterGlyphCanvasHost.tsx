@@ -14,7 +14,7 @@ import {
     useRef,
     useState,
 } from "react";
-import { GlyphImageHoverNoiseMesh } from "../media/glyphImageHoverNoise";
+import { PrintImageMesh } from "../media/printImage";
 
 type PosterGlyphDescriptor = {
     anchorRef: RefObject<HTMLDivElement | null>;
@@ -22,11 +22,7 @@ type PosterGlyphDescriptor = {
     width: number;
     height: number;
     dpr: number;
-    cellSize: number;
-    hoveredCellSize: number;
-    showGlyphOnHover: boolean;
     keyWhiteToAlpha: boolean;
-    pauseNoiseAnimation: boolean;
     isHovered: boolean;
 };
 
@@ -147,14 +143,12 @@ function RegisteredPosterGlyph({
     if (!layout) return null;
 
     return (
-        <GlyphImageHoverNoiseMesh
+        <PrintImageMesh
             imageUrl={poster.imageUrl}
             width={layout.width}
             height={layout.height}
             resolutionWidth={layout.resolutionWidth}
             resolutionHeight={layout.resolutionHeight}
-            cellSize={poster.cellSize}
-            hoveredCellSize={poster.hoveredCellSize}
             isHovered={poster.isHovered}
             keyWhiteToAlpha={poster.keyWhiteToAlpha}
             position={[
@@ -310,13 +304,10 @@ export function PosterGlyphCanvasHost({ children }: PropsWithChildren) {
 
 function posterDescriptorsMatch(currentDescriptor: PosterGlyphDescriptor, nextDescriptor: PosterGlyphDescriptor) {
     return currentDescriptor.anchorRef === nextDescriptor.anchorRef
-        && currentDescriptor.cellSize === nextDescriptor.cellSize
         && currentDescriptor.dpr === nextDescriptor.dpr
         && currentDescriptor.height === nextDescriptor.height
-        && currentDescriptor.hoveredCellSize === nextDescriptor.hoveredCellSize
         && currentDescriptor.imageUrl === nextDescriptor.imageUrl
         && currentDescriptor.isHovered === nextDescriptor.isHovered
         && currentDescriptor.keyWhiteToAlpha === nextDescriptor.keyWhiteToAlpha
-        && currentDescriptor.showGlyphOnHover === nextDescriptor.showGlyphOnHover
         && currentDescriptor.width === nextDescriptor.width;
 }

@@ -2,7 +2,7 @@
 
 import { CaseStudy } from "@/content/cases";
 import { useEffect, useRef, useState } from "react";
-import GlyphImageHoverNoise from "../media/glyphImageHoverNoise";
+import PrintImage from "../media/printImage";
 import { usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
 
 
@@ -25,7 +25,6 @@ export function CasePoster({
     const initialPosterStateRef = useRef({
         isHovered,
         keyWhiteToAlpha: isAboutSubPage,
-        pauseNoiseAnimation: isAboutSubPage,
     });
     const posterGlyphRegistry = usePosterGlyphRegistry();
     const hoverBackgroundClass = isAboutSubPage ? "hover:after:bg-white/65" : "hover:after:bg-(--hover-bg-color)";
@@ -40,11 +39,7 @@ export function CasePoster({
             width: 300,
             height: 525,
             dpr: 3,
-            cellSize: 16,
-            hoveredCellSize: 6,
-            showGlyphOnHover: false,
             keyWhiteToAlpha: initialPosterStateRef.current.keyWhiteToAlpha,
-            pauseNoiseAnimation: initialPosterStateRef.current.pauseNoiseAnimation,
             isHovered: initialPosterStateRef.current.isHovered,
         });
 
@@ -59,7 +54,6 @@ export function CasePoster({
         posterGlyphRegistry.updatePosterState(caseStudy.slug, {
             isHovered,
             keyWhiteToAlpha: isAboutSubPage,
-            pauseNoiseAnimation: isAboutSubPage,
         });
     }, [caseStudy.slug, isAboutSubPage, isHovered, posterGlyphRegistry]);
 
@@ -133,10 +127,11 @@ export function CasePoster({
                             style={{ width: "100%", height: "100%" }}
                         />
                     ) : (
-                        <GlyphImageHoverNoise
+                        <PrintImage
                             imageUrl={imageUrl}
                             height={525}
                             width={300}
+                            isHovered={isHovered}
                             keyWhiteToAlpha={isAboutSubPage}
                         />
                     )}
