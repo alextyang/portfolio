@@ -15,7 +15,7 @@ const theme = createTheme({ defaultRadius: 0 });
 // light: the page is paper in dark mode too. Keep in step with --print-paper in
 // components/print/print.css.
 export const viewport: Viewport = {
-  themeColor: "#ebedf2",
+  themeColor: "#ecedf2",
 };
 
 export const metadata: Metadata = {

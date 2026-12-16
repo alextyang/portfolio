@@ -20,8 +20,8 @@
   (`poster.png`, or `poster-keyed.png` in video mode); the poster WebGL scene is no longer mounted. Regenerate a case's keyed PNG if its `poster.png` changes.
   Only the two homepage cases (`emails`, `cache`) have one.
 - Printed paper colour: the shader's base paper is rgb(238, 239, 243), but the halftone speckle makes blank paper average
-  rgb(235.3, 236.6, 241.8) (measured on a production build at 1440x900, dpr 1 and 2). The html background, the paper cover
-  (`--print-paper`) and Next's `themeColor` (`#ebedf2`, all schemes, since the page is paper in dark mode too) use that
+  rgb(235.9, 237.1, 242.1) (measured on a production build at 1440x900, dpr 1 and 2). The html background, the paper cover
+  (`--print-paper`) and Next's `themeColor` (`#ecedf2`, all schemes, since the page is paper in dark mode too) use that
   mean so Safari's tab bar, status area and overscroll match. The cover reaches `--print-bleed` (240px) past the viewport
   top and bottom, and the print window reaches `REACH` (240px) past it, so iOS toolbars that float over the page and resize
   it show paper, not raw content. On touch (`pointer: coarse`) browsers a toolbar-sized innerHeight change no longer
