@@ -15,7 +15,8 @@ const BAND = 512;
 // page showing beneath them.
 export const REACH = 240;
 const HALO = 12; // device pixels; wider than the combined filter footprint
-const CACHE_BYTES = 192 * 1024 * 1024;
+const CACHE_BYTES = 192 * 1024 * 1024; // bands kept, including the idle margin
+const VISIBLE_BYTES = 640 * 1024 * 1024; // bands on screen, never dropped
 
 type Band = {
     top: number;
@@ -26,12 +27,19 @@ type Band = {
     uploaded?: DOMRect;
 };
 
-// Snap the band pitch to device pixels, including at fractional zoom. Count
-// both the mirror texture and the printed surface against the cache budget.
+// The print always rasterises at two pixels per CSS pixel, whatever the
+// display. That ties the halftone cell (1.5 raster px) to 0.75 CSS px, so text
+// prints exactly as legibly on a 1x screen as on a Retina one; the browser
+// scales the canvases down to CSS size. Only a screen so large that the
+// visible bands alone exceed VISIBLE_BYTES lowers it. Everything else is
+// budgeted by band count (CACHE_BYTES) instead. Count both the mirror texture
+// and the printed surface.
+export const RASTER = 2;
+
 export function rasterScale(width: number, height: number) {
-    let rows = Math.round(BAND * Math.min(2, devicePixelRatio || 1));
+    let rows = BAND * RASTER;
     const visible = Math.ceil(height / BAND) + 1;
-    while (rows > 1 && visible * bandBytes(width, rows) > CACHE_BYTES) rows--;
+    while (rows > 1 && visible * bandBytes(width, rows) > VISIBLE_BYTES) rows--;
     return rows / BAND;
 }
 
@@ -164,7 +172,8 @@ export class PrintBands {
         const add = (y: number) => {
             if (y >= 0 && y < this.bottom && wanted.size < this.capacity) wanted.add(y);
         };
-        for (let y = first; y < end; y += BAND) add(y);
+        // Bands in view are never budgeted away; only the idle margin is.
+        for (let y = first; y < end; y += BAND) if (y >= 0 && y < this.bottom) wanted.add(y);
         for (let i = 0; i < margin; i += BAND) {
             add(end + i);
             add(first - BAND - i);
