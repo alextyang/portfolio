@@ -89,8 +89,8 @@ export default function LandingHeader({
                         <AnimatedWidthSpan>
                             <WritingText
                                 texts={[
-                                    "scalable web apps.",
-                                    "AI-native internal tools.",
+                                    "humanist web applications.",
+                                    "bespoke tools for artists and organizations.",
                                     "expressive digital experiences.",
                                 ]}
                             />

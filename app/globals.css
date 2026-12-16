@@ -47,6 +47,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: "Baskervville", serif;
+  /* Baskervville defaults to old-style figures; use full-height lining numbers. */
+  font-variant-numeric: lining-nums;
   font-optical-sizing: auto;
   font-style: normal;
   overflow-x: clip;

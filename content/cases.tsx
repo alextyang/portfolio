@@ -34,7 +34,7 @@ export const caseStudies: readonly CaseStudy[] = [
 
         primaryField: "Fullstack",
         fieldTags: ["Backend", "Frontend Integration"],
-        fieldDescription: "Web developer + email production",
+        fieldDescription: "Internal tools + email operations",
 
         toolTags: ["Framework - React, Next.js", "Language - TypeScript", "Styles - TailwindCSS", "Components - MantineUI", "Storage - Airtable", "Integrations - Google Drive, ActiveCampaign, Postmark, Notion, Slack"],
 
@@ -45,8 +45,8 @@ export const caseStudies: readonly CaseStudy[] = [
         coverImageAlt: "",
 
         // For case study page
-        title: "Content Operations App",
-        subtitle: "Designing and building an internal tool that automated Center Centre's email production, supporting 5M sends/month.",
+        title: "Automating Email Production",
+        subtitle: "Cutting hands-on production time by 75% while keeping the team's editing tools and final QA review intact.",
     },
     {
         slug: "cache",
@@ -57,7 +57,7 @@ export const caseStudies: readonly CaseStudy[] = [
 
         primaryField: "Backend",
         fieldTags: ["Backend", "Frontend"],
-        fieldDescription: "Web developer + backend integration",
+        fieldDescription: "Caching + Airtable integration",
 
         toolTags: ["Tools - React, Vite, Airtable, Next.js", "Technology - TypeScript, RESTful, Linux"],
 
@@ -68,8 +68,8 @@ export const caseStudies: readonly CaseStudy[] = [
         coverImageAlt: "",
 
         // For case study page
-        title: "Enrollment Data Cache",
-        subtitle: "Implementing a cache service that anticipates data needs of static websites, and automatically adapts to variation on both sides of the stack.",
+        title: "Preloading Enrollment Data on Static Course Sites",
+        subtitle: "A runtime Airtable proxy that grew into a browser-side snapshot, with the original direct-request path kept as the fallback.",
     },
     {
         slug: "songs",
