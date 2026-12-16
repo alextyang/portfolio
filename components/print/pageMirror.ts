@@ -138,6 +138,19 @@ export class PageMirror {
         ctx.save();
         this.roundedPath(rect, style);
         ctx.clip();
+        const rounded = [style.borderTopLeftRadius, style.borderTopRightRadius,
+            style.borderBottomRightRadius, style.borderBottomLeftRadius].some(value => number(value) > 0);
+        if (rounded && sides.every(([borderStyle, width, color]) =>
+            borderStyle === "solid" && width === style.borderTopWidth && color === style.borderTopColor)) {
+            // Stroke the outer contour and clip its outer half, keeping the full
+            // border width inside the box and continuous around rounded ends.
+            ctx.lineWidth = number(style.borderTopWidth) * 2;
+            ctx.strokeStyle = style.borderTopColor;
+            ctx.stroke();
+            ctx.restore();
+            ctx.restore();
+            return;
+        }
         for (const [borderStyle, width, color, x, y, w, h] of sides) {
             if (borderStyle !== "solid" || !number(width) || transparent(color)) continue;
             ctx.fillStyle = color;
