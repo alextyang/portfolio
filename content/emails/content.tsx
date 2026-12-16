@@ -24,6 +24,8 @@ Talking with the team and leadership, everyone was behind emails schedulable "at
 
 For those reasons, I set out to create a drop-in application that could take over the hands-on aspects of the work. By the end, it had become the most robust and most impactful piece of software I had created.
 
+FIGURE (Gallery of email tool)
+
 # The Scenic Route
 
 
@@ -63,8 +65,6 @@ A routine email: about 1 hour 45 minutes of active work, plus 1 hour 50 minutes 
 Every developer I talked to had the same reaction: this felt like work a machine could be doing.
 
 FIGURE (Comparison of two instances of the same email type | The changes between two instances of the same email were small and systematic. These were effectively programmatic templates, operated by hand.)
-
-FIGURE (Gallery of email tool)
 
 # Turning Manual to Automagically
 
