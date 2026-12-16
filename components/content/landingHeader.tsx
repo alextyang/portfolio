@@ -52,7 +52,8 @@ function AnimatedWidthSpan({ children }: { children: ReactNode }) {
 
 const RESUME_URL = "/AlexanderYang_Resume.pdf";
 
-export type SubPage = "about" | "resume" | "contact";
+// "about" is the legacy name of video mode: old ?p=about links still open it.
+export type SubPage = "video" | "about" | "resume" | "contact";
 
 export default function LandingHeader({
     subPage,
@@ -73,10 +74,11 @@ export default function LandingHeader({
         };
     }, []);
 
-    const showSubPagePanel = subPage !== null;
+    const isVideoMode = subPage === "video" || subPage === "about";
+    // Video mode keeps the plain homepage header; only Resume and Contact replace the intro.
+    const showSubPagePanel = subPage === "resume" || subPage === "contact";
     const introTransitionClass = transitionsReady ? "transition-[max-height,opacity] duration-350 ease-in-out" : "transition-none";
     const navTransitionClass = transitionsReady ? "transition-all" : "transition-none";
-    const panelTransitionClass = transitionsReady ? "transition-all duration-200 ease-in-out" : "transition-none";
     const panelOpacityTransitionClass = transitionsReady ? "transition-opacity duration-150 ease-out" : "transition-none";
     const stackedPanelTransitionClass = transitionsReady ? "transition-[max-height,opacity,margin] duration-250 ease-in-out" : "transition-none";
 
@@ -101,33 +103,19 @@ export default function LandingHeader({
             {/* Temporarily hidden; replace hidden with grid to restore the info links. */}
             <div className="hidden mt-4.5! grid-cols-1 sm:grid-cols-2 mb-1! px-4 md:px-0">
                 <p className="m-0! text-base! font-light! ">
-                    {subPage === 'about' ?
-                        <button type="button" aria-pressed="true" onClick={() => onSubPageChange(null)} className={"inline-block pr-1.75 py-1.5 text-left bg-transparent border-0 font-light " + navTransitionClass + " " + (subPage === "about" ? "opacity-100" : "opacity-60 hover:opacity-100") + " underline cursor-pointer underline-offset-4 font-semibold!"}>About</button>
-                        : <button type="button" aria-pressed="false" onClick={() => onSubPageChange('about')} className={"inline-block pr-1.75 py-1.5 text-left bg-transparent border-0 font-light opacity-60 hover:opacity-100 hover:underline cursor-pointer underline-offset-4 " + navTransitionClass}>About</button>
+                    {isVideoMode ?
+                        <button type="button" aria-pressed="true" onClick={() => onSubPageChange(null)} className={"inline-block pr-1.75 py-1.5 text-left bg-transparent border-0 font-light opacity-100 underline cursor-pointer underline-offset-4 font-semibold! " + navTransitionClass}>Video mode</button>
+                        : <button type="button" aria-pressed="false" onClick={() => onSubPageChange('video')} className={"inline-block pr-1.75 py-1.5 text-left bg-transparent border-0 font-light opacity-60 hover:opacity-100 hover:underline cursor-pointer underline-offset-4 " + navTransitionClass}>Video mode</button>
                     }
                     {subPage === 'resume' ?
                         <button type="button" aria-pressed="true" onClick={() => onSubPageChange(null)} className={"inline-block px-1.75 py-1.5 text-left bg-transparent border-0 font-light opacity-60 hover:opacity-100 underline cursor-pointer underline-offset-4 font-semibold! " + navTransitionClass}>Resume</button>
-                        : <button type="button" aria-pressed="false" onClick={() => onSubPageChange('resume')} className={"inline-block px-1.75 py-1.5 text-left bg-transparent border-0 font-light " + (subPage === "about" ? "opacity-90 font-medium sm:pl-2.25" : "opacity-60 hover:opacity-100") + " hover:underline cursor-pointer underline-offset-4 " + navTransitionClass}>Resume</button>
+                        : <button type="button" aria-pressed="false" onClick={() => onSubPageChange('resume')} className={"inline-block px-1.75 py-1.5 text-left bg-transparent border-0 font-light opacity-60 hover:opacity-100 hover:underline cursor-pointer underline-offset-4 " + navTransitionClass}>Resume</button>
                     }
                     {subPage === 'contact' ?
                         <button type="button" aria-pressed="true" onClick={() => onSubPageChange(null)} className={"inline-block px-1.75 py-1.5 text-left bg-transparent border-0 font-light opacity-60 hover:opacity-100 underline cursor-pointer underline-offset-4 font-semibold! " + navTransitionClass}>Contact</button>
-                        : <button type="button" aria-pressed="false" onClick={() => onSubPageChange('contact')} className={"inline-block px-1.75 py-1.5 text-left bg-transparent border-0 font-light " + (subPage === "about" ? "opacity-90 font-medium" : "opacity-60 hover:opacity-100") + " hover:underline cursor-pointer underline-offset-4 " + navTransitionClass}>Contact</button>
+                        : <button type="button" aria-pressed="false" onClick={() => onSubPageChange('contact')} className={"inline-block px-1.75 py-1.5 text-left bg-transparent border-0 font-light opacity-60 hover:opacity-100 hover:underline cursor-pointer underline-offset-4 " + navTransitionClass}>Contact</button>
                     }
                 </p>
-            </div>
-
-            <div className={"relative mx-0 px-3 md:-mx-4 " + panelTransitionClass + " " + (subPage === 'about' ? 'mt-5 max-h-[46rem] md:max-h-96 opacity-100' : 'mt-0 max-h-0 opacity-100 overflow-hidden')}>
-                <div className={"rounded-lg px-1 py-5 " + panelOpacityTransitionClass + " " + (subPage === 'about' ? 'opacity-100 delay-75' : 'opacity-0')}>
-                    <p className="mt-0!">
-                        I build web apps, internal tooling, and infrastructure to ship polished, impactful experiences and shape effective organizations.
-                    </p>
-                    <p>
-                        While my background is primarily in software, I use an education in design, user experience, and media production to add impactful velocity to collaborations in small and growing teams.
-                    </p>
-                    <p>
-                        Recently, at Center Centre, I cut website development timelines in half (with a component library and encoded design system), streamlined bottom-of-funnel UX (with front-end features and optimization), and saved the team &gt;25 hours a week (with cross-functional internal tools).
-                    </p>
-                </div>
             </div>
 
             <div className={"relative overflow-hidden px-4 md:px-0 " + stackedPanelTransitionClass + " " + ((subPage === 'resume' || subPage === 'contact') ? 'mt-5 max-h-[90rem] sm:max-h-[56rem] opacity-100' : 'mt-0 max-h-0 opacity-0')}>
