@@ -1,6 +1,7 @@
 import { SegmentedContent } from "@/components/content/segmentedContent";
 import { VideoSync } from "@/components/media/videoSync";
-import { Pill, Table } from "@mantine/core";
+import { QualityTag } from "@/components/ui/qualityTag";
+import { Table } from "@mantine/core";
 import Image from "next/image";
 
 export default {
@@ -18,7 +19,7 @@ export default {
         <>
             <SegmentedContent labels={['Landing page', 'Cohort-specific pages']} segments={[
                 (
-                    <div className="relative w-full mt-6">
+                    <div key="video-segment-1" className="relative w-full mt-6">
                         <video
                             src={'/case/cache/home-stage1-page1.mp4'}
                             className="relative left-0 lg:-left-30 rounded-xl w-full sm:max-w-132 lg:max-w-124 shadow-md"
@@ -39,7 +40,7 @@ export default {
                     </div>
                 ),
                 (
-                    <div className="relative w-full mt-6">
+                    <div key="video-segment-2" className="relative w-full mt-6">
                         <video
                             src={'/case/cache/cohort-stage1-page1.mp4'}
                             className="relative left-0 lg:-left-30 rounded-xl w-full sm:max-w-132 lg:max-w-124 shadow-md"
@@ -68,7 +69,7 @@ export default {
         <>
             <SegmentedContent labels={['Landing page', 'Cohort-specific pages']} segments={[
                 (
-                    <div className="relative w-full mt-6">
+                    <div key="video-segment-3" className="relative w-full mt-6">
                         <video
                             src={'/case/cache/home-stage2-page1.mp4'}
                             className="relative left-0 lg:-left-30 rounded-xl w-full sm:max-w-132 lg:max-w-124 shadow-md"
@@ -90,7 +91,7 @@ export default {
                     </div>
                 ),
                 (
-                    <div className="relative w-full mt-6">
+                    <div key="video-segment-4" className="relative w-full mt-6">
                         <video
                             src={'/case/cache/cohort-stage2-page1.mp4'}
                             className="relative left-0 lg:-left-30 rounded-xl w-full sm:max-w-132 lg:max-w-124 shadow-md"
@@ -119,7 +120,7 @@ export default {
         <>
             <SegmentedContent labels={['Landing page', 'Cohort-specific pages']} segments={[
                 (
-                    <div className="relative w-full mt-6">
+                    <div key="video-segment-5" className="relative w-full mt-6">
                         <video
                             src={'/case/cache/home-stage3-page1.mp4'}
                             className="relative left-0 lg:-left-30 rounded-xl w-full sm:max-w-132 lg:max-w-124 shadow-md"
@@ -141,7 +142,7 @@ export default {
                     </div>
                 ),
                 (
-                    <div className="relative w-full mt-6">
+                    <div key="video-segment-6" className="relative w-full mt-6">
                         <video
                             src={'/case/cache/cohort-stage3-page1.mp4'}
                             className="relative left-0 lg:-left-30 rounded-xl w-full sm:max-w-132 lg:max-w-124 shadow-md"
@@ -198,63 +199,63 @@ export default {
                 body: [
                     [
                         'Implementation',
-                        <Pill bg='green' c='white' className=" font-medium">
+                        <QualityTag key="quality-1" quality="green">
                             Simple
-                        </Pill>,
-                        <Pill bg='orange' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-2" quality="orange">
                             Moderate
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-3" quality="green">
                             Simple
-                        </Pill>
+                        </QualityTag>
                     ],
                     [
                         'Added Latency',
-                        <Pill bg='red' c='white' className=" font-medium">
+                        <QualityTag key="quality-4" quality="red">
                             High (5-10s)
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-5" quality="green">
                             None
-                        </Pill>,
-                        <Pill bg='yellow' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-6" quality="yellow">
                             Low (1-3s)
-                        </Pill>
+                        </QualityTag>
                     ],
                     [
                         'Reliability',
-                        <Pill bg='green' c='white' className=" font-medium">
+                        <QualityTag key="quality-7" quality="green">
                             Extremely reliable
-                        </Pill>,
-                        <Pill bg='yellow' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-8" quality="yellow">
                             Risk of out-of-date data
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-9" quality="green">
                             Falls back to direct API calls if downtime
-                        </Pill>,
+                        </QualityTag>,
                     ],
                     [
                         'Regular Maintenance',
-                        <Pill bg='green' c='white' className=" font-medium">
+                        <QualityTag key="quality-10" quality="green">
                             None
-                        </Pill>,
-                        <Pill bg='yellow' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-11" quality="yellow">
                             Risk of regular update needs
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-12" quality="green">
                             Low risk
-                        </Pill>,
+                        </QualityTag>,
                     ],
                     [
                         'Long-term Maintenance',
-                        <Pill bg='green' c='white' className=" font-medium">
+                        <QualityTag key="quality-13" quality="green">
                             None
-                        </Pill>,
-                        <Pill bg='orange' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-14" quality="orange">
                             High risk of long term change
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-15" quality="green">
                             Low risk
-                        </Pill>,
+                        </QualityTag>,
                     ],
                 ]
             }} classNames={{ 'td': 'sans' }} />
@@ -274,63 +275,63 @@ export default {
                 body: [
                     [
                         'Implementation',
-                        <Pill bg='green' c='white' className=" font-medium">
+                        <QualityTag key="quality-16" quality="green">
                             Simple
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-17" quality="green">
                             Simple
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-18" quality="green">
                             Simple
-                        </Pill>,
+                        </QualityTag>,
                     ],
                     [
                         'Added Latency',
-                        <Pill bg='red' c='white' className=" font-medium">
+                        <QualityTag key="quality-19" quality="red">
                             High (5-10s)
-                        </Pill>,
-                        <Pill bg='yellow' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-20" quality="yellow">
                             Low (1-3s)
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-21" quality="green">
                             None
-                        </Pill>,
+                        </QualityTag>,
                     ],
                     [
                         'Reliability',
-                        <Pill bg='green' c='white' className=" font-medium">
+                        <QualityTag key="quality-22" quality="green">
                             Extremely reliable
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-23" quality="green">
                             Falls back to direct API calls if downtime
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-24" quality="green">
                             Same fallback system
-                        </Pill>,
+                        </QualityTag>,
                     ],
                     [
                         'Regular Maintenance',
-                        <Pill bg='green' c='white' className=" font-medium">
+                        <QualityTag key="quality-25" quality="green">
                             None
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-26" quality="green">
                             Low risk
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-27" quality="green">
                             Low risk
-                        </Pill>,
+                        </QualityTag>,
                     ],
                     [
                         'Long-term Maintenance',
-                        <Pill bg='green' c='white' className=" font-medium">
+                        <QualityTag key="quality-28" quality="green">
                             None
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-29" quality="green">
                             Low risk
-                        </Pill>,
-                        <Pill bg='green' c='white' className=" font-medium">
+                        </QualityTag>,
+                        <QualityTag key="quality-30" quality="green">
                             Low risk
-                        </Pill>,
+                        </QualityTag>,
                     ],
                 ]
             }} />
