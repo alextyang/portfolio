@@ -1,5 +1,6 @@
 import { printFragment } from "../media/printFragment";
 import { plateFragment } from "./plate";
+import { risoFragment } from "./riso";
 
 // The first two targets store the top row at v=0. Only the final screen
 // quad is flipped (by the shared print shader), never the uploaded pixels.
@@ -35,6 +36,7 @@ const print = "#define PAGE_PRINT\n" + printFragment.replace("#include <colorspa
 const PAPER_SEED = 7;
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
+export type MediaBox = { rect: DOMRect; radius: number };
 export type Layer = {
     texture: WebGLTexture;
     rect: DOMRect;
@@ -85,6 +87,7 @@ export class PrintGL {
     private readonly mirror;
     private readonly plate;
     private readonly textures = new Set<WebGLTexture>();
+    private soft?: { texture: WebGLTexture; width: number; height: number };
     private gridWidth = 0;
     private gridHeight = 0;
     private grainPasses?: [Pass, Pass];
@@ -95,7 +98,8 @@ export class PrintGL {
     constructor(private readonly gl: GL) {
         this.parallel = gl.getExtension("KHR_parallel_shader_compile");
         // Issue all compile/link requests before querying *any* link status.
-        this.passes = [composite, plateFragment, print].map(source => program(gl, source));
+        this.passes = [composite, plateFragment, print, "#define RISO_SOFT\n" + risoFragment, risoFragment]
+            .map(source => program(gl, source));
         gl.flush();
         this.quad = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
@@ -119,6 +123,8 @@ export class PrintGL {
             }
         }
         this.initPaper(this.passes[2]);
+        this.initPaper(this.passes[4]);
+        gl.uniform1i(this.passes[4].uniform("uSoft"), 2);
         return true;
     }
 
@@ -240,12 +246,85 @@ export class PrintGL {
         return source.videoWidth * source.videoHeight * 4;
     }
 
+    // A live case video fills its output apart from the rounded corners.
+    // Keep the original plate/paper there, but don't shade the interior twice.
+    private edges(width: number, height: number, inset: number) {
+        const gl = this.gl;
+        if (!inset || 2 * inset >= Math.min(width, height)) {
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            return;
+        }
+        gl.enable(gl.SCISSOR_TEST);
+        const strip = (x: number, y: number, w: number, h: number) => {
+            gl.scissor(x, y, w, h);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        };
+        strip(0, 0, width, inset);
+        strip(0, height - inset, width, inset);
+        strip(0, inset, inset, height - 2 * inset);
+        strip(width - inset, inset, inset, height - 2 * inset);
+        gl.disable(gl.SCISSOR_TEST);
+    }
+
+    private riso(source: Layer, media: MediaBox, crop: DOMRect, d: number) {
+        const { gl } = this;
+        const [, , , blur, ink] = this.passes;
+        const { rect: box, radius } = media;
+        const x = Math.round(crop.x * d), y = Math.round(crop.y * d);
+        const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+        const x0 = Math.max(x, Math.floor(box.left * d)), y0 = Math.max(y, Math.floor(box.top * d));
+        const x1 = Math.min(x + width, Math.ceil(box.right * d)), y1 = Math.min(y + height, Math.ceil(box.bottom * d));
+        if (x1 <= x0 || y1 <= y0) return;
+
+        // Include the 18 px ring plus bilinear neighbours. A partial repaint
+        // computes the same 4x4 blocks as a full band. Only storage is reused.
+        const sx = Math.floor((x0 - 20) / 4), sy = Math.floor((y0 - 20) / 4);
+        const sw = Math.ceil((x1 + 20) / 4) - sx, sh = Math.ceil((y1 + 20) / 4) - sy;
+        const soft = this.soft ??= { texture: this.texture(), width: 0, height: 0 };
+        if (sw > soft.width || sh > soft.height) {
+            soft.width = Math.max(sw, soft.width);
+            soft.height = Math.max(sh, soft.height);
+            this.allocate(soft.texture, soft.width, soft.height);
+        }
+        const bindPass = ({ handle, uniform }: Pass) => {
+            gl.useProgram(handle);
+            gl.uniform4f(uniform("uRect"), 0, 0, 1, 1);
+            const r = source.rect;
+            gl.uniform4f(uniform("uSource"), r.x * d, r.y * d, r.width * d, r.height * d);
+            gl.uniform2f(uniform("uSoftOrigin"), sx * 4, sy * 4);
+            gl.uniform4f(uniform("uBox"), box.x * d, box.y * d, box.width * d, box.height * d);
+        };
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, soft.texture, 0);
+        gl.viewport(0, 0, sw, sh);
+        gl.bindTexture(gl.TEXTURE_2D, source.texture);
+        bindPass(blur);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, width, height);
+        gl.activeTexture(gl.TEXTURE2); // Unit 1 belongs to the homepage grain cache.
+        gl.bindTexture(gl.TEXTURE_2D, soft.texture);
+        gl.activeTexture(gl.TEXTURE0);
+        bindPass(ink);
+        gl.uniform2f(ink.uniform("uOutput"), x, y + height);
+        gl.uniform1f(ink.uniform("uRadius"), radius * d);
+        gl.uniform2f(ink.uniform("uSoftRes"), soft.width * 4, soft.height * 4);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x0 - x, y + height - y1, x1 - x0, y1 - y0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.disable(gl.SCISSOR_TEST);
+    }
+
     // Inputs and output are in document CSS pixels. Leave six cells on
     // either side of the crop for the radius-two unsharp mask, Gaussian
     // reconstruction and warp. One cell is 1.5 device pixels: aligning both
     // grid edges to EVEN cells also locks the source sample phase across
     // bands, sub-band repaints and idle strips.
-    draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement, x = 0, y = 0, fullVideo = false) {
+    draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement,
+        { x = 0, y = 0, fullVideo, figures, video }: {
+            x?: number; y?: number; fullVideo?: boolean; figures?: MediaBox[]; video?: MediaBox;
+        } = {}) {
         const { gl } = this;
         const [compose, screen, normalPaper] = this.passes;
         const cell = 1.5 / dpr;
@@ -291,7 +370,9 @@ export class PrintGL {
         gl.uniform4f(screen.uniform("uRect"), 0, 0, 1, 1);
         gl.uniform2f(screen.uniform("uGrid"), gw, gh);
         gl.uniform2f(screen.uniform("uGridOrigin"), ox, oy);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        // The plate also needs its grid margin and the reconstruction kernel.
+        const edge = video ? Math.ceil(video.radius * dpr) + 2 : 0;
+        this.edges(gw, gh, edge ? Math.ceil((edge + 24) / 1.5) : 0);
 
         // Crop in the final viewport, not by clamping the kernel at a seam.
         const crop = [(left - rect.x) / rect.width, 1 - (top - rect.y + h) / rect.height, w / rect.width, h / rect.height];
@@ -303,7 +384,12 @@ export class PrintGL {
         gl.uniform4fv(paper.uniform("uRect"), crop);
         gl.uniform2f(paper.uniform("uGrid"), gw, gh);
         gl.uniform2f(paper.uniform("uGridOrigin"), ox, oy);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        this.edges(width, height, edge);
+
+        // Stills use the original, extended band (already toned and panned).
+        // Live outputs use the current 1:1 composite, including video crop.
+        for (const figure of figures ?? []) this.riso(layers[0], figure, rect, dpr);
+        if (video) this.riso({ texture: this.mirror, rect: new DOMRect(left, top, w, h) }, video, rect, dpr);
 
         // GPU canvas-to-canvas copy, before the WebGL drawing buffer is
         // discarded. No readPixels, encoding or async bitmap lifetime/races.

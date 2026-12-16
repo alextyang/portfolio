@@ -43,4 +43,8 @@
   reapplying it would block the charts again. A new public folder or file type needs a rule entry.
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
-  Image-only levels are applied in the mirror, before the same plate as the surrounding text.
+  Only the rounded interiors of these screenshots and case videos use the sharp riso plate
+  (`components/print/riso.ts`): a 0.42 ink threshold, 5-raster-pixel 45° screen and quarter-scale halo.
+  The mirror applies paper/reverse tone before printing. Extended gutters and document-locked
+  sampling keep the screen and grain continuous across bands and live frames; outlines and text
+  keep the ordinary plate.
