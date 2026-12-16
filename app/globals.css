@@ -177,8 +177,9 @@ code {
 /* Keep the prose measure. Figures use a centered, wider page grid, with
    enough room at the edges for the print contour on small screens. */
 .case-body {
-  --case-rule: rgb(10 10 10 / 30%);
-  --case-line: 1px solid var(--case-rule);
+  /* The halftone breaks even a fully inked 1px rule into dashes. */
+  --case-line-width: 2px;
+  --case-line: var(--case-line-width) solid var(--text-light-large);
   --case-radius: clamp(9px, 1.2vw, 14px);
   --case-available: calc(100vw - 2 * var(--page-x-margin));
   --case-width: min(1100px, var(--case-available));
@@ -240,8 +241,15 @@ code {
   border-radius: var(--case-radius);
 }
 
+/* Live video bounds round out to whole mirror pixels. Leave one at
+   2× so the moving plane never paints over its printed frame. */
+.case-video {
+  --video-inset: 0.5px;
+  padding: var(--video-inset);
+}
+
 .case-video video {
-  border-radius: calc(var(--case-radius) - 1px);
+  border-radius: calc(var(--case-radius) - var(--case-line-width) - var(--video-inset));
 }
 
 .case-portrait {
