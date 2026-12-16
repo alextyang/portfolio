@@ -8,6 +8,18 @@ export type MirrorViewport = {
     dpr: number;
 };
 
+const isElement = (node: Node): node is Element => node.nodeType === 1;
+const isText = (node: Node): node is Text => node.nodeType === 3;
+const isSvg = (element: Element): element is SVGSVGElement => element.localName === "svg";
+const isFrame = (element: Element): element is HTMLIFrameElement => element.localName === "iframe";
+const svgProperties = [
+    "fill", "stroke", "stroke-width", "stroke-opacity", "fill-opacity", "opacity",
+    "color", "font-family", "font-size", "font-style", "font-weight", "font-variant",
+    "letter-spacing", "text-anchor", "dominant-baseline", "visibility", "display",
+    "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin",
+    "paint-order", "vector-effect",
+];
+
 const ignoredTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "CANVAS", "HEAD", "SOURCE"]);
 const number = (value: string) => Number.parseFloat(value) || 0;
 const transparent = (color: string) => color === "transparent" || /^rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(color) || /\/\s*0(?:\.0+)?\s*\)$/.test(color);
@@ -17,6 +29,9 @@ export class PageMirror {
     private readonly ctx = this.canvas.getContext("2d")!;
     private readonly images = new Map<string, HTMLImageElement>();
     private readonly pending = new Map<string, Set<Element>>();
+    private readonly frames = new Map<HTMLIFrameElement, {
+        mirror: PageMirror; document: Document | null; cleanup: () => void; disconnect: () => void;
+    }>();
     private selections: DOMRect[] = [];
     private viewport!: MirrorViewport;
     private styles = new WeakMap<Element, CSSStyleDeclaration>();
@@ -29,7 +44,7 @@ export class PageMirror {
     private style(element: Element) {
         let style = this.styles.get(element);
         if (!style) {
-            style = getComputedStyle(element);
+            style = element.ownerDocument.defaultView!.getComputedStyle(element);
             this.styles.set(element, style);
         }
         return style;
@@ -53,7 +68,7 @@ export class PageMirror {
         ctx.clearRect(0, 0, width, height);
         ctx.setTransform(viewport.dpr, 0, 0, viewport.dpr,
             -viewport.left * viewport.dpr, -viewport.top * viewport.dpr);
-        this.selections = selectionRects();
+        this.selections = selectionRects(root.ownerDocument);
         this.paintElement(root, 1);
         return this.canvas;
     }
@@ -121,22 +136,52 @@ export class PageMirror {
     }
 
     private paintReplaced(element: Element, rect: DOMRect, style: CSSStyleDeclaration) {
+        if (element.localName === "canvas") {
+            const canvas = element as HTMLCanvasElement;
+            this.paintMedia(canvas, canvas.width, canvas.height, rect, style, false);
+            return;
+        }
         let source = "";
-        const frame = element instanceof HTMLIFrameElement;
+        const frame = isFrame(element);
         if (frame) {
             this.roundedPath(rect, style);
             this.ctx.fillStyle = "white"; // white on the plate means uninked paper
             this.ctx.fill();
+            const nested = this.frames.get(element);
+            if (nested?.document?.documentElement) {
+                const left = rect.left + element.clientLeft, top = rect.top + element.clientTop;
+                const v = this.viewport;
+                const x = Math.max(left, v.left), y = Math.max(top, v.top);
+                const right = Math.min(left + element.clientWidth, v.left + v.width);
+                const bottom = Math.min(top + element.clientHeight, v.top + v.height);
+                if (right > x && bottom > y) {
+                    const canvas = nested.mirror.paint({
+                        left: x - left, top: y - top, width: right - x, height: bottom - y, dpr: v.dpr,
+                    }, nested.document.documentElement);
+                    this.ctx.save();
+                    this.roundedPath(rect, style);
+                    this.ctx.clip();
+                    this.ctx.drawImage(canvas, x, y, right - x, bottom - y);
+                    this.ctx.restore();
+                }
+                return;
+            }
             source = element.dataset.printStill || "";
-        } else if (element instanceof HTMLImageElement) {
-            source = element.currentSrc || element.src;
-        } else if (element instanceof SVGSVGElement) {
+        } else if (element.localName === "img") {
+            source = (element as HTMLImageElement).currentSrc || (element as HTMLImageElement).src;
+        } else if (isSvg(element)) {
             const svg = element.cloneNode(true) as SVGSVGElement;
             svg.setAttribute("width", String(rect.width));
             svg.setAttribute("height", String(rect.height));
-            svg.style.color = style.color;
-            svg.style.stroke = style.stroke;
-            svg.style.fill = style.fill;
+            // Class-based rules belong to the source document, not the SVG image.
+            const originals = [element, ...element.querySelectorAll("*")];
+            const copies = [svg, ...svg.querySelectorAll("*")];
+            originals.forEach((node, index) => {
+                const computed = this.style(node);
+                for (const property of svgProperties) {
+                    (copies[index] as SVGElement).style.setProperty(property, computed.getPropertyValue(property));
+                }
+            });
             const markup = new XMLSerializer().serializeToString(svg);
             source = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
         } else return;
@@ -174,7 +219,7 @@ export class PageMirror {
     }
 
     private pseudo(element: Element, parent: DOMRect, name: string) {
-        const style = getComputedStyle(element, name);
+        const style = element.ownerDocument.defaultView!.getComputedStyle(element, name);
         if (style.content === "none" || style.content === "normal" || style.display === "none" ||
             transparent(style.backgroundColor)) return;
         const left = number(style.left), top = number(style.top);
@@ -192,22 +237,24 @@ export class PageMirror {
     private marker(element: HTMLLIElement, rect: DOMRect, style: CSSStyleDeclaration) {
         const type = style.listStyleType;
         if (type === "none") return;
-        const marker = getComputedStyle(element, "::marker");
+        const marker = element.ownerDocument.defaultView!.getComputedStyle(element, "::marker");
         const ctx = this.ctx;
         ctx.save();
         ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
         ctx.fillStyle = marker.color;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-        const index = element.parentElement instanceof HTMLOListElement
-            ? element.parentElement.start + Array.from(element.parentElement.children).indexOf(element) : 1;
+        const index = element.parentElement?.localName === "ol"
+            ? (element.parentElement as HTMLOListElement).start + Array.from(element.parentElement.children).indexOf(element) : 1;
         const glyph = type === "disc" ? "•" : type === "circle" ? "◦" : type === "square" ? "▪" : index + ".";
         ctx.fillText(glyph, rect.left - 6, rect.top + (number(style.lineHeight) || number(style.fontSize)) / 2);
         ctx.restore();
     }
 
     private paintElement(element: Element, parentOpacity: number, underline?: CSSStyleDeclaration) {
-        if (ignoredTags.has(element.tagName) || element.hasAttribute("data-page-print-overlay")) return;
+        if ((ignoredTags.has(element.tagName) &&
+            !(element.localName === "canvas" && element.ownerDocument !== document)) ||
+            element.hasAttribute("data-page-print-overlay")) return;
         const style = this.style(element);
         if (style.display === "none" || style.contentVisibility === "hidden") return;
         const opacity = parentOpacity * Number(style.opacity);
@@ -221,8 +268,8 @@ export class PageMirror {
         const visible = style.visibility === "visible";
         ctx.save();
         ctx.globalAlpha = opacity;
-        if (visible && element !== document.body && this.intersects(rect)) this.paintBox(rect, style);
-        if (visible && element instanceof HTMLLIElement) this.marker(element, rect, style);
+        if (visible && element !== element.ownerDocument.body && this.intersects(rect)) this.paintBox(rect, style);
+        if (visible && element.localName === "li") this.marker(element as HTMLLIElement, rect, style);
         // Clip each axis independently: the animated headline and dashed label
         // both have overflow clipping that a plain text walk would lose.
         const clipX = /hidden|clip|scroll|auto/.test(style.overflowX);
@@ -234,7 +281,7 @@ export class PageMirror {
                 clipX ? rect.width : v.width, clipY ? rect.height : v.height);
             ctx.clip();
         }
-        if (visible && element !== document.body) this.pseudo(element, rect, "::before");
+        if (visible && element !== element.ownerDocument.body) this.pseudo(element, rect, "::before");
         if (visible && this.intersects(rect)) {
             this.paintReplaced(element, rect, style);
             // In streamed home markup the post-hydration image may not exist yet.
@@ -245,19 +292,19 @@ export class PageMirror {
             }
         }
         const decoration = style.textDecorationLine.includes("underline") ? style : underline;
-        if (!(element instanceof SVGSVGElement || element instanceof HTMLIFrameElement)) {
-            const children = Array.from(element.childNodes).filter(n => !(n instanceof Element && this.separate.has(n)));
-            const z = (node: Node) => node instanceof Element ? number(this.style(node).zIndex) : 0;
+        if (!(isSvg(element) || isFrame(element))) {
+            const children = Array.from(element.childNodes).filter(n => !(isElement(n) && this.separate.has(n)));
+            const z = (node: Node) => isElement(node) ? number(this.style(node).zIndex) : 0;
             // Stable ordering preserves inline text and sibling order for equal z.
             children.sort((a, b) => z(a) - z(b));
-            let after = visible && element !== document.body;
+            let after = visible && element !== element.ownerDocument.body;
             for (const child of children) {
                 if (after && z(child) > 0) {
                     this.pseudo(element, rect, "::after");
                     after = false;
                 }
-                if (child instanceof Element) this.paintElement(child, opacity, decoration);
-                else if (visible && child instanceof Text) this.paintText(child, style, opacity, decoration);
+                if (isElement(child)) this.paintElement(child, opacity, decoration);
+                else if (visible && isText(child)) this.paintText(child, style, opacity, decoration);
             }
             if (after) this.pseudo(element, rect, "::after");
         }
@@ -276,7 +323,7 @@ export class PageMirror {
         const metrics = ctx.measureText("Mg");
         const ascent = metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent;
         const descent = metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent;
-        const range = document.createRange();
+        const range = node.ownerDocument.createRange();
         range.selectNodeContents(node);
         // Selection is painted after ancestor boxes, directly behind its text.
         for (const line of range.getClientRects()) {
@@ -326,16 +373,92 @@ export class PageMirror {
         }
     }
 
+    // Called only during layout indexing; scrolling reuses the existing tiles.
+    syncFrames(root: Element) {
+        const current = new Set(root.querySelectorAll("iframe"));
+        for (const [frame, state] of this.frames) {
+            if (!current.has(frame)) {
+                state.cleanup();
+                state.disconnect();
+                state.mirror.dispose();
+                this.frames.delete(frame);
+            }
+        }
+        for (const frame of current) {
+            if (this.frames.has(frame)) continue;
+            const state = {
+                mirror: new PageMirror(() => this.invalidate(frame)),
+                document: null as Document | null,
+                cleanup: () => {},
+                disconnect: () => {},
+            };
+            const attach = () => {
+                state.disconnect();
+                state.mirror.dispose();
+                state.document = null;
+                try {
+                    const doc = frame.contentDocument;
+                    if (doc?.documentElement && doc.defaultView) {
+                        state.document = doc;
+                        const borrowedFonts = new Set<FontFace>();
+                        const dirty = () => {
+                            // Canvas text uses the parent document's font set.
+                            doc.fonts.forEach(face => {
+                                if (!document.fonts.has(face)) {
+                                    document.fonts.add(face);
+                                    borrowedFonts.add(face);
+                                }
+                            });
+                            this.invalidate(frame);
+                        };
+                        const mutations = new MutationObserver(dirty);
+                        mutations.observe(doc.documentElement, {
+                            subtree: true, childList: true, characterData: true, attributes: true,
+                        });
+                        const resize = new ResizeObserver(dirty);
+                        resize.observe(doc.documentElement);
+                        const events = ["pointerover", "pointerout", "focusin", "focusout", "scroll", "load"];
+                        events.forEach(type => doc.addEventListener(type, dirty, true));
+                        doc.defaultView.addEventListener("resize", dirty);
+                        doc.fonts.addEventListener("loadingdone", dirty);
+                        void doc.fonts.ready.then(() => {
+                            if (state.document === doc) dirty();
+                        });
+                        state.disconnect = () => {
+                            mutations.disconnect();
+                            resize.disconnect();
+                            events.forEach(type => doc.removeEventListener(type, dirty, true));
+                            doc.defaultView?.removeEventListener("resize", dirty);
+                            doc.fonts.removeEventListener("loadingdone", dirty);
+                            borrowedFonts.forEach(face => document.fonts.delete(face));
+                        };
+                    }
+                } catch { /* Cross-origin frames retain their still fallback. */ }
+                this.invalidate(frame);
+            };
+            frame.addEventListener("load", attach);
+            state.cleanup = () => frame.removeEventListener("load", attach);
+            this.frames.set(frame, state);
+            attach();
+        }
+    }
+
     dispose() {
+        for (const state of this.frames.values()) {
+            state.cleanup();
+            state.disconnect();
+            state.mirror.dispose();
+        }
+        this.frames.clear();
         for (const image of this.images.values()) image.onload = image.onerror = null;
         this.images.clear();
         this.pending.clear();
     }
 }
 
-export function selectionRects() {
+export function selectionRects(doc: Document = document) {
     const rects: DOMRect[] = [];
-    const selection = window.getSelection();
+    const selection = doc.getSelection();
     if (selection && !selection.isCollapsed) {
         for (let i = 0; i < selection.rangeCount; i++) {
             rects.push(...selection.getRangeAt(i).getClientRects());
