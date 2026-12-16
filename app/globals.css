@@ -545,6 +545,11 @@ code {
   stroke-width: 1.5;
 }
 
+/* Focus lands on a page after a turn only to move the reading position; no ring needed. */
+.case-carousel-slide:focus {
+  outline: none;
+}
+
 .case-carousel-slide.is-inactive {
   display: none;
 }
