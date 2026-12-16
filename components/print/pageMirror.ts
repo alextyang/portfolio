@@ -1,6 +1,22 @@
 import { LINING_FAMILY } from "./liningDigits";
 import type { MediaBox } from "./printGL";
 
+// WebKit accepts ctx.filter but draws unfiltered. Test once by drawing.
+let canvasFilters: boolean | undefined;
+function filtersApply() {
+    if (canvasFilters === undefined) {
+        const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        if (!ctx) return canvasFilters = false;
+        ctx.canvas.width = ctx.canvas.height = 1;
+        ctx.filter = "grayscale(1)";
+        ctx.fillStyle = "#f00";
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g] = ctx.getImageData(0, 0, 1, 1).data;
+        canvasFilters = r < 200 && g > 20;
+    }
+    return canvasFilters;
+}
+
 // The original DOM supplies layout, selection and hit testing. Rasterize
 // only the requested transparent patch, in client coordinates.
 export type MirrorViewport = {
@@ -256,6 +272,7 @@ export class PageMirror {
             this.figures.push({
                 rect: new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height),
                 radius: number(style.borderTopLeftRadius),
+                tone: filtersApply() ? 0 : figure.dataset.printFigure === "reverse" ? 2 : 1,
             });
         }
         this.paintMedia(image, image.naturalWidth, image.naturalHeight, box, style, frame, figure?.dataset.printFigure);

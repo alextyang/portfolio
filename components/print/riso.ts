@@ -13,6 +13,7 @@ uniform float uRadius;
 const float uThresh = 0.42;
 const float uPitch = 5.0;
 uniform float uSeed;
+uniform float uTone;       // 0: already toned (or video), 1: paper, 2: reverse
 uniform vec3  uInk;       // linear ink transmittance relative to paper
 uniform vec3  uPaper;     // linear paper colour
 
@@ -44,7 +45,16 @@ vec3 source(vec2 p) {
     vec2 v = p - uBox.xy;
     if (any(lessThan(v, vec2(0.0))) || any(greaterThanEqual(v, uBox.zw))) return vec3(1.0);
     vec4 c = texture2D(uSrc, (p - uSource.xy) / uSource.zw);
-    return c.rgb + (1.0 - c.a);
+    vec3 s = c.rgb + (1.0 - c.a);
+    // The mirror's CSS tone, for browsers whose canvas ignores ctx.filter
+    // (WebKit): each filter primitive in sRGB, clamped after each step.
+    if (uTone > 1.5) {
+        s = vec3(dot(s, vec3(0.2126, 0.7152, 0.0722)));
+        s = clamp((clamp(s * 1.35, 0.0, 1.0) - 0.5) * 1.45 + 0.5, 0.0, 1.0);
+    } else if (uTone > 0.5) {
+        s = clamp((s * 0.9 - 0.5) * 1.25 + 0.5, 0.0, 1.0);
+    }
+    return s;
 }
 // Ink density: darkness plus a share of chroma, so saturated chips print
 // solid and pale tints print as screen, preserving luminance order.

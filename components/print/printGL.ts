@@ -36,7 +36,7 @@ const print = "#define PAGE_PRINT\n" + printFragment.replace("#include <colorspa
 const PAPER_SEED = 7;
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
-export type MediaBox = { rect: DOMRect; radius: number };
+export type MediaBox = { rect: DOMRect; radius: number; tone?: number };
 export type Layer = {
     texture: WebGLTexture;
     rect: DOMRect;
@@ -293,6 +293,7 @@ export class PrintGL {
             gl.uniform4f(uniform("uSource"), r.x * d, r.y * d, r.width * d, r.height * d);
             gl.uniform2f(uniform("uSoftOrigin"), sx * 4, sy * 4);
             gl.uniform4f(uniform("uBox"), box.x * d, box.y * d, box.width * d, box.height * d);
+            gl.uniform1f(uniform("uTone"), media.tone ?? 0);
         };
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, soft.texture, 0);
