@@ -83,10 +83,6 @@ export class PrintGL {
     private readonly textures = new Set<WebGLTexture>();
     private gridWidth = 0;
     private gridHeight = 0;
-    private cell = 0;
-    private width = 0;
-    private height = 0;
-    private dpr = 0;
 
     constructor(private readonly gl: GL) {
         this.parallel = gl.getExtension("KHR_parallel_shader_compile");
@@ -162,30 +158,34 @@ export class PrintGL {
         return source.videoWidth * source.videoHeight * 4;
     }
 
-    resize(width: number, height: number, dpr: number) {
-        const gl = this.gl;
-        this.width = width;
-        this.height = height;
-        this.dpr = dpr;
-        gl.canvas.width = Math.round(width * dpr);
-        gl.canvas.height = Math.round(height * dpr);
-        this.cell = Math.max(0.75, 1.5 / dpr);
-        this.gridWidth = Math.ceil(width / this.cell) + 3;
-        this.gridHeight = Math.ceil(height / this.cell) + 3;
-        this.allocate(this.mirror, Math.ceil(this.gridWidth * this.cell * dpr), Math.ceil(this.gridHeight * this.cell * dpr));
-        this.allocate(this.plate, this.gridWidth, this.gridHeight);
-    }
-
-    draw(layers: Layer[], x: number, y: number) {
-        const { gl, width, height, dpr, cell, gridWidth: gw, gridHeight: gh } = this;
+    // Inputs and output are in document CSS pixels. Leave six cells on
+    // either side of the crop for the radius-two unsharp mask, Gaussian
+    // reconstruction and warp. One cell is 1.5 device pixels: aligning both
+    // grid edges to EVEN cells also locks the source sample phase across
+    // bands, sub-band repaints and idle strips.
+    draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement, x = 0, y = 0) {
+        const { gl } = this;
         const [compose, screen, paper] = this.passes;
-        const ox = Math.floor(x / cell) - 1, oy = Math.floor(y / cell) - 1;
-        const left = ox * cell - x, top = oy * cell - y;
+        const cell = 1.5 / dpr;
+        const ox = 2 * Math.floor(rect.x / (2 * cell)) - 6;
+        const oy = 2 * Math.floor(rect.y / (2 * cell)) - 6;
+        const gw = 2 * Math.ceil(rect.width / (2 * cell)) + 14;
+        const gh = 2 * Math.ceil(rect.height / (2 * cell)) + 14;
+        const left = ox * cell, top = oy * cell;
         const w = gw * cell, h = gh * cell;
+        const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+        if (gl.canvas.width !== width) gl.canvas.width = width;
+        if (gl.canvas.height !== height) gl.canvas.height = height;
+        if (this.gridWidth !== gw || this.gridHeight !== gh) {
+            this.gridWidth = gw;
+            this.gridHeight = gh;
+            this.allocate(this.mirror, gw * 1.5, gh * 1.5);
+            this.allocate(this.plate, gw, gh);
+        }
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.mirror, 0);
-        gl.viewport(0, 0, Math.ceil(w * dpr), Math.ceil(h * dpr));
+        gl.viewport(0, 0, gw * 1.5, gh * 1.5);
         gl.clearColor(1, 1, 1, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND);
@@ -215,10 +215,16 @@ export class PrintGL {
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.useProgram(paper.handle);
         gl.bindTexture(gl.TEXTURE_2D, this.plate);
-        gl.uniform4f(paper.uniform("uRect"), left / width, 1 - (top + h) / height, w / width, h / height);
+        // Crop in the final viewport, not by clamping the kernel at a seam.
+        gl.uniform4f(paper.uniform("uRect"), (left - rect.x) / rect.width, 1 - (top - rect.y + h) / rect.height,
+            w / rect.width, h / rect.height);
         gl.uniform2f(paper.uniform("uGrid"), gw, gh);
         gl.uniform2f(paper.uniform("uGridOrigin"), ox, oy);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        // GPU canvas-to-canvas copy, before the WebGL drawing buffer is
+        // discarded. No readPixels, encoding or async bitmap lifetime/races.
+        canvas.getContext("2d", { alpha: false })!.drawImage(gl.canvas, x, y);
     }
 
     dispose() {

@@ -1,46 +1,53 @@
+import { rasterScale } from "./printBands";
 import { getGL, PrintGL } from "./printGL";
 import { PrintLayers } from "./printLayers";
 
-const counters = () => ({ mirrorMs: 0, tilesPainted: 0, bytesUploaded: 0 });
+const counters = () => ({ mirrorMs: 0, tilesPainted: 0, bytesUploaded: 0, bandsPrinted: 0, livePrinted: 0 });
 const debug = () => new URLSearchParams(location.search).get("stats") === "1";
 
-export function startPrint(canvas: HTMLCanvasElement, unavailable: () => void) {
+export function startPrint(canvas: HTMLCanvasElement) {
     const events = new AbortController();
     const { signal } = events;
+    const host = canvas.parentElement!;
+    const hasIdle = typeof window.requestIdleCallback === "function" && typeof window.cancelIdleCallback === "function";
     const gl = getGL(canvas);
     let gpu: PrintGL | undefined;
     let layers: PrintLayers | undefined;
-    let frameId = 0, idleId = 0;
+    let frameId = 0, idleId = 0, scrollTimer = 0;
     let first = 0, frames = 0, lastLog = 0;
     let width = 0, height = 0, dpr = 0;
     let shaders = false, fonts = false, lost = false, stopped = false;
-    let stats = debug(), checkAnimations = true, restoring = false;
+    let stats = debug(), checkAnimations = true;
     const animated = new Set<Element>();
 
     function wake() {
         if (!frameId && !signal.aborted && !lost && !stopped) frameId = requestAnimationFrame(frame);
     }
 
+    function cancelWarm() {
+        if (!idleId) return;
+        if (hasIdle) window.cancelIdleCallback(idleId);
+        else cancelAnimationFrame(idleId);
+        idleId = 0;
+    }
+
     function release() {
         cancelAnimationFrame(frameId);
-        if (window.cancelIdleCallback) window.cancelIdleCallback(idleId);
-        else clearTimeout(idleId);
-        frameId = idleId = 0;
+        clearTimeout(scrollTimer);
+        cancelWarm();
+        frameId = scrollTimer = 0;
         layers?.dispose();
         gpu?.dispose();
         layers = gpu = undefined;
         shaders = false;
-        canvas.style.visibility = "hidden";
+        host.style.visibility = "hidden";
     }
 
     function startupFailure(error: unknown) {
         if (gl?.isContextLost()) return;
         stopped = true;
         release();
-        if (!first && !restoring) {
-            console.warn("Page print WebGL unavailable; showing the normal page.", error);
-            unavailable();
-        } else console.warn("Page print could not restore; retaining paper.", error);
+        console.warn("Page print WebGL unavailable; retaining paper.", error);
     }
 
     function compile() {
@@ -54,19 +61,39 @@ export function startPrint(canvas: HTMLCanvasElement, unavailable: () => void) {
     }
 
     function prefetch() {
-        if (idleId || !layers || lost || signal.aborted) return;
-        const next = () => {
+        if (idleId || scrollTimer || !layers || lost || signal.aborted) return;
+        const next = (deadline?: IdleDeadline) => {
             idleId = 0;
+            if (scrollTimer || !layers || lost || signal.aborted) return;
             const cost = counters();
-            if (!layers?.warm(cost)) return;
-            if (stats) {
-                canvas.dataset.printPreload = JSON.stringify(cost);
-                console.debug("[page-print] preload", cost);
+            const start = performance.now();
+            // Safari: yield after each short strip. Keep the strip size
+            // stable to reuse GL targets instead of reallocating each frame.
+            const sliced = !deadline || deadline.timeRemaining() < 4;
+            try {
+                if (!layers.warm(cost, sliced ? start + 4 : Infinity)) return;
+            } catch (error) {
+                console.warn("Page print could not warm a strip; retaining paper.", error);
+                return;
             }
+            const elapsed = performance.now() - start;
+            if (stats) host.dataset.printPreload = JSON.stringify({ ...cost, elapsed, sliced });
             prefetch();
         };
-        idleId = window.requestIdleCallback
-            ? window.requestIdleCallback(next, { timeout: 100 }) : window.setTimeout(next, 16);
+        idleId = hasIdle
+            ? window.requestIdleCallback(next, { timeout: 150 })
+            : requestAnimationFrame(() => next());
+    }
+
+    function scroll() {
+        cancelWarm();
+        clearTimeout(scrollTimer);
+        scrollTimer = window.setTimeout(() => {
+            scrollTimer = 0;
+            prefetch();
+        }, 150);
+        // No frame, layout scan or GL work for scrolling a static page.
+        layers?.scroll();
     }
 
     function animate() {
@@ -105,46 +132,48 @@ export function startPrint(canvas: HTMLCanvasElement, unavailable: () => void) {
         if (!fonts || !innerWidth || !innerHeight) return;
         const cost = counters();
         try {
-            const ratio = Math.min(2, devicePixelRatio || 1);
+            const ratio = rasterScale(innerWidth, innerHeight);
             if (!layers || width !== innerWidth || height !== innerHeight || dpr !== ratio) {
                 width = innerWidth;
                 height = innerHeight;
                 dpr = ratio;
-                layers ??= new PrintLayers(gpu, wake);
-                layers.resize(width, height, dpr);
+                layers?.dispose();
+                layers = new PrintLayers(gpu, wake, host, width, height, dpr);
             }
             layers.render(cost, updateAnimations());
             if (gl.isContextLost()) return;
+            prefetch();
+            if (!cost.bandsPrinted && !cost.livePrinted) return;
             if (!first) first = performance.now();
-            if (canvas.style.visibility !== "visible") canvas.style.visibility = "visible";
+            if (host.style.visibility !== "visible") host.style.visibility = "visible";
             frames++;
             if (stats) {
                 const data = { firstPrintMs: first, ...cost, frames };
-                canvas.dataset.printStats = JSON.stringify(data);
+                host.dataset.printStats = JSON.stringify(data);
                 const now = performance.now();
                 if (frames === 1 || now - lastLog > 1000) {
                     console.info("[page-print]", data);
                     lastLog = now;
                 }
             }
-            prefetch();
         } catch (error) {
             // A transient page/media error must not expose the underlying DOM.
-            canvas.style.visibility = "hidden";
+            host.style.visibility = "hidden";
             console.warn("Page print skipped a frame; retaining paper.", error);
         }
     }
 
     function reset() {
-        layers?.reset();
+        layers?.dispose();
+        layers = undefined;
         animate();
     }
 
     const observer = new MutationObserver(records => {
         for (const record of records) {
             const target = record.target instanceof Element ? record.target : record.target.parentElement;
-            if (!target || target === canvas) continue;
-            if (record.type === "childList" || record.attributeName === "class" ||
+            if (!target || !target.isConnected || host.contains(target)) continue;
+            if (record.type === "childList" || record.type === "characterData" || record.attributeName === "class" ||
                 target.getAttribute("role") === "tooltip") layers?.layout();
             if (target !== document.body || record.type !== "childList") layers?.invalidate(target);
             animate();
@@ -154,7 +183,7 @@ export function startPrint(canvas: HTMLCanvasElement, unavailable: () => void) {
     const resize = new ResizeObserver(() => layers?.layout());
     resize.observe(document.body);
 
-    window.addEventListener("scroll", wake, { passive: true, signal });
+    window.addEventListener("scroll", scroll, { passive: true, signal });
     window.addEventListener("resize", reset, { signal });
     document.addEventListener("selectionchange", () => layers?.selection(), { signal });
     document.fonts.addEventListener("loadingdone", reset, { signal });
@@ -164,7 +193,7 @@ export function startPrint(canvas: HTMLCanvasElement, unavailable: () => void) {
     for (const type of ["pointerover", "pointerout", "focusin", "focusout", "load", "loadeddata", "play", "pause", "seeked"]) {
         document.addEventListener(type, event => {
             const target = event.target;
-            if (!(target instanceof Element) || target === canvas) return;
+            if (!(target instanceof Element) || host.contains(target)) return;
             if (type.startsWith("pointer") || type.startsWith("focus")) {
                 const interactive = target.closest('a, button, label, input, [role=button], [tabindex], .cursor-pointer, [class*="hover:"]');
                 if (interactive) layers?.invalidate(interactive);
@@ -176,7 +205,6 @@ export function startPrint(canvas: HTMLCanvasElement, unavailable: () => void) {
     canvas.addEventListener("webglcontextlost", event => {
         event.preventDefault();
         lost = true;
-        restoring = true;
         release();
     }, { signal });
     canvas.addEventListener("webglcontextrestored", () => {
@@ -197,7 +225,7 @@ export function startPrint(canvas: HTMLCanvasElement, unavailable: () => void) {
     return {
         navigate() {
             stats = debug() || stats;
-            canvas.style.visibility = "hidden";
+            host.style.visibility = "hidden";
             // Drop old route image and decoder references as well as its tiles.
             layers?.dispose();
             layers = undefined;
