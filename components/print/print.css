@@ -1,3 +1,22 @@
+/* Canvas text ignores font-variant-numeric, so the print mirror would set Baskervville's
+   old-style figures. These digits-only copies (SIL OFL, see public/fonts) make its lining
+   figures the default; the mirror lists this family first for lining text. */
+@font-face {
+  font-family: "Baskervville Lining";
+  src: url("/fonts/baskervville-lining.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  unicode-range: U+0030-0039;
+}
+
+@font-face {
+  font-family: "Baskervville Lining";
+  src: url("/fonts/baskervville-lining-italic.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: italic;
+  unicode-range: U+0030-0039;
+}
+
 /* Never depend on the GPU to hide the source document. Keep the source
    hit-testable, including when the print context is being restored. */
 html[data-print] {

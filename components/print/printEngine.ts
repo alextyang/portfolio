@@ -317,6 +317,9 @@ export function startPrint(canvas: HTMLCanvasElement) {
         wake();
     };
     const deadline = window.setTimeout(ready, 1500);
+    // Only the canvas uses the lining-figure digits, so nothing else would load them.
+    void document.fonts.load('400 16px "Baskervville Lining"', "0123456789");
+    void document.fonts.load('italic 400 16px "Baskervville Lining"', "0123456789");
     void document.fonts.ready.then(ready);
     compile();
 

@@ -28,6 +28,12 @@ const textInkExponent = 3;
 const textColors = new Map<string, number[]>();
 let textColorContext: CanvasRenderingContext2D | null = null;
 
+// Canvas text ignores font-variant-numeric; put the lining-figure Baskervville digits first.
+function canvasFamily(style: CSSStyleDeclaration) {
+    return style.fontFamily.includes("Baskervville") && style.fontVariantNumeric.includes("lining-nums")
+        ? `"Baskervville Lining", ${style.fontFamily}` : style.fontFamily;
+}
+
 function textInk(color: string, opacity: number) {
     let rgba = textColors.get(color);
     if (!rgba) {
@@ -304,7 +310,7 @@ export class PageMirror {
         const marker = element.ownerDocument.defaultView!.getComputedStyle(element, "::marker");
         const ctx = this.ctx;
         ctx.save();
-        ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        ctx.font = `${style.fontWeight} ${style.fontSize} ${canvasFamily(style)}`;
         ctx.fillStyle = marker.color;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
@@ -379,7 +385,7 @@ export class PageMirror {
         const text = node.data;
         if (!text.trim()) return;
         const ctx = this.ctx;
-        ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${canvasFamily(style)}`;
         ctx.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
         ctx.fontKerning = "normal";
         ctx.textBaseline = "alphabetic";
