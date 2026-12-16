@@ -463,3 +463,128 @@ code {
   display: block;
   color: var(--text-light);
 }
+
+/* Case-study steps in <!-- carousel --> … <!-- /carousel -->: one step shows at a time.
+   Each edge strip spans the carousel's height; its button sticks to the viewport so the
+   repeated "Page N →" text stays beside the reader. */
+.case-carousel {
+  --edge-width: 2.75rem;
+  position: relative;
+  margin-top: 2.25rem;
+}
+
+.case-carousel-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--edge-width);
+  overflow: clip;
+  z-index: 20;
+}
+
+.case-carousel-edge.is-right {
+  right: calc((100% - 100vw) / 2);
+}
+
+.case-carousel-edge.is-left {
+  left: calc((100% - 100vw) / 2);
+}
+
+.case-carousel-edge button {
+  position: sticky;
+  top: 0;
+  display: block;
+  width: 100%;
+  height: 100vh;
+  cursor: pointer;
+  color: var(--text-light);
+  transition: color 0.2s, background-color 0.2s;
+}
+
+.case-carousel-edge.is-right button {
+  border-left: 1px solid var(--border-color);
+}
+
+.case-carousel-edge.is-left button {
+  border-right: 1px solid var(--border-color);
+}
+
+.case-carousel-edge button:hover,
+.case-carousel-edge button:focus-visible {
+  color: var(--text-heading);
+  background-color: var(--hover-bg-color);
+}
+
+.case-carousel-marquee {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 2.5rem;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  padding-block: 1.25rem;
+  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-size: 0.8rem;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.case-carousel-marquee > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.case-carousel-arrow {
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.case-carousel-slide.is-inactive {
+  display: none;
+}
+
+.case-carousel-slide.is-next {
+  animation: case-carousel-enter-right 0.35s ease-out;
+}
+
+.case-carousel-slide.is-previous {
+  animation: case-carousel-enter-left 0.35s ease-out;
+}
+
+@keyframes case-carousel-enter-right {
+  from { opacity: 0; transform: translateX(1.5rem); }
+}
+
+@keyframes case-carousel-enter-left {
+  from { opacity: 0; transform: translateX(-1.5rem); }
+}
+
+@media (max-width: 768px) {
+  .case-carousel {
+    --edge-width: 2.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .case-carousel-slide.is-next,
+  .case-carousel-slide.is-previous {
+    animation: none;
+  }
+}
+
+/* Printed pages show every step, without the edge strips. */
+@media print {
+  .case-carousel-slide.is-inactive {
+    display: block;
+  }
+
+  .case-carousel-edge {
+    display: none;
+  }
+}

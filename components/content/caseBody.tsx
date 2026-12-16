@@ -3,6 +3,7 @@ import { CaseStudy } from "@/content/cases";
 import { Tooltip } from "@mantine/core";
 import { default as Markdown, type Components } from "react-markdown";
 import { SplitHeading } from "./splitHeading";
+import { CaseCarousel } from "./caseCarousel";
 import rehypeRaw from "rehype-raw";
 
 const SafeTooltip = ({ children, title }: { children: React.ReactNode, title: string }) => (
@@ -81,40 +82,58 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
 
     return (
         <div className="case-body">
-            {splitColumnRegions(content).map((region, index) => region.columns
-                ? <div key={index} className="case-columns">
-                    {splitColumnCells(region.text).map((cell, cellIndex) => (
+            {splitRegions(content).map((region, index) => {
+                if (region.kind === "columns") return <div key={index} className="case-columns">
+                    {splitAtHeadings(region.text, /^#{1,6} /gm).map((cell, cellIndex) => (
                         <div key={cellIndex} className="case-column-cell">{renderFlow(cell, true)}</div>
                     ))}
-                </div>
-                : <Fragment key={index}>{renderFlow(region.text)}</Fragment>)}
+                </div>;
+                if (region.kind === "carousel") {
+                    const slides = splitAtHeadings(region.text, /^# /gm);
+                    return <CaseCarousel key={index} labels={slides.map(slideLabel)} slides={slides.map(slide => renderFlow(slide))} />;
+                }
+                return <Fragment key={index}>{renderFlow(region.text)}</Fragment>;
+            })}
         </div>
     );
 }
 
-// Content between `<!-- columns -->` and `<!-- /columns -->` is laid out as a two-column grid
-// on every screen; each heading inside the region starts a new cell.
-const COLUMNS_OPEN = "<!-- columns -->";
-const COLUMNS_CLOSE = "<!-- /columns -->";
+// Marked regions of the content: between `<!-- columns -->` and `<!-- /columns -->`, each
+// heading starts a cell of a two-column grid; between `<!-- carousel -->` and
+// `<!-- /carousel -->`, each top-level `#` heading starts a step shown one at a time.
+const REGION_MARKERS = {
+    columns: ["<!-- columns -->", "<!-- /columns -->"],
+    carousel: ["<!-- carousel -->", "<!-- /carousel -->"],
+} as const;
+type RegionKind = keyof typeof REGION_MARKERS;
 
-function splitColumnRegions(content: string) {
-    const regions: { text: string; columns: boolean }[] = [];
+function splitRegions(content: string) {
+    const regions: { text: string; start: number; kind: RegionKind | null }[] = [];
     let at = 0;
     for (; ;) {
-        const open = content.indexOf(COLUMNS_OPEN, at);
-        if (open < 0) { regions.push({ text: content.slice(at), columns: false }); break; }
-        regions.push({ text: content.slice(at, open), columns: false });
-        const inner = open + COLUMNS_OPEN.length;
-        const close = content.indexOf(COLUMNS_CLOSE, inner);
-        regions.push({ text: content.slice(inner, close < 0 ? content.length : close), columns: true });
+        const next = (Object.keys(REGION_MARKERS) as RegionKind[])
+            .map(kind => ({ kind, open: content.indexOf(REGION_MARKERS[kind][0], at) }))
+            .filter(({ open }) => open >= 0)
+            .sort((a, b) => a.open - b.open)[0];
+        if (!next) { regions.push({ text: content.slice(at), start: at, kind: null }); break; }
+        regions.push({ text: content.slice(at, next.open), start: at, kind: null });
+        const [openMarker, closeMarker] = REGION_MARKERS[next.kind];
+        const inner = next.open + openMarker.length;
+        const close = content.indexOf(closeMarker, inner);
+        regions.push({ text: content.slice(inner, close < 0 ? content.length : close), start: inner, kind: next.kind });
         if (close < 0) break;
-        at = close + COLUMNS_CLOSE.length;
+        at = close + closeMarker.length;
     }
     return regions;
 }
 
-function splitColumnCells(text: string) {
-    const headings = [...text.matchAll(/^#{1,6} /gm)].map(match => match.index);
+// "Page 2: the templates" → "Page 2", for the carousel's edge strips.
+function slideLabel(text: string, index: number) {
+    return text.match(/^#\s+(.+)$/m)?.[1].split(":")[0].trim() || `Step ${index + 1}`;
+}
+
+function splitAtHeadings(text: string, heading: RegExp) {
+    const headings = [...text.matchAll(heading)].map(match => match.index);
     // Anything before the first heading joins the first cell (or forms its own if it has text).
     const boundaries = headings.length && !text.slice(0, headings[0]).trim() ? [0, ...headings.slice(1)] : [0, ...headings.filter(at => at > 0)];
     return boundaries.map((at, index) => text.slice(at, boundaries[index + 1] ?? text.length));

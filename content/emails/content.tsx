@@ -10,7 +10,7 @@ When I arrived, each took 1-2 hours of active work: drafting the content, constr
 
 Transferring all that content manually between platforms came with unavoidable occasional mistakes. Most small, but some critical, like an incorrect send date or a missing zoom link. 
 
-Developers felt like they were treading water. The turnover was almost unsustainable, and it forced us to defer other priorities.
+Developers felt like they were treading water. The turnover was close to unsustainable, and it forced us to defer other priorities.
 
 FIGURE (Heavy email calendar in Notion | A typical week of emails, each 1-2 hours of active work. Tracked manually in Notion.)
 
@@ -24,31 +24,31 @@ Talking with the team and leadership, everyone was behind emails schedulable "at
 
 For those reasons, I set out to create a drop-in application that could take over the hands-on aspects of the work. By the end, it had become the most robust and most impactful piece of software I had created.
 
-# How one email moved through the manual stack
+# The Scenic Route
 
-Four stages. Times are our fastest, per my experience and two other developers'.
+
 
 <!-- columns -->
 
-## Stage 1: build the schedule
+## Build the schedule - 45 minutes
 
 Once a week, the developer cross-referenced program calendars against a separate rules document to decide which emails each session needed. About 45 minutes—and one missed row meant a paying cohort, or thousands of subscribers, not getting a critical message. Roughly once a month, someone caught an email missing or misclassified.
 
 FIGURE (Course schedule sheet vs schedule documentation | Before the app, a developer manually cross-referenced the session calendar with a separate rules document to build the email schedule.| On mobile, the calendar appears above the rules document. Every session had to be checked against both.)
 
-## Stage 2: assemble and review the content
+## Assemble content - 15-30 minutes + QA
 
 For routine course emails, the developer copied dates, times, topics, and links from several sources of truth into a Google Doc. The copy itself rarely changed; the dates, links, and topics did. Then an accuracy checklist, then a second reviewer.
 
 FIGURE (Image of content doc template with highlighted placeholders | Each highlighted placeholder came from a different source of truth. The transfer took about 20 minutes, followed by roughly 45 minutes of checking and review.)
 
-## Stage 3: rebuild the design in Stripo
+## Assemble in editor - 25-45 minutes + QA
 
 Approved copy was pasted into Stripo, the team's visual HTML-email editor. Normal pasting could turn links bright green, add margins, or corrupt the markup, so we stripped formatting and inserted the text line by line. Then another checklist, another review.
 
 FIGURE (Image of Stripo editor | Copy moved from the approved Google Doc into Stripo one line at a time. This handoff introduced formatting problems several times a week.)
 
-## Stage 4: configure delivery
+## Import & configure - 25-35 minutes + QA
 
 Finally, the developer exported the design and re-entered its audience, timing, and sender details in ActiveCampaign or Postmark. A small mistake here could trigger an immediate send, so two more people reviewed every test.
 
@@ -56,25 +56,27 @@ FIGURE (Image of ActiveCampaign automations | Delivery settings were entered man
 
 <!-- /columns -->
 
-# It gives me a headache to imagine doing that 5 times a day
+
 
 A routine email: about 1 hour 45 minutes of active work, plus 1 hour 50 minutes of review. One-offs ran slightly faster. Across the mix, active production averaged 1 hour 40 minutes per email—at 15–25 emails a week, nearly a developer's entire schedule.
 
 Every developer I talked to had the same reaction: this felt like work a machine could be doing.
 
-FIGURE (Comparison of two instances of the same email type | The changes between two instances of the same email were small and systematic. These were programmatic templates being operated by hand.)
+FIGURE (Comparison of two instances of the same email type | The changes between two instances of the same email were small and systematic. These were effectively programmatic templates, operated by hand.)
 
 FIGURE (Gallery of email tool)
 
-# The birth of a wizard
+# Turning Manual to Automagically
 
-I went stage by stage, automating the retyping while leaving every result visible in the tool the team already used. Each automated action kept a manual fallback, and each stage got a demo before I moved to the next.
+I went step-by-step through the process. For each stage, I identified opportunities for automation that would keep the overall process and role of the developer intact.
 
-The finished app had three pages—schedule, templates, publishing—one for each place the manual process burned the most time.
+
+
+<!-- carousel -->
 
 # Page 1: the schedule
 
-Center Centre already kept an Airtable database of course dates, session types, topics, and links. The missing piece was a mapping between each kind of session and the emails it required.
+I had recently migrated us to an Airtable (machine readable!) database with all the course dates, session types, topics, and links. During the migration, I had kept an eye out for information that would need to appear on emails. The missing piece was a mapping between each kind of session and the emails it required.
 
 FIGURE (Airtable with only website fields | The existing calendar database already held most of the information needed to schedule and populate an email.)
 
@@ -82,41 +84,49 @@ I wrote the scheduling rules as readable configuration instead of hard-coding th
 
 FIGURE (Notion or screenshot of schedule configuration | The scheduling format kept business rules visible and editable. New courses and email types could be added without changing the app's core logic.)
 
-The schedule page generated emails months in advance, supported one-off entries, tracked progress, and linked each item to its Notion entry and Google Doc. Coordinating with this tool, we had not one scheduling miss during my time or my successors'.
+Now a schedule page could enumerate emails months in advance. I made it support one-off entries, tracked progress, and an automatic sync with Notion entry and Google Doc. Coordinating with this tool, we eliminated scheduling misses during my time or my successors'.
 
 FIGURE (Video of schedule page of app | The generated schedule made future email work visible in one place. Each entry tracked its progress and connected to the team's existing Notion and Google Docs records.)
 
 # Page 2: the templates
 
-I kept Stripo as the editor and inserted plaintext variables straight into our existing designs. \`{Session Date}\` resolved from the course calendar; transformations handled time zones, date formats, related-session lookups, repeated lists, and Markdown-to-HTML.
+I wanted to keep Stripo as the editor, so I needed a way to declare dynamic values in the HTML templates that would somehow still work in a visual email editor. 
+
+I designed an easy plaintext variable system, that could plug straight into our existing designs' text content, HTML attributes, and CSS rules, and the Stripo editor could handle just like any other text value. 
+
+\`{Session Date}\` would resolve straight from the calendar entry.
 
 FIGURE (Simple Stripo template, variable documentation page | Variables turned an existing Stripo design into a reusable template without changing how the team edited or reviewed it. _The documentation gave future developers a reference for authoring and debugging variables.)
 
-Some values—a footer, Zoom link, brand color, delivery category—varied by program and email type rather than by session. I reused the same config format for those, so one template could serve every program.
+Some values—a footer, Zoom link, brand color, delivery category—could be derived from values like the program ID. I reused the JSON rule-based config format for those, so for some emails, a single design template could serve every program.
 
 FIGURE (Settings code, settings Notion page | Program-level settings supplied links, colors, footers, and delivery metadata to reusable templates. _The documented format mirrored the scheduling rules, so future developers only had one configuration model to learn.)
 
-Resolved values could contain more variables, so the parser supported recursion: \`{{Topic} Title}\` resolved the topic number first, then looked up its title. Prefixes reached across sessions—\`{Week 1 Session 2 Topic}\`—and transformations like \`{Session Date (GMT)(HH:mm A z)}\` reformatted a timestamp without touching the source value. Day to day, the syntax stayed hidden unless someone was authoring or debugging a template.
 
-After selecting an email, the developer reviewed the resolved values, then the rendered template beside a form with only the values in use. Most routine emails required no typing at all; one-offs usually needed only the body copy.
+
+After selecting an email, the developer reviewed the resolved values, broken down and in the rendered email. And live edits could be made to the template and variables. Most routine emails no longer required any typing at all.
+
+With these programmatic templates, we could set up the formatting, body copy, and styles once and use them reliably. Completely eliminating many common quirks of manual assembly.
 
 FIGURE (Variable fill demonstration | The app showed the resolved data and rendered email together. Missing or malformed values were flagged before anything reached the publishing stage.)
 
-New templates got a full review. After that, each email needed one final content-and-design check instead of transfer-checks in every intermediate tool.
+
 
 # Page 3: publishing
 
-ActiveCampaign didn't document APIs for several actions this workflow needed, so I inspected the network requests its own web app made and wrapped just the calls to import HTML, configure a campaign, send a test, and revert.
+I built a modular system for publishing automation and semi-automated steps. Where an API, internal API, or webhook was available, it progressed the email through the existing stages automatically.
 
-Those endpoints could change underneath us, so each action ran checks before and after, warned when local and exported versions diverged, offered an undo where the platform supported one, and kept an assisted-manual route open.
+Once run, the most critical configuration, like audience and send date, went directly from the source of truth to the email's settings page. Without compromising any of the transparency that allowed us to triple-check it.
 
 FIGURE (Marketing email publishing stage in app | The publishing view coordinated export, delivery configuration, testing, and Slack approval while keeping each step visible to the developer.)
 
-Where automation wasn't possible, the app supplied auto-formatted, copyable values that mirrored the required forms. Even just that eliminated the fatigue of data entry and all the common input mistakes.
+Where automatic integration was completely impossible or something failed, a step cleaned up its work, and provided perfectly formatted, instant-copy values that mirrored the required forms inputs. Even just this fallback eliminated the risk and fatigue of data entry.
 
 FIGURE (Video of automation assistant | For the parts of ActiveCampaign that couldn't be automated safely, the app presented each required value in the exact accepted format.)
 
-I also wired up the admin work around publishing: linking the Notion entry, creating participant notes in Google Docs, opening and tracking the Slack QA request. The developer's job shifted from re-entering high-risk settings to triggering actions and inspecting results.
+
+
+<!-- /carousel -->
 
 # Results
 
@@ -150,17 +160,17 @@ Urgent requests showed it most clearly—their turnaround wasn't hidden inside a
 
 FIGURE (Chart of one-off email speed)
 
-## What we did with the time
-
-The app didn't cause these launches, but it changed who had time for them. Once email production stopped filling the assigned developer's week, that time went to three product launches, five site redesigns, a community onboarding flow, topic-based unsubscribe controls, and a steady stream of maintenance and migration work.
-
-FIGURE (Gallery of side projects)
-
 ## Fewer serious QA issues
 
 By the team's QA records, serious issues caught before send fell from 2–5 a day to 1–2 a week. Volume and mix affect that count too, so I'll call it a strong signal rather than proof. What clearly changed: missing data and invalid values now threw visible warnings instead of hiding inside copied text.
 
 FIGURE (Chart of email error rate)
+
+## What we did with the time
+
+The app didn't cause these launches, but it changed who had time for them. Once email production stopped filling the assigned developer's week, that time went to three product launches, five site redesigns, a community onboarding flow, topic-based unsubscribe controls, and a steady stream of maintenance and migration work.
+
+FIGURE (Gallery of side projects)
 
 # What made the app last
 
@@ -169,24 +179,4 @@ Partway through, I understood why nobody had built this already. The parser and 
 Google Docs stayed the home for copy, Stripo for design, ActiveCampaign for delivery, Slack for review. The manual workflow stayed too, as a fallback and part of training.
 
 Two later developers learned that manual process first, moved to the app, and maintained its templates and configuration without me. That handoff—not the first successful send—is the result I care most about.
-
-## Changed figure-interface copy
-
-### Template figure tabs
-- Reusable Template
-- Variable Documentation
-
-### Time estimate
-At the observed average of 16 emails per week, the 75-minute reduction returned **about 20 developer-hours a week**, before review savings.
-
-### Tool gallery
-- The app warns when local and exported versions conflict.
-- The form includes only the values used by the selected template.
-- In-progress emails stay available in the sidebar.
-
-### Related-work gallery
-- A new website and navigation system for a bundled-course product.
-- A redesigned landing page with new branding for the flagship 16-week leadership course.
-- A shared footer that put the same compact map of Center Centre's programs on every site.
-- A new services site explaining Center Centre's work with corporate clients.
 `;
