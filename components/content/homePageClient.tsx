@@ -5,6 +5,7 @@ import LandingHeader, { type SubPage } from "@/components/content/landingHeader"
 import { CasePoster } from "@/components/content/casePoster";
 import { PosterGlyphCanvasHost } from "@/components/content/posterGlyphCanvasHost";
 import BackgroundVideoLoop from "@/components/media/bgVideoLoop";
+import GlassBackground from "@/components/ui/glassBackground";
 import { caseStudies } from "@/content/cases";
 import PagePrintOverlay from "@/components/print/PagePrintOverlay";
 
@@ -69,6 +70,13 @@ export default function HomePageClient({
             />
 
             <div id="page-content-container" className="relative max-w-(--page-width) w-full bg-white/0">
+                <GlassBackground
+                    containerId="page-content-container"
+                    className="bg-white/60 backdrop-blur-lg absolute -top-10 left-[calc(var(--page-x-margin)/-2)] right-[calc(var(--page-x-margin)/-2)] md:-left-10 md:-right-10 -z-10 rounded-lg"
+                    topOffsetPx={40}
+                    visible={isAboutSubPage}
+                    fadeOutDelayMs={380}
+                />
                 <div id="landing-header-container" className="relative w-full bg-white/0">
                     <LandingHeader subPage={subPage} onSubPageChange={updateSubPage} />
                 </div>
