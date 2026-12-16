@@ -64,6 +64,8 @@ Every developer I talked to had the same reaction: this felt like work a machine
 
 FIGURE (Comparison of two instances of the same email type | The changes between two instances of the same email were small and systematic. These were programmatic templates being operated by hand.)
 
+FIGURE (Gallery of email tool)
+
 # The birth of a wizard
 
 I went stage by stage, automating the retyping while leaving every result visible in the tool the team already used. Each automated action kept a manual fallback, and each stage got a demo before I moved to the next.
@@ -115,8 +117,6 @@ Where automation wasn't possible, the app supplied auto-formatted, copyable valu
 FIGURE (Video of automation assistant | For the parts of ActiveCampaign that couldn't be automated safely, the app presented each required value in the exact accepted format.)
 
 I also wired up the admin work around publishing: linking the Notion entry, creating participant notes in Google Docs, opening and tracking the Slack QA request. The developer's job shifted from re-entering high-risk settings to triggering actions and inspecting results.
-
-FIGURE (Gallery of email tool)
 
 # Results
 
