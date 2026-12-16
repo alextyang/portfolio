@@ -413,11 +413,21 @@ export class PageMirror {
         const ink = textInk(style.color, opacity);
         ctx.globalAlpha = ink.alpha;
         ctx.fillStyle = ink.color;
+        // In vertical writing modes the browser sets Latin words sideways, tops facing right.
+        const vertical = style.writingMode.startsWith("vertical") || style.writingMode === "sideways-rl";
         const draw = (word: string, rect: DOMRect) => {
             if (!this.intersects(rect)) return;
-            const baseline = rect.top + (rect.height - ascent - descent) / 2 + ascent;
             const transformed = style.textTransform === "uppercase" ? word.toUpperCase()
                 : style.textTransform === "lowercase" ? word.toLowerCase() : word;
+            if (vertical) {
+                ctx.save();
+                ctx.translate(rect.left + rect.width / 2, rect.top);
+                ctx.rotate(Math.PI / 2);
+                ctx.fillText(transformed, 0, -rect.width / 2 + (rect.width - ascent - descent) / 2 + ascent);
+                ctx.restore();
+                return;
+            }
+            const baseline = rect.top + (rect.height - ascent - descent) / 2 + ascent;
             ctx.fillText(transformed, rect.left, baseline);
         };
         for (const match of text.matchAll(/\S+/gu)) {
