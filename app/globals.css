@@ -1085,7 +1085,292 @@ code {
   color: var(--text-light);
 }
 
+/* Chart title on the left, legend on the right (the urgent-email and issue-rate charts). */
+.rf-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 1.1rem;
+}
+
+.rf-chart-head .rf-legend {
+  margin-bottom: 0;
+}
+
+.rf-chart-title {
+  font-family: "Baskervville", serif;
+  font-size: 1.05rem;
+  font-style: italic;
+}
+
+.rf-swatch.is-wait {
+  border: 0;
+}
+
+.rf-swatch.is-wait {
+  border-right: 1px solid var(--text-heading);
+}
+
+.rf-swatch.is-wait > i {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--text-heading);
+}
+
+.rf-swatch.is-rule {
+  height: 6px;
+  border: 0;
+  border-top: 2px solid var(--background);
+  border-bottom: 2px solid var(--background);
+  background-color: var(--text-heading);
+  box-sizing: content-box;
+}
+
+.rf-swatch.is-nit {
+  border-color: var(--border-color);
+}
+
+/* Urgent emails by date: a stem per email, solid while it was built, then a line up to a
+   tick when it passed QA and was sent. */
+.rf-timeline {
+  --rf-stem-gap: 6px;
+  display: grid;
+  grid-template-columns: 2.25rem 1fr;
+  grid-template-rows: auto 13rem auto;
+}
+
+.rf-timeline-periods,
+.rf-timeline-plot,
+.rf-timeline-months {
+  position: relative;
+  grid-column: 2;
+}
+
+.rf-timeline-periods {
+  grid-row: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.rf-timeline-periods .rf-period {
+  flex: none;
+}
+
+.rf-timeline-periods .rf-period > b {
+  white-space: normal;
+}
+
+.rf-timeline-axis {
+  position: relative;
+  grid-row: 2;
+  grid-column: 1;
+}
+
+.rf-timeline-axis > span {
+  position: absolute;
+  left: 0;
+  transform: translateY(50%);
+  font-size: 0.7rem;
+  color: var(--text-light);
+  white-space: nowrap;
+}
+
+.rf-timeline-plot {
+  grid-row: 2;
+  border-bottom: 1px solid var(--text-heading);
+}
+
+.rf-timeline-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border-color);
+}
+
+.rf-timeline-switch {
+  position: absolute;
+  top: -0.75rem;
+  bottom: 0;
+  margin-left: -0.6rem;
+  border-left: 1px solid var(--text-heading);
+}
+
+.rf-stem {
+  position: absolute;
+  bottom: 0;
+  width: 5px;
+  margin-left: -2.5px;
+  border-top: 1px solid var(--text-heading);
+}
+
+.rf-stem > .rf-stem-built {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: var(--text-heading);
+}
+
+/* The thin line from built to sent, along the stem's centre. */
+.rf-stem > .rf-stem-wait {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  border-left: 1px solid var(--text-heading);
+}
+
+.rf-timeline-months {
+  grid-row: 3;
+  height: 1.5rem;
+  font-size: 0.7rem;
+  color: var(--text-light);
+}
+
+.rf-timeline-months > span {
+  position: absolute;
+  top: 0;
+  padding-top: 0.45rem;
+  padding-left: 0.3rem;
+  white-space: nowrap;
+}
+
+.rf-timeline-months i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0.3rem;
+  border-left: 1px solid var(--text-heading);
+}
+
+/* Issues by month: stacked columns on a hairline grid, the two periods labelled above. */
+.rf-months {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.75rem repeat(9, 1fr);
+  grid-template-rows: auto 12rem auto;
+  column-gap: 0.4rem;
+}
+
+.rf-period {
+  grid-row: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--text-heading);
+  font-size: 0.75rem;
+  color: var(--text-light-large);
+}
+
+.rf-period > b {
+  font-weight: 600;
+  color: var(--text-heading);
+  white-space: nowrap;
+}
+
+/* Absolutely placed grid items need both lines; an auto end would reach the container edge. */
+.rf-month-axis,
+.rf-month-grid {
+  position: absolute;
+  inset: 0;
+  grid-row: 2 / 3;
+}
+
+.rf-month-axis {
+  grid-column: 1 / 2;
+}
+
+.rf-month-axis > span {
+  position: absolute;
+  left: 0;
+  transform: translateY(50%);
+  font-size: 0.7rem;
+  color: var(--text-light);
+}
+
+.rf-month-grid {
+  grid-column: 2 / -1;
+  border-bottom: 1px solid var(--text-heading);
+}
+
+.rf-month-grid > i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border-color);
+}
+
+.rf-month {
+  position: relative;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.rf-month > span {
+  position: relative;
+  flex: none;
+}
+
+.rf-month-nits {
+  border: 1px solid var(--border-color);
+  border-bottom: 0;
+}
+
+.rf-month-caught {
+  border: 1px solid var(--text-heading);
+  border-bottom: 0;
+}
+
+.rf-month-production {
+  background-color: var(--text-heading);
+}
+
+/* An ink rule edged in paper, so it reads across the hatched columns. */
+.rf-average {
+  position: absolute;
+  left: -0.2rem;
+  right: -0.2rem;
+  grid-row: 2 / 3;
+  height: 6px;
+  margin-bottom: -3px;
+  background-color: var(--text-heading);
+  border-top: 2px solid var(--background);
+  border-bottom: 2px solid var(--background);
+}
+
+.rf-month-label {
+  grid-row: 3;
+  padding-top: 0.45rem;
+  text-align: center;
+  font-size: 0.7rem;
+  color: var(--text-light);
+}
+
 @media (max-width: 640px) {
+  .rf-timeline {
+    --rf-stem-gap: 3.5px;
+  }
+
+  .rf-stem {
+    width: 3px;
+    margin-left: -1.5px;
+  }
+
+  .rf-stem > .rf-stem-wait {
+    left: 1px;
+  }
+
   .rf-flip {
     gap: 0.25rem;
   }

@@ -38,9 +38,9 @@
   Vercel" was disabled. Restore it by enabling that rule under Cache Rules; the edge mitigation
   script describes the enabled configuration and re-enables the rule if reapplied.
 - Cloudflare's custom rule "Portfolio: block paths that cannot resolve before Vercel 404s" answers
-  every path it does not list with a 403 page. Since 2026-12-16 it also allows `/case/emails/charts/`
-  (the self-hosted Datawrapper charts); the edge mitigation script does not include that yet, so
-  reapplying it would block the charts again. A new public folder or file type needs a rule entry.
+  every path it does not list with a 403 page, so a new public folder or file type needs a rule
+  entry. Its `/case/emails/charts/` entry (2026-12-16) is unused: the Emails charts are now drawn
+  in content/emails/resultsFigures.tsx, with no embeds or chart files.
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
   Image-only levels are applied in the mirror, before the same plate as the surrounding text.

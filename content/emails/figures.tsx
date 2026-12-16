@@ -1,6 +1,6 @@
 import { CaseImage, CaseVideo } from "@/content/shared/figures";
 import { SegmentedContent } from "@/components/content/segmentedContent";
-import { ActiveWorkChart, FreedTimeLedger, HoursSavedClock, QaTallyChart } from "./resultsFigures";
+import { ActiveWorkChart, FreedTimeLedger, HoursSavedClock, IssueRateChart, QaTallyChart, UrgentTurnaroundChart } from "./resultsFigures";
 import { ErrorsSavedEstimate, ErrorsSavedSnippet, HoursSavedSnippet, IncidentsSavedSnippet, TimeSavedEstimate } from "./clientFigures";
 
 function captioned(media: React.ReactNode) {
@@ -203,23 +203,8 @@ const figures = {
     "Map of final email process": () => (
         <></>
     ),
-    "Chart of one-off email speed": () => (
-        <>
-            <div dangerouslySetInnerHTML={{ __html: '<iframe title="Urgent Email Turnaround Time" aria-label="Scatter Plot" id="datawrapper-chart-Asfta" src="/case/emails/charts/Asfta/11/" scrolling="no" frameborder="0" style="width: 0; min-width: 100% !important; border: none;" height="480" data-external="1"></iframe><script type="text/javascript">window.addEventListener("message",function(a){if(void 0!==a.data["datawrapper-height"]){var e=document.querySelectorAll("iframe");for(var t in a.data["datawrapper-height"])for(var r,i=0;r=e[i];i++)if(r.contentWindow===a.source){var d=a.data["datawrapper-height"][t]+"px";r.style.height=d}}});</script>' }} />
-        </>
-    ),
-
-    "Chart of email QA speed": () => (
-        <>
-            <div dangerouslySetInnerHTML={{ __html: '<iframe title="Email QA Review Timelines" aria-label="Scatter Plot" id="datawrapper-chart-OYtBw" src="/case/emails/charts/OYtBw/9/" scrolling="no" frameborder="0" style="width: 0; min-width: 100% !important; border: none;" height="480" data-external="1"></iframe><script type="text/javascript">window.addEventListener("message",function(a){if(void 0!==a.data["datawrapper-height"]){var e=document.querySelectorAll("iframe");for(var t in a.data["datawrapper-height"])for(var r,i=0;r=e[i];i++)if(r.contentWindow===a.source){var d=a.data["datawrapper-height"][t]+"px";r.style.height=d}}});</script>' }} />
-        </>
-    ),
-
-    "Chart of email error rate": () => (
-        <>
-            <div dangerouslySetInnerHTML={{ __html: '<iframe title="Email Error Rate by Month" aria-label="Stacked Bars" id="datawrapper-chart-PzUBC" src="/case/emails/charts/PzUBC/11/" scrolling="no" frameborder="0" style="width: 0; min-width: 100% !important; border: none;" height="356" data-external="1"></iframe><script type="text/javascript">window.addEventListener("message",function(a){if(void 0!==a.data["datawrapper-height"]){var e=document.querySelectorAll("iframe");for(var t in a.data["datawrapper-height"])for(var r,i=0;r=e[i];i++)if(r.contentWindow===a.source){var d=a.data["datawrapper-height"][t]+"px";r.style.height=d}}});</script>' }} />
-        </>
-    ),
+    "Chart of one-off email speed": captioned(<UrgentTurnaroundChart />),
+    "Chart of email error rate": captioned(<IssueRateChart />),
 };
 
 export default figures;
