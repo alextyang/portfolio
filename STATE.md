@@ -6,7 +6,7 @@
   `data-print` and the normal unprinted page shows; a transient `webglcontextlost` that restores does not.
 - Video mode is the homepage default (`/`, `/?p=video`, and legacy `?p=about`); Resume and Contact
   retain their own panels without video. Below 640px, a `100svh - 56px` spacer precedes the clipped
-  frosted panel. New visits and client navigation home enter with 56px of video above the panel;
+  frosted panel. New visits and client navigation home enter with 28px of video above the panel;
   scrolling to zero reveals video with 56px of panel at the bottom. Previously visited history
   entries retain browser scroll restoration. The Center Centre heading uses a full-ink 2px rule so halftone printing keeps it continuous.
   The glass wrapper clips only on mobile; desktop overflow stays visible for the print mirror.

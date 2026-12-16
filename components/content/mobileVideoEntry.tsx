@@ -16,7 +16,7 @@ export default function MobileVideoEntry({ enabled }: { enabled: boolean }) {
         window.history.replaceState({ ...window.history.state, homeVideoEntry: true }, "");
         const enterVideo = () => {
             if (spacerRef.current) {
-                window.scrollTo({ top: Math.max(0, spacerRef.current.offsetHeight - 56), behavior: "instant" });
+                window.scrollTo({ top: Math.max(0, spacerRef.current.offsetHeight - 28), behavior: "instant" });
             }
         };
         enterVideo();
