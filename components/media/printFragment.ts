@@ -42,6 +42,32 @@ export const printFragment = /* glsl */ `
         return s;
     }
 
+    float paperGrain(vec2 s, vec2 toothCell, float mottle) {
+        float fibre = vnoise(vec2(s.x * 0.35, s.y * 3.0)) * 0.6 + vnoise(vec2(s.x * 2.8, s.y * 0.3)) * 0.4;
+        float tooth = hash12(toothCell + 91.0);
+        return 1.0 + (fibre - 0.5) * 0.05 + (tooth - 0.5) * 0.035 + (mottle - 0.5) * 0.03;
+    }
+
+    float baseFilm(vec2 s, float mottle) {
+        float streak = vnoise(vec2(s.x * 0.01, s.y * 0.35));
+        return 0.9 + 0.2 * mottle + 0.08 * (streak - 0.5);
+    }
+
+    #ifdef WRITE_GRAIN
+    // Only for a repeating live viewport. These factors are independent of
+    // the plate, unlike dot gain, ink transfer and the final colour.
+    void main() {
+        vec2 g = vec2(vUv.x, 1.0 - vUv.y) * uGrid;
+        vec2 documentG = g + uGridOrigin;
+        vec2 s = documentG + uSeed * 31.7;
+        float mottle = fbm(s * 0.07);
+        gl_FragColor = vec4(paperGrain(s, floor(documentG * 3.0), mottle), baseFilm(s, mottle), 0.0, 1.0);
+    }
+    #else
+    #ifdef READ_GRAIN
+    uniform highp sampler2D uGrain;
+    #endif
+
     vec4 plateAt(vec2 cell) {
         return texture2D(uPlate, (cell + 0.5) / uGrid);
     }
@@ -96,13 +122,20 @@ export const printFragment = /* glsl */ `
             ink = smoothstep(thr - 0.2, thr + 0.2, field + edge);
         }
 
+        #ifdef READ_GRAIN
+        vec2 grain = texture2D(uGrain, gl_FragCoord.xy / uResolution).rg;
+        #else
         // Paper also uses mottle, even where no ink transfers.
         float mottle = fbm(s * 0.07);
+        #endif
         float film = 1.0;
         if (ink > 0.0) {
             // Film and pinholes only multiply ink, so zero ink needs neither.
-            float streak = vnoise(vec2(s.x * 0.01, s.y * 0.35));
-            film = 0.9 + 0.2 * mottle + 0.08 * (streak - 0.5);
+            #ifdef READ_GRAIN
+            film = grain.g;
+            #else
+            film = baseFilm(s, mottle);
+            #endif
             film *= 1.0 + 0.12 * smoothstep(0.55, 0.95, field) * smoothstep(0.6, 1.0, density);
             vec2 pinG = documentG * 1.5;
             vec2 pinCell = floor(pinG);
@@ -124,9 +157,11 @@ export const printFragment = /* glsl */ `
         float layers = ink * film + haze * (1.0 - ink);
 
         // Paper: cool off-white, fibres and tooth.
-        float fibre = vnoise(vec2(s.x * 0.35, s.y * 3.0)) * 0.6 + vnoise(vec2(s.x * 2.8, s.y * 0.3)) * 0.4;
-        float tooth = hash12(toothCell + 91.0);
-        vec3 paper = uPaper * (1.0 + (fibre - 0.5) * 0.05 + (tooth - 0.5) * 0.035 + (mottle - 0.5) * 0.03);
+        #ifdef READ_GRAIN
+        vec3 paper = uPaper * grain.r;
+        #else
+        vec3 paper = uPaper * paperGrain(s, toothCell, mottle);
+        #endif
 
         vec3 transmit = pow(uInk, vec3(layers));
         vec3 printCol = paper * transmit;
@@ -154,4 +189,5 @@ export const printFragment = /* glsl */ `
         #endif
         #include <colorspace_fragment>
     }
+    #endif
 `;

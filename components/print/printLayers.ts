@@ -216,7 +216,8 @@ export class PrintLayers {
         const regions: Region[] = [];
         const inputs: (Layer & { z: number })[] = [];
         const viewport = new DOMRect(0, 0, innerWidth, innerHeight);
-        const add = (layer: Layer, z: number, mode: Position) => {
+        let fullVideo = -1;
+        const add = (layer: Layer, z: number, mode: Position, video = false) => {
             const box = layer.rect;
             const rect = new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height);
             inputs.push({ ...layer, rect, z });
@@ -225,7 +226,12 @@ export class PrintLayers {
             const right = Math.ceil(rect.right * d), bottom = Math.ceil(rect.bottom * d);
             const region = new DOMRect(x / d, y / d, (right - x) / d, (bottom - y) / d);
             // The two crossfading videos occupy one output rectangle.
-            if (!regions.some(r => !changed(r.rect, region))) regions.push({ fixed, rect: region });
+            if (regions.some(r => !changed(r.rect, region))) return;
+            if (video && mode === "fixed" && box.left <= 0 && box.top <= 0 &&
+                box.right >= viewport.right && box.bottom >= viewport.bottom) {
+                fullVideo = regions.length;
+            }
+            regions.push({ fixed, rect: region });
         };
         for (const [root, layer] of this.floating) {
             const rect = clientRect(root, layer.rect, layer.mode);
@@ -240,7 +246,7 @@ export class PrintLayers {
             if (!layer) continue;
             const owner = this.owners.get(source);
             const mode = owner && this.floating.get(owner)?.mode;
-            add(layer, video.z, mode ?? "document");
+            add(layer, video.z, mode ?? "document", true);
         }
         this.followsViewport = regions.some(r => r.fixed);
         if (regions.length) {
@@ -249,8 +255,14 @@ export class PrintLayers {
             inputs.unshift(...this.bands.sources().map(layer => ({ ...layer, z: 0 })));
             inputs.sort((a, b) => a.z - b.z);
         }
+        // Each live output is an opaque print of ALL intersecting inputs.
+        // A later fixed viewport print completely covers earlier canvases.
+        // Keep their animated inputs above, but avoid printing twice and
+        // resizing the drawing buffer and both targets twice per video frame.
+        if (fullVideo < 0) this.gpu.dropGrain();
         let count = 0;
-        for (const { fixed, rect } of regions) {
+        for (let i = Math.max(0, fullVideo); i < regions.length; i++) {
+            const { fixed, rect } = regions[i];
             const canvas = this.live[count] ?? document.createElement("canvas");
             if (!this.live[count]) {
                 this.live.push(canvas);
@@ -260,7 +272,7 @@ export class PrintLayers {
             const position = fixed ? new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height) : rect;
             place(canvas, position, d, fixed);
             const sample = pad(rect, 12 / d);
-            this.gpu.draw(inputs.filter(i => intersect(i.rect, sample)), rect, d, canvas);
+            this.gpu.draw(inputs.filter(input => intersect(input.rect, sample)), rect, d, canvas, 0, 0, i === fullVideo);
             stats.livePrinted++;
             count++;
         }
@@ -269,6 +281,7 @@ export class PrintLayers {
 
     dispose() {
         this.visibility.disconnect();
+        this.gpu.dropGrain();
         this.bands.dispose();
         for (const layer of this.floating.values()) if (layer.texture) this.gpu.release(layer.texture);
         for (const canvas of this.live) canvas.remove();
