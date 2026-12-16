@@ -83,12 +83,12 @@ export default {
         <>
             <SegmentedContent labels={['Documentation', 'Code']} segments={[
                 (
-                    <div className="relative w-full mt-3.5">
+                    <div key="schedule-config-example" className="relative w-full mt-3.5">
                         <Image src={'/case/emails/schedule-config-example.png'} width={625} height={300} alt='' className="rounded-2xl"></Image>
                     </div>
                 ),
                 (
-                    <div className="relative w-full mt-3.5">
+                    <div key="schedule-config" className="relative w-full mt-3.5">
                         <Image src={'/case/emails/schedule-config.png'} width={625} height={300} alt='' className="bg-[#1f1f1f] pl-3 pt-4 rounded-2xl"></Image>
                     </div>
                 )
@@ -114,13 +114,13 @@ export default {
         <>
             <SegmentedContent labels={['Template-ized Design', 'Variable System Documentation']} segments={[
                 (
-                    <div className="relative w-full mt-4">
+                    <div key="dynamic-template-simple" className="relative w-full mt-4">
                         <Image src={'/case/emails/dynamic-template-simple.png'} width={625} height={300} alt='' className="rounded-2xl shadow-md"></Image>
                         <p className="sans small opacity-60 mt-4!">{caption.split('_')[0] ?? ''}</p>
                     </div>
                 ),
                 (
-                    <div className="relative w-full mt-3.5">
+                    <div key="eta-variables-doc" className="relative w-full mt-3.5">
                         <Image src={'/case/emails/eta-variables-doc.png'} width={625} height={300} alt='' className="rounded-2xl"></Image>
                         <p className="sans small opacity-60 mt-4!">{caption.split('_')[1] ?? ''}</p>
                     </div>
@@ -132,13 +132,13 @@ export default {
         <>
             <SegmentedContent labels={['Transactional Template', 'Marketing Template']} segments={[
                 (
-                    <div className="relative w-full mt-4">
+                    <div key="dynamic-template-transactional" className="relative w-full mt-4">
                         <Image src={'/case/emails/dynamic-template-transactional.png'} width={625} height={300} alt='' className="rounded-2xl shadow-md"></Image>
                         <p className="sans small opacity-60 mt-4!">{caption.split('_')[0] ?? ''}</p>
                     </div>
                 ),
                 (
-                    <div className="relative w-full mt-4.5">
+                    <div key="dynamic-template-marketing" className="relative w-full mt-4.5">
                         <Image src={'/case/emails/dynamic-template-marketing.png'} width={625} height={300} alt='' className="rounded-2xl shadow-md"></Image>
                         <p className="sans small opacity-60 mt-4!">{caption.split('_')[1] ?? ''}</p>
                     </div>
@@ -172,13 +172,13 @@ export default {
         <>
             <SegmentedContent labels={['Settings Config', 'Settings Documentation']} segments={[
                 (
-                    <div className="relative w-full mt-4">
+                    <div key="eta-value-config" className="relative w-full mt-4">
                         <Image src={'/case/emails/eta-value-config.png'} width={625} height={300} alt='' className="shadow-md bg-[#1f1f1f] pl-1 py-1.5 rounded-2xl"></Image>
                         <p className="sans small opacity-60 mt-4!">{caption.split('_')[0] ?? ''}</p>
                     </div>
                 ),
                 (
-                    <div className="relative w-full mt-4.5">
+                    <div key="eta-value-config-docs" className="relative w-full mt-4.5">
                         <Image src={'/case/emails/eta-value-config-docs.png'} width={625} height={300} alt='' className="rounded-2xl shadow-md"></Image>
                         <p className="sans small opacity-60 mt-4!">{caption.split('_')[1] ?? ''}</p>
                     </div>
@@ -371,7 +371,7 @@ export default {
     ),
     "Chart of one-off email speed": (caption: string, mobileCaption?: string) => (
         <>
-            <div dangerouslySetInnerHTML={{ __html: '<iframe title="Urgent Email Turnaround Time" aria-label="Scatter Plot" id="datawrapper-chart-Asfta" src="https://datawrapper.dwcdn.net/Asfta/7/" scrolling="no" frameborder="0" style="width: 0; min-width: 100% !important; border: none;" height="480" data-external="1"></iframe><script type="text/javascript">window.addEventListener("message",function(a){if(void 0!==a.data["datawrapper-height"]){var e=document.querySelectorAll("iframe");for(var t in a.data["datawrapper-height"])for(var r,i=0;r=e[i];i++)if(r.contentWindow===a.source){var d=a.data["datawrapper-height"][t]+"px";r.style.height=d}}});</script>' }} />
+            <div dangerouslySetInnerHTML={{ __html: '<iframe title="Urgent Email Turnaround Time" aria-label="Scatter Plot" id="datawrapper-chart-Asfta" data-print-still="/case/emails/print-stills/Asfta.png" src="https://datawrapper.dwcdn.net/Asfta/7/" scrolling="no" frameborder="0" style="width: 0; min-width: 100% !important; border: none;" height="480" data-external="1"></iframe><script type="text/javascript">window.addEventListener("message",function(a){if(void 0!==a.data["datawrapper-height"]){var e=document.querySelectorAll("iframe");for(var t in a.data["datawrapper-height"])for(var r,i=0;r=e[i];i++)if(r.contentWindow===a.source){var d=a.data["datawrapper-height"][t]+"px";r.style.height=d}}});</script>' }} />
         </>
     ),
 
@@ -383,7 +383,7 @@ export default {
 
     "Chart of email error rate": (caption: string, mobileCaption?: string) => (
         <>
-            <div dangerouslySetInnerHTML={{ __html: '<iframe title="Email Error Rate by Month" aria-label="Stacked Bars" id="datawrapper-chart-PzUBC" src="https://datawrapper.dwcdn.net/PzUBC/1/" scrolling="no" frameborder="0" style="width: 0; min-width: 100% !important; border: none;" height="356" data-external="1"></iframe><script type="text/javascript">window.addEventListener("message",function(a){if(void 0!==a.data["datawrapper-height"]){var e=document.querySelectorAll("iframe");for(var t in a.data["datawrapper-height"])for(var r,i=0;r=e[i];i++)if(r.contentWindow===a.source){var d=a.data["datawrapper-height"][t]+"px";r.style.height=d}}});</script>' }} />
+            <div dangerouslySetInnerHTML={{ __html: '<iframe title="Email Error Rate by Month" aria-label="Stacked Bars" id="datawrapper-chart-PzUBC" data-print-still="/case/emails/print-stills/PzUBC.png" src="https://datawrapper.dwcdn.net/PzUBC/1/" scrolling="no" frameborder="0" style="width: 0; min-width: 100% !important; border: none;" height="356" data-external="1"></iframe><script type="text/javascript">window.addEventListener("message",function(a){if(void 0!==a.data["datawrapper-height"]){var e=document.querySelectorAll("iframe");for(var t in a.data["datawrapper-height"])for(var r,i=0;r=e[i];i++)if(r.contentWindow===a.source){var d=a.data["datawrapper-height"][t]+"px";r.style.height=d}}});</script>' }} />
         </>
     ),
 

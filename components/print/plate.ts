@@ -1,0 +1,62 @@
+export const plateFragment = /* glsl */ `
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D uMirror;
+    uniform vec2 uGrid;
+    uniform vec2 uGridOrigin;
+
+    float hash12(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+    }
+    float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
+                   mix(hash12(i + vec2(0.0, 1.0)), hash12(i + 1.0), u.x), u.y);
+    }
+    void main() {
+        // Plate texture rows are y-down, as with the CPU DataTexture. The
+        // framebuffer's bottom row stores document row zero deliberately.
+        vec2 cell = floor(vUv * uGrid);
+        vec2 documentCell = cell + uGridOrigin;
+        vec3 rgb = vec3(0.0);
+        // Box filter the source over a cell rather than point-sampling glyphs.
+        for (int y = 0; y < 4; y++) {
+            for (int x = 0; x < 4; x++) {
+                vec2 uv = (cell + (vec2(float(x), float(y)) + 0.5) / 4.0) / uGrid;
+                rgb += texture2D(uMirror, uv).rgb / 16.0;
+            }
+        }
+        // Fixed levels 0..1 (no image percentiles or viewport vignette).
+        float luminance = dot(rgb, vec3(0.299, 0.587, 0.114));
+        // The CPU plate's radius-two, 0.9 unsharp mask keeps small, translucent
+        // type from disappearing into the screen. Sample neighbouring cell
+        // centres for this blur; the centre luminance above stays box-filtered.
+        float blurred = 0.0;
+        for (int y = -2; y <= 2; y++) {
+            for (int x = -2; x <= 2; x++) {
+                vec2 uv = (cell + vec2(float(x), float(y)) + 0.5) / uGrid;
+                blurred += dot(texture2D(uMirror, uv).rgb, vec3(0.299, 0.587, 0.114)) / 25.0;
+            }
+        }
+        luminance = clamp(luminance + 0.9 * (luminance - blurred), 0.0, 1.0);
+        float d = clamp(0.5 + (1.0 - pow(luminance, 1.0 / 1.15) - 0.5) * 1.35, 0.0, 1.0);
+        d = clamp((d - 0.03) / (0.82 - 0.03), 0.0, 1.0);
+        float ground = 0.04 * (1.0 + 0.5 * (noise((documentCell + 0.5) * 0.005 + 7.0) - 0.5));
+        d = ground + (1.0 - ground) * d;
+        float angle = radians(17.6);
+        vec2 c = documentCell + 0.5;
+        vec2 screen = vec2(cos(angle) * c.x + sin(angle) * c.y,
+                          -sin(angle) * c.x + cos(angle) * c.y) / 2.5;
+        float threshold = 0.5 + 0.25 * (cos(6.28318530718 * screen.x) + cos(6.28318530718 * screen.y));
+        float jitter = (hash12(documentCell + 7.0) - 0.5) * 0.12;
+        float ink = step(threshold, d + jitter);
+        if (d < 0.08 && hash12(documentCell + 71.3) < 0.004) ink = 1.0;
+        float mx = max(max(rgb.r, rgb.g), rgb.b), mn = min(min(rgb.r, rgb.g), rgb.b);
+        float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
+        float white = (1.0 - smoothstep(0.03, 0.18, sat)) * smoothstep(0.86, 0.99, mx);
+        gl_FragColor = vec4(ink, d, white, 1.0);
+    }
+`;

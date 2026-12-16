@@ -1,5 +1,5 @@
-// A deliberately small DOM painter for the homepage prototype. Layout, hit testing,
-// selection and accessibility still belong to the real document.
+// The original DOM supplies layout, selection and hit testing. Rasterize
+// only the requested transparent patch, in client coordinates.
 export type MirrorViewport = {
     width: number;
     height: number;
@@ -16,14 +16,13 @@ export class PageMirror {
     readonly canvas = document.createElement("canvas");
     private readonly ctx = this.canvas.getContext("2d")!;
     private readonly images = new Map<string, HTMLImageElement>();
-    private readonly videos = new Map<HTMLVideoElement, HTMLVideoElement>();
-    private readonly visibleVideos = new Set<HTMLVideoElement>();
+    private readonly pending = new Map<string, Set<Element>>();
     private selections: DOMRect[] = [];
     private viewport!: MirrorViewport;
     private styles = new WeakMap<Element, CSSStyleDeclaration>();
-    hasPlayingVideo = false;
+    readonly separate = new Set<Element>();
 
-    constructor(private readonly invalidate: () => void) {
+    constructor(private readonly invalidate: (element: Element) => void) {
         if (!this.ctx) throw new Error("Page print needs a 2D canvas");
     }
 
@@ -42,42 +41,21 @@ export class PageMirror {
             rect.left < v.left + v.width && rect.top < v.top + v.height;
     }
 
-    paint(viewport: MirrorViewport) {
+    paint(viewport: MirrorViewport, root: Element) {
         this.viewport = viewport;
         this.styles = new WeakMap();
-        this.hasPlayingVideo = false;
-        this.visibleVideos.clear();
-        const width = Math.ceil(viewport.width * viewport.dpr);
-        const height = Math.ceil(viewport.height * viewport.dpr);
-        if (this.canvas.width !== width || this.canvas.height !== height) {
-            this.canvas.width = width;
-            this.canvas.height = height;
-        }
+        const width = Math.round(viewport.width * viewport.dpr);
+        const height = Math.round(viewport.height * viewport.dpr);
+        if (this.canvas.width !== width) this.canvas.width = width;
+        if (this.canvas.height !== height) this.canvas.height = height;
         const ctx = this.ctx;
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = "white";
-        ctx.fillRect(0, 0, width, height);
-        ctx.setTransform(width / viewport.width, 0, 0, height / viewport.height,
-            -viewport.left * width / viewport.width, -viewport.top * height / viewport.height);
-        this.selections = [];
-        const selection = window.getSelection();
-        if (selection && !selection.isCollapsed) {
-            for (let i = 0; i < selection.rangeCount; i++) {
-                this.selections.push(...Array.from(selection.getRangeAt(i).getClientRects()));
-            }
-        }
-        this.paintElement(document.body, 1);
-        // Release detached CORS video companions when the playlist advances.
-        for (const [source, video] of this.videos) {
-            if (!this.visibleVideos.has(source)) video.pause();
-            if (!source.isConnected) {
-                video.pause();
-                video.removeAttribute("src");
-                video.load();
-                this.videos.delete(source);
-            }
-        }
+        ctx.resetTransform();
+        ctx.clearRect(0, 0, width, height);
+        ctx.setTransform(viewport.dpr, 0, 0, viewport.dpr,
+            -viewport.left * viewport.dpr, -viewport.top * viewport.dpr);
+        this.selections = selectionRects();
+        this.paintElement(root, 1);
+        return this.canvas;
     }
 
     private roundedPath(rect: DOMRect, style: CSSStyleDeclaration) {
@@ -101,6 +79,11 @@ export class PageMirror {
             ctx.fillStyle = style.backgroundColor;
             ctx.fill();
         }
+        if (!number(style.borderTopWidth) && !number(style.borderLeftWidth) &&
+            !number(style.borderBottomWidth) && !number(style.borderRightWidth)) {
+            ctx.restore();
+            return;
+        }
         const sides = [
             [style.borderTopStyle, style.borderTopWidth, style.borderTopColor, rect.x, rect.y, rect.width, number(style.borderTopWidth)],
             [style.borderBottomStyle, style.borderBottomWidth, style.borderBottomColor, rect.x, rect.bottom - number(style.borderBottomWidth), rect.width, number(style.borderBottomWidth)],
@@ -119,23 +102,58 @@ export class PageMirror {
         ctx.restore();
     }
 
-    private image(src: string) {
+    private image(src: string, owner: Element) {
+        if (!src) return null;
         let image = this.images.get(src);
         if (!image) {
             image = new Image();
             image.crossOrigin = "anonymous";
-            image.onload = this.invalidate;
-            image.onerror = this.invalidate;
+            this.pending.set(src, new Set());
+            image.onload = image.onerror = () => {
+                this.pending.get(src)?.forEach(this.invalidate);
+                this.pending.delete(src);
+            };
             image.src = src;
             this.images.set(src, image);
         }
+        this.pending.get(src)?.add(owner);
         return image.complete && image.naturalWidth ? image : null;
     }
 
-    private paintMedia(source: CanvasImageSource, width: number, height: number, rect: DOMRect, style: CSSStyleDeclaration) {
-        if (!width || !height) return;
+    private paintReplaced(element: Element, rect: DOMRect, style: CSSStyleDeclaration) {
+        let source = "";
+        const frame = element instanceof HTMLIFrameElement;
+        if (frame) {
+            this.roundedPath(rect, style);
+            this.ctx.fillStyle = "white"; // white on the plate means uninked paper
+            this.ctx.fill();
+            source = element.dataset.printStill || "";
+        } else if (element instanceof HTMLImageElement) {
+            source = element.currentSrc || element.src;
+        } else if (element instanceof SVGSVGElement) {
+            const svg = element.cloneNode(true) as SVGSVGElement;
+            svg.setAttribute("width", String(rect.width));
+            svg.setAttribute("height", String(rect.height));
+            svg.style.color = style.color;
+            svg.style.stroke = style.stroke;
+            svg.style.fill = style.fill;
+            const markup = new XMLSerializer().serializeToString(svg);
+            source = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
+        } else return;
+        const image = this.image(source, element);
+        if (!image) return;
+        const left = number(style.paddingLeft) + number(style.borderLeftWidth);
+        const top = number(style.paddingTop) + number(style.borderTopWidth);
+        const box = new DOMRect(rect.left + left, rect.top + top,
+            rect.width - left - number(style.paddingRight) - number(style.borderRightWidth),
+            rect.height - top - number(style.paddingBottom) - number(style.borderBottomWidth));
+        this.paintMedia(image, image.naturalWidth, image.naturalHeight, box, style, frame);
+    }
+
+    private paintMedia(source: CanvasImageSource, width: number, height: number, rect: DOMRect, style: CSSStyleDeclaration, still: boolean) {
+        if (!width || !height || rect.width <= 0 || rect.height <= 0) return;
         const ctx = this.ctx;
-        const fit = style.objectFit;
+        const fit = still ? "contain" : style.objectFit;
         let w = rect.width, h = rect.height;
         if (fit === "cover" || fit === "contain" || fit === "scale-down" || fit === "none") {
             let scale = fit === "cover" ? Math.max(w / width, h / height) : Math.min(w / width, h / height);
@@ -144,45 +162,51 @@ export class PageMirror {
             w = width * scale;
             h = height * scale;
         }
-        const [px = "50%", py = "50%"] = style.objectPosition.split(" ");
+        const [px = "50%", py = "50%"] = still ? ["50%", "0%"] : style.objectPosition.split(" ");
         const offset = (value: string, space: number) => value.endsWith("%") ? number(value) / 100 * space : number(value);
         ctx.save();
         this.roundedPath(rect, style);
         ctx.clip();
-        ctx.drawImage(source, rect.x + offset(px, rect.width - w), rect.y + offset(py, rect.height - h), w, h);
+        try {
+            ctx.drawImage(source, rect.x + offset(px, rect.width - w), rect.y + offset(py, rect.height - h), w, h);
+        } catch { /* A decoded resource can become unavailable between paints. */ }
         ctx.restore();
     }
 
-    private paintVideo(source: HTMLVideoElement, rect: DOMRect, style: CSSStyleDeclaration) {
-        if (source.readyState < 2 || !source.currentSrc) return;
-        this.visibleVideos.add(source);
-        this.hasPlayingVideo ||= !source.paused && !source.ended;
-        // The existing about player does not request CORS. A separate anonymous
-        // decoder keeps the mirror origin-clean without changing its playback.
-        let video = this.videos.get(source);
-        if (!video) {
-            video = document.createElement("video");
-            video.crossOrigin = "anonymous";
-            video.muted = true;
-            video.playsInline = true;
-            video.preload = "auto";
-            video.onloadeddata = this.invalidate;
-            video.onseeked = this.invalidate;
-            video.src = source.currentSrc;
-            this.videos.set(source, video);
-        } else if (video.src !== source.currentSrc) {
-            video.src = source.currentSrc;
-        }
-        if (video.readyState < 2) return;
-        if (Math.abs(video.currentTime - source.currentTime) > 0.15 && !video.seeking) video.currentTime = source.currentTime;
-        video.playbackRate = source.playbackRate;
-        video.loop = source.loop;
-        if (source.paused) video.pause();
-        else if (video.paused) void video.play().catch(() => {});
-        this.paintMedia(video, video.videoWidth, video.videoHeight, rect, style);
+    private pseudo(element: Element, parent: DOMRect, name: string) {
+        const style = getComputedStyle(element, name);
+        if (style.content === "none" || style.content === "normal" || style.display === "none" ||
+            transparent(style.backgroundColor)) return;
+        const left = number(style.left), top = number(style.top);
+        const w = number(style.width) || parent.width - left - number(style.right);
+        const h = number(style.height) || parent.height - top - number(style.bottom);
+        if (w <= 0 || h <= 0) return;
+        const x = style.left === "auto" && style.right !== "auto" ? parent.right - number(style.right) - w : parent.x + left;
+        const y = style.top === "auto" && style.bottom !== "auto" ? parent.bottom - number(style.bottom) - h : parent.y + top;
+        this.ctx.save();
+        this.ctx.globalAlpha *= Number(style.opacity);
+        this.paintBox(new DOMRect(x, y, w, h), style);
+        this.ctx.restore();
     }
 
-    private paintElement(element: Element, parentOpacity: number) {
+    private marker(element: HTMLLIElement, rect: DOMRect, style: CSSStyleDeclaration) {
+        const type = style.listStyleType;
+        if (type === "none") return;
+        const marker = getComputedStyle(element, "::marker");
+        const ctx = this.ctx;
+        ctx.save();
+        ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        ctx.fillStyle = marker.color;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        const index = element.parentElement instanceof HTMLOListElement
+            ? element.parentElement.start + Array.from(element.parentElement.children).indexOf(element) : 1;
+        const glyph = type === "disc" ? "•" : type === "circle" ? "◦" : type === "square" ? "▪" : index + ".";
+        ctx.fillText(glyph, rect.left - 6, rect.top + (number(style.lineHeight) || number(style.fontSize)) / 2);
+        ctx.restore();
+    }
+
+    private paintElement(element: Element, parentOpacity: number, underline?: CSSStyleDeclaration) {
         if (ignoredTags.has(element.tagName) || element.hasAttribute("data-page-print-overlay")) return;
         const style = this.style(element);
         if (style.display === "none" || style.contentVisibility === "hidden") return;
@@ -190,10 +214,15 @@ export class PageMirror {
         if (opacity <= 0) return;
         const ctx = this.ctx;
         const rect = element.getBoundingClientRect();
+        // Keep zero-height wrappers and modest visual overflow (e.g. the
+        // offset return icon, list markers and poster hover backgrounds).
+        if (rect.height && (rect.top > this.viewport.top + this.viewport.height + 128 ||
+            rect.bottom < this.viewport.top - 128) && style.display !== "contents") return;
         const visible = style.visibility === "visible";
         ctx.save();
         ctx.globalAlpha = opacity;
-        if (visible && this.intersects(rect)) this.paintBox(rect, style);
+        if (visible && element !== document.body && this.intersects(rect)) this.paintBox(rect, style);
+        if (visible && element instanceof HTMLLIElement) this.marker(element, rect, style);
         // Clip each axis independently: the animated headline and dashed label
         // both have overflow clipping that a plain text walk would lose.
         const clipX = /hidden|clip|scroll|auto/.test(style.overflowX);
@@ -205,30 +234,37 @@ export class PageMirror {
                 clipX ? rect.width : v.width, clipY ? rect.height : v.height);
             ctx.clip();
         }
-        const posterSrc = element.getAttribute("data-print-src");
-        if (visible && posterSrc) {
-            const anchor = element.querySelector("[data-print-poster]");
-            const image = this.image(posterSrc);
-            if (anchor && image && this.intersects(anchor.getBoundingClientRect())) {
-                this.paintMedia(image, image.naturalWidth, image.naturalHeight, anchor.getBoundingClientRect(), this.style(anchor));
-            }
-        }
+        if (visible && element !== document.body) this.pseudo(element, rect, "::before");
         if (visible && this.intersects(rect)) {
-            if (element instanceof HTMLImageElement && !element.closest("[data-print-src]")) {
-                const image = this.image(element.currentSrc || element.src);
-                if (image) this.paintMedia(image, image.naturalWidth, image.naturalHeight, rect, style);
-            } else if (element instanceof HTMLVideoElement) {
-                this.paintVideo(element, rect, style);
+            this.paintReplaced(element, rect, style);
+            // In streamed home markup the post-hydration image may not exist yet.
+            if (element.hasAttribute("data-print-poster") && !element.querySelector("img")) {
+                const src = element.closest("[data-print-src]")?.getAttribute("data-print-src");
+                const poster = src && this.image(src, element);
+                if (poster) this.paintMedia(poster, poster.naturalWidth, poster.naturalHeight, rect, style, false);
             }
         }
-        for (const child of element.childNodes) {
-            if (child instanceof Element) this.paintElement(child, opacity);
-            else if (visible && child.nodeType === Node.TEXT_NODE) this.paintText(child as Text, style, opacity);
+        const decoration = style.textDecorationLine.includes("underline") ? style : underline;
+        if (!(element instanceof SVGSVGElement || element instanceof HTMLIFrameElement)) {
+            const children = Array.from(element.childNodes).filter(n => !(n instanceof Element && this.separate.has(n)));
+            const z = (node: Node) => node instanceof Element ? number(this.style(node).zIndex) : 0;
+            // Stable ordering preserves inline text and sibling order for equal z.
+            children.sort((a, b) => z(a) - z(b));
+            let after = visible && element !== document.body;
+            for (const child of children) {
+                if (after && z(child) > 0) {
+                    this.pseudo(element, rect, "::after");
+                    after = false;
+                }
+                if (child instanceof Element) this.paintElement(child, opacity, decoration);
+                else if (visible && child instanceof Text) this.paintText(child, style, opacity, decoration);
+            }
+            if (after) this.pseudo(element, rect, "::after");
         }
         ctx.restore();
     }
 
-    private paintText(node: Text, style: CSSStyleDeclaration, opacity: number) {
+    private paintText(node: Text, style: CSSStyleDeclaration, opacity: number, underline?: CSSStyleDeclaration) {
         const text = node.data;
         if (!text.trim()) return;
         const ctx = this.ctx;
@@ -254,6 +290,14 @@ export class PageMirror {
             }
         }
         ctx.globalAlpha = opacity;
+        if (underline) {
+            ctx.fillStyle = underline.textDecorationColor;
+            const offset = number(underline.textUnderlineOffset) || number(style.fontSize) * 0.12;
+            for (const line of range.getClientRects()) {
+                const baseline = line.top + (line.height - ascent - descent) / 2 + ascent;
+                ctx.fillRect(line.left, baseline + offset, line.width, Math.max(1, number(underline.textDecorationThickness)));
+            }
+        }
         ctx.fillStyle = style.color;
         const draw = (word: string, rect: DOMRect) => {
             if (!this.intersects(rect)) return;
@@ -261,9 +305,6 @@ export class PageMirror {
             const transformed = style.textTransform === "uppercase" ? word.toUpperCase()
                 : style.textTransform === "lowercase" ? word.toLowerCase() : word;
             ctx.fillText(transformed, rect.left, baseline);
-            if (style.textDecorationLine.includes("underline")) {
-                ctx.fillRect(rect.left, baseline + number(style.fontSize) * 0.12, rect.width, Math.max(1, number(style.textDecorationThickness)));
-            }
         };
         for (const match of text.matchAll(/\S+/gu)) {
             const start = match.index!;
@@ -288,12 +329,17 @@ export class PageMirror {
     dispose() {
         for (const image of this.images.values()) image.onload = image.onerror = null;
         this.images.clear();
-        for (const video of this.videos.values()) {
-            video.onloadeddata = video.onseeked = null;
-            video.pause();
-            video.removeAttribute("src");
-            video.load();
-        }
-        this.videos.clear();
+        this.pending.clear();
     }
+}
+
+export function selectionRects() {
+    const rects: DOMRect[] = [];
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) {
+        for (let i = 0; i < selection.rangeCount; i++) {
+            rects.push(...selection.getRangeAt(i).getClientRects());
+        }
+    }
+    return rects;
 }

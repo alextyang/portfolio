@@ -1,12 +1,13 @@
 "use client";
 
 import { CaseStudy } from "@/content/cases";
-import { useEffect, useRef, useState } from "react";
-import PrintImage from "../media/printImage";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
 import Image from "next/image";
 import { usePagePrintMode } from "../print/printMode";
 
+
+const PrintImage = lazy(() => import("../media/printImage"));
 
 export function CasePoster({
     caseStudy,
@@ -133,13 +134,15 @@ export function CasePoster({
                             style={{ width: "100%", height: "100%" }}
                         />
                     ) : (
-                        <PrintImage
-                            imageUrl={imageUrl}
-                            height={525}
-                            width={300}
-                            isHovered={isHovered}
-                            keyWhiteToAlpha={isAboutSubPage}
-                        />
+                        <Suspense fallback={null}>
+                            <PrintImage
+                                imageUrl={imageUrl}
+                                height={525}
+                                width={300}
+                                isHovered={isHovered}
+                                keyWhiteToAlpha={isAboutSubPage}
+                            />
+                        </Suspense>
                     )}
                 </div>
             </div>

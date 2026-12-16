@@ -1,0 +1,214 @@
+import { getGL, PrintGL } from "./printGL";
+import { PrintLayers } from "./printLayers";
+
+const counters = () => ({ mirrorMs: 0, tilesPainted: 0, bytesUploaded: 0 });
+const debug = () => new URLSearchParams(location.search).get("stats") === "1";
+
+export function startPrint(canvas: HTMLCanvasElement, unavailable: () => void) {
+    const events = new AbortController();
+    const { signal } = events;
+    const gl = getGL(canvas);
+    let gpu: PrintGL | undefined;
+    let layers: PrintLayers | undefined;
+    let frameId = 0, idleId = 0;
+    let first = 0, frames = 0, lastLog = 0;
+    let width = 0, height = 0, dpr = 0;
+    let shaders = false, fonts = false, lost = false, stopped = false;
+    let stats = debug(), checkAnimations = true, restoring = false;
+    const animated = new Set<Element>();
+
+    function wake() {
+        if (!frameId && !signal.aborted && !lost && !stopped) frameId = requestAnimationFrame(frame);
+    }
+
+    function release() {
+        cancelAnimationFrame(frameId);
+        if (window.cancelIdleCallback) window.cancelIdleCallback(idleId);
+        else clearTimeout(idleId);
+        frameId = idleId = 0;
+        layers?.dispose();
+        gpu?.dispose();
+        layers = gpu = undefined;
+        shaders = false;
+        canvas.style.visibility = "hidden";
+    }
+
+    function startupFailure(error: unknown) {
+        if (gl?.isContextLost()) return;
+        stopped = true;
+        release();
+        if (!first && !restoring) {
+            console.warn("Page print WebGL unavailable; showing the normal page.", error);
+            unavailable();
+        } else console.warn("Page print could not restore; retaining paper.", error);
+    }
+
+    function compile() {
+        if (!gl) return startupFailure("No WebGL context");
+        try {
+            gpu = new PrintGL(gl);
+            wake();
+        } catch (error) {
+            startupFailure(error);
+        }
+    }
+
+    function prefetch() {
+        if (idleId || !layers || lost || signal.aborted) return;
+        const next = () => {
+            idleId = 0;
+            const cost = counters();
+            if (!layers?.warm(cost)) return;
+            if (stats) {
+                canvas.dataset.printPreload = JSON.stringify(cost);
+                console.debug("[page-print] preload", cost);
+            }
+            prefetch();
+        };
+        idleId = window.requestIdleCallback
+            ? window.requestIdleCallback(next, { timeout: 100 }) : window.setTimeout(next, 16);
+    }
+
+    function animate() {
+        checkAnimations = true;
+        wake();
+    }
+
+    function updateAnimations() {
+        if (!checkAnimations && !animated.size) return animated;
+        checkAnimations = false;
+        const previous = new Set(animated);
+        animated.clear();
+        for (const animation of document.getAnimations()) {
+            const effect = animation.effect;
+            if (animation.playState === "running" && effect instanceof KeyframeEffect && effect.target instanceof Element) {
+                animated.add(effect.target);
+                previous.add(effect.target);
+            }
+        }
+        // Include the last frame after an animation ends.
+        if (animated.size) wake();
+        return previous;
+    }
+
+    function frame() {
+        frameId = 0;
+        if (!gpu || !gl || gl.isContextLost()) return;
+        if (!shaders) {
+            try {
+                if (!gpu.ready()) return wake();
+                shaders = true;
+            } catch (error) {
+                return startupFailure(error);
+            }
+        }
+        if (!fonts || !innerWidth || !innerHeight) return;
+        const cost = counters();
+        try {
+            const ratio = Math.min(2, devicePixelRatio || 1);
+            if (!layers || width !== innerWidth || height !== innerHeight || dpr !== ratio) {
+                width = innerWidth;
+                height = innerHeight;
+                dpr = ratio;
+                layers ??= new PrintLayers(gpu, wake);
+                layers.resize(width, height, dpr);
+            }
+            layers.render(cost, updateAnimations());
+            if (gl.isContextLost()) return;
+            if (!first) first = performance.now();
+            if (canvas.style.visibility !== "visible") canvas.style.visibility = "visible";
+            frames++;
+            if (stats) {
+                const data = { firstPrintMs: first, ...cost, frames };
+                canvas.dataset.printStats = JSON.stringify(data);
+                const now = performance.now();
+                if (frames === 1 || now - lastLog > 1000) {
+                    console.info("[page-print]", data);
+                    lastLog = now;
+                }
+            }
+            prefetch();
+        } catch (error) {
+            // A transient page/media error must not expose the underlying DOM.
+            canvas.style.visibility = "hidden";
+            console.warn("Page print skipped a frame; retaining paper.", error);
+        }
+    }
+
+    function reset() {
+        layers?.reset();
+        animate();
+    }
+
+    const observer = new MutationObserver(records => {
+        for (const record of records) {
+            const target = record.target instanceof Element ? record.target : record.target.parentElement;
+            if (!target || target === canvas) continue;
+            if (record.type === "childList" || record.attributeName === "class" ||
+                target.getAttribute("role") === "tooltip") layers?.layout();
+            if (target !== document.body || record.type !== "childList") layers?.invalidate(target);
+            animate();
+        }
+    });
+    observer.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true });
+    const resize = new ResizeObserver(() => layers?.layout());
+    resize.observe(document.body);
+
+    window.addEventListener("scroll", wake, { passive: true, signal });
+    window.addEventListener("resize", reset, { signal });
+    document.addEventListener("selectionchange", () => layers?.selection(), { signal });
+    document.fonts.addEventListener("loadingdone", reset, { signal });
+    for (const type of ["transitionrun", "animationstart", "animationend", "transitionend"]) {
+        document.addEventListener(type, animate, { capture: true, signal });
+    }
+    for (const type of ["pointerover", "pointerout", "focusin", "focusout", "load", "loadeddata", "play", "pause", "seeked"]) {
+        document.addEventListener(type, event => {
+            const target = event.target;
+            if (!(target instanceof Element) || target === canvas) return;
+            if (type.startsWith("pointer") || type.startsWith("focus")) {
+                const interactive = target.closest('a, button, label, input, [role=button], [tabindex], .cursor-pointer, [class*="hover:"]');
+                if (interactive) layers?.invalidate(interactive);
+                else if (type.startsWith("focus")) layers?.invalidate(target);
+            } else if (target instanceof HTMLVideoElement) wake();
+            else if (target instanceof HTMLImageElement) layers?.invalidate(target);
+        }, { capture: true, signal });
+    }
+    canvas.addEventListener("webglcontextlost", event => {
+        event.preventDefault();
+        lost = true;
+        restoring = true;
+        release();
+    }, { signal });
+    canvas.addEventListener("webglcontextrestored", () => {
+        lost = false;
+        checkAnimations = true;
+        compile();
+    }, { signal });
+
+    const ready = () => {
+        if (fonts || signal.aborted) return;
+        fonts = true;
+        wake();
+    };
+    const deadline = window.setTimeout(ready, 1500);
+    void document.fonts.ready.then(ready);
+    compile();
+
+    return {
+        navigate() {
+            stats = debug() || stats;
+            canvas.style.visibility = "hidden";
+            // Drop old route image and decoder references as well as its tiles.
+            layers?.dispose();
+            layers = undefined;
+            animate();
+        },
+        dispose() {
+            events.abort();
+            clearTimeout(deadline);
+            observer.disconnect();
+            resize.disconnect();
+            release();
+        },
+    };
+}
