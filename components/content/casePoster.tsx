@@ -9,14 +9,19 @@ import { usePagePrintMode } from "../print/printMode";
 
 const PrintImage = lazy(() => import("../media/printImage"));
 
+// In video mode the page print draws the pre-keyed poster (white already
+// transparent, so the printed panel shows through). It sits next to the
+// source, as poster-keyed.png. Outside print mode the shader keys the white.
+const keyedPosterUrl = (imageUrl: string) => imageUrl.replace(/\.png$/, "-keyed.png");
+
 export function CasePoster({
     caseStudy,
-    isAboutSubPage = false,
+    isVideoMode = false,
     disabled = false,
     titleSuffix = "",
 }: {
     caseStudy: CaseStudy;
-    isAboutSubPage?: boolean;
+    isVideoMode?: boolean;
     disabled?: boolean;
     titleSuffix?: string;
 }) {
@@ -27,11 +32,10 @@ export function CasePoster({
     const posterRef = useRef<HTMLAnchorElement>(null);
     const initialPosterStateRef = useRef({
         isHovered,
-        keyWhiteToAlpha: isAboutSubPage,
+        keyWhiteToAlpha: isVideoMode,
     });
     const posterGlyphRegistry = usePosterGlyphRegistry();
     const pagePrintMode = usePagePrintMode();
-    const hoverBackgroundClass = isAboutSubPage ? "hover:after:bg-white/65" : "hover:after:bg-(--hover-bg-color)";
     const imageUrl = `/case/${caseStudy.slug}/${caseStudy.coverImageFilename}`;
 
     useEffect(() => {
@@ -57,9 +61,9 @@ export function CasePoster({
 
         posterGlyphRegistry.updatePosterState(caseStudy.slug, {
             isHovered,
-            keyWhiteToAlpha: isAboutSubPage,
+            keyWhiteToAlpha: isVideoMode,
         });
-    }, [caseStudy.slug, isAboutSubPage, isHovered, posterGlyphRegistry, pagePrintMode]);
+    }, [caseStudy.slug, isHovered, isVideoMode, posterGlyphRegistry, pagePrintMode]);
 
     useEffect(() => {
         const poster = posterRef.current;
@@ -109,8 +113,8 @@ export function CasePoster({
     return (
         <a
             ref={posterRef}
-            data-print-src={imageUrl}
-            className={`group w-full max-w-[300px] relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-5.75 sm:after:-bottom-3.5 after:bg-transparent after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out ${disabled ? "pointer-events-none cursor-default" : `cursor-pointer ${hoverBackgroundClass} hover:after:scale-100`} ` + (isAboutSubPage ? "sm:mr-2.5 sm:ml-1.5" : " ")}
+            data-print-src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl}
+            className={`group w-full max-w-[300px] relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-5.75 sm:after:-bottom-3.5 after:bg-transparent after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out ${disabled ? "pointer-events-none cursor-default" : `cursor-pointer hover:after:bg-(--hover-bg-color) hover:after:scale-100`}`}
             href={disabled ? undefined : `/case/${caseStudy.slug}`}
             aria-disabled={disabled}
             tabIndex={disabled ? -1 : undefined}
@@ -120,7 +124,7 @@ export function CasePoster({
             <div data-print-poster className="relative z-[2] w-full aspect-[300/525] mb-4">
                 <div className="absolute inset-0">
                     {pagePrintMode ? (
-                        <Image src={imageUrl} alt="" width={300} height={525} unoptimized className="h-full w-full" />
+                        <Image src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl} alt="" width={300} height={525} unoptimized className="h-full w-full" />
                     ) : posterGlyphRegistry ? (
                         <div
                             ref={glyphAnchorRef}
@@ -133,7 +137,7 @@ export function CasePoster({
                                 height={525}
                                 width={300}
                                 isHovered={isHovered}
-                                keyWhiteToAlpha={isAboutSubPage}
+                                keyWhiteToAlpha={isVideoMode}
                             />
                         </Suspense>
                     )}
