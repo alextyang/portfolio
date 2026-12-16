@@ -49,12 +49,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" {...mantineHtmlProps}>
+    // Print is always on, so render the flag with the page. React owns this
+    // element: if hydration fails and it re-renders the root, it strips any
+    // attribute a script added. Only the engine's startup fallback removes it.
+    <html lang="en" data-print="1" {...mantineHtmlProps}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `(() => {
-          document.documentElement.dataset.print = "1";
-          try { localStorage.removeItem("print-mode"); } catch {}
-        })()` }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" />
         <link href="https://fonts.googleapis.com/css2?family=Baskervville:ital,wght@0,400..700;1,400..700&family=Atkinson+Hyperlegible+Next:ital,wght@0,200..800;1,200..800&display=swap" rel="stylesheet" />

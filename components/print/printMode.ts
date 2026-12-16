@@ -17,7 +17,7 @@ export function setPrintMode(enabled: boolean) {
     window.dispatchEvent(new Event(change));
 }
 
-// The head script always enables print; setPrintMode(false) is only the
+// The root layout always renders data-print; setPrintMode(false) is only the
 // engine's startup-failure fallback so a failed engine never leaves blank paper.
 export function usePagePrintMode() {
     return useSyncExternalStore(
