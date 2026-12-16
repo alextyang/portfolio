@@ -76,10 +76,16 @@ export const plateFragment = /* glsl */ `
                           -sin(angle) * c.x + cos(angle) * c.y) / 2.5;
         float threshold = 0.5 + 0.25 * (cos(6.28318530718 * screen.x) + cos(6.28318530718 * screen.y));
         float jitter = (hash12(documentCell + 7.0) - 0.5) * 0.12;
-        float ink = step(threshold, d + jitter);
-        if (d < 0.08 && hash12(documentCell + 71.3) < 0.004) ink = 1.0;
-        float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
-        float white = (1.0 - smoothstep(0.03, 0.18, sat)) * smoothstep(0.86, 0.99, mx);
-        gl_FragColor = vec4(ink, d, white, 1.0);
+
+        // Only an all-white box is bare paper. R keeps the original screen;
+        // A thins its ground and random specks using the very same samples.
+        float white = step(1.0, mn);
+        vec2 grain = vec2(1.0, 1.0 - 0.22 * white);
+        vec2 ink = step(vec2(threshold), (d + jitter) * grain);
+        if (d < 0.08) {
+            float speck = hash12(documentCell + 71.3);
+            ink = max(ink, 1.0 - step(0.004 * grain, vec2(speck)));
+        }
+        gl_FragColor = vec4(ink.x, d, white, ink.y);
     }
 `;
