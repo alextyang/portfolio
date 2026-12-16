@@ -1,5 +1,5 @@
 import { setPrintMode } from "./printMode";
-import { rasterScale, REACH } from "./printBands";
+import { place, rasterScale, REACH } from "./printBands";
 import { getGL, PrintGL } from "./printGL";
 import { PrintLayers } from "./printLayers";
 
@@ -12,6 +12,27 @@ const debug = () => new URLSearchParams(location.search).get("stats") === "1";
 // Desktop windows keep exact-size rebuilds.
 const sameHeight = (a: number, b: number) =>
     a === b || (matchMedia("(pointer: coarse)").matches && Math.abs(a - b) <= REACH);
+
+// Copy the published 2D outputs in stacking order. The DOM may already
+// have shrunk (clamping scrollY), so use the last displayed scroll offset,
+// not client rects from the incoming document. No GPU readback or encoding.
+function snapshotPrint(host: HTMLElement, x: number, y: number, dpr: number) {
+    const copy = document.createElement("canvas");
+    copy.dataset.printSnapshot = "";
+    place(copy, new DOMRect(0, 0, innerWidth, innerHeight), dpr, true);
+    const ctx = copy.getContext("2d");
+    if (!ctx) return;
+    for (const selector of ["canvas[data-print-band]", "canvas[data-print-live]"]) {
+        for (const source of host.querySelectorAll<HTMLCanvasElement>(selector)) {
+            const fixed = source.style.position === "fixed";
+            const left = Math.round((parseFloat(source.style.left) - (fixed ? 0 : x)) * dpr);
+            const top = Math.round((parseFloat(source.style.top) - (fixed ? 0 : y)) * dpr);
+            if (top < copy.height && top + source.height > 0) ctx.drawImage(source, left, top);
+        }
+    }
+    host.append(copy);
+    return copy;
+}
 
 export function startPrint(canvas: HTMLCanvasElement) {
     const events = new AbortController();
@@ -27,6 +48,51 @@ export function startPrint(canvas: HTMLCanvasElement) {
     let shaders = false, fonts = false, lost = false, stopped = false;
     let stats = debug(), checkAnimations = true;
     const animated = new Set<Element>();
+    let path = location.pathname, search = location.search;
+    let viewX = scrollX, viewY = scrollY;
+    let snapshot: HTMLCanvasElement | undefined;
+    let expiry = 0;
+
+    function uncover() {
+        clearTimeout(expiry);
+        if (!snapshot) return;
+        snapshot.remove();
+        snapshot.width = 0;
+        snapshot = undefined;
+    }
+
+    function holdPrint() {
+        // An interrupted transition keeps the original, never a partial print.
+        if (!snapshot && host.style.visibility === "visible") {
+            try {
+                snapshot = snapshotPrint(host, viewX, viewY, dpr);
+            } catch (error) {
+                console.warn("Could not copy the previous print.", error);
+            }
+        }
+        if (!snapshot) return;
+        clearTimeout(expiry);
+        expiry = window.setTimeout(() => {
+            uncover();
+            prefetch();
+        }, 2500);
+    }
+
+    function navigate() {
+        if (path === location.pathname && search === location.search) return;
+        holdPrint();
+        path = location.pathname;
+        search = location.search;
+        stats = debug() || stats;
+        cancelWarm();
+        layers?.dispose();
+        layers = undefined;
+        // Requeue even a pending video frame behind the other layout effects,
+        // including MobileVideoEntry's rAF after Next's scroll reset.
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+        queueMicrotask(animate);
+    }
 
     function wake() {
         if (!frameId && !signal.aborted && !lost && !stopped) frameId = requestAnimationFrame(frame);
@@ -40,6 +106,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
     }
 
     function release() {
+        uncover();
         cancelAnimationFrame(frameId);
         clearTimeout(scrollTimer);
         cancelWarm();
@@ -70,7 +137,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
     }
 
     function prefetch() {
-        if (idleId || scrollTimer || !layers || lost || signal.aborted) return;
+        if (snapshot || idleId || scrollTimer || !layers || lost || signal.aborted) return;
         const next = (deadline?: IdleDeadline) => {
             idleId = 0;
             if (scrollTimer || !layers || lost || signal.aborted) return;
@@ -95,6 +162,8 @@ export function startPrint(canvas: HTMLCanvasElement) {
     }
 
     function scroll() {
+        viewX = scrollX;
+        viewY = scrollY;
         cancelWarm();
         clearTimeout(scrollTimer);
         scrollTimer = window.setTimeout(() => {
@@ -130,6 +199,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
     function frame() {
         frameId = 0;
         if (!gpu || !gl || gl.isContextLost()) return;
+        if (snapshot && (location.pathname !== path || location.search !== search)) return;
         if (!shaders) {
             try {
                 if (!gpu.ready()) return wake();
@@ -149,8 +219,16 @@ export function startPrint(canvas: HTMLCanvasElement) {
                 layers?.dispose();
                 layers = new PrintLayers(gpu, wake, host, width, height, dpr);
             }
-            layers.render(cost, updateAnimations());
+            const fullVideoPrinted = layers.render(cost, updateAnimations(), !!snapshot);
             if (gl.isContextLost()) return;
+            viewX = scrollX;
+            viewY = scrollY;
+            if (snapshot && (cost.bandsPrinted || cost.livePrinted)) {
+                const panel = new URLSearchParams(search).get("p");
+                // A live intro alone is not the homepage video. Swap on the
+                // first composite containing the movie, not the end of its fade.
+                if (path !== "/" || panel === "resume" || panel === "contact" || fullVideoPrinted) uncover();
+            }
             prefetch();
             if (!cost.bandsPrinted && !cost.livePrinted) return;
             if (!first) first = performance.now();
@@ -186,6 +264,9 @@ export function startPrint(canvas: HTMLCanvasElement) {
         for (const record of records) {
             const target = record.target instanceof Element ? record.target : record.target.parentElement;
             if (!target || !target.isConnected || host.contains(target)) continue;
+            // Home panels can replace history.state directly, bypassing
+            // useSearchParams. Detect that URL change on their DOM commit.
+            if (path === location.pathname && search !== location.search) return navigate();
             if (record.type === "childList" || record.type === "characterData" || record.attributeName === "class" ||
                 target.getAttribute("role") === "tooltip") layers?.layout();
             if (target !== document.body || record.type !== "childList") layers?.invalidate(target);
@@ -196,6 +277,10 @@ export function startPrint(canvas: HTMLCanvasElement) {
     const resize = new ResizeObserver(() => layers?.layout());
     resize.observe(document.body);
 
+    // History can restore scroll before React commits the destination.
+    window.addEventListener("popstate", () => {
+        if (path !== location.pathname || search !== location.search) holdPrint();
+    }, { signal });
     window.addEventListener("scroll", scroll, { passive: true, signal });
     window.addEventListener("resize", viewportResized, { signal });
     document.addEventListener("selectionchange", () => layers?.selection(), { signal });
@@ -236,14 +321,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
     compile();
 
     return {
-        navigate() {
-            stats = debug() || stats;
-            host.style.visibility = "hidden";
-            // Drop old route image and decoder references as well as its tiles.
-            layers?.dispose();
-            layers = undefined;
-            animate();
-        },
+        navigate,
         dispose() {
             events.abort();
             clearTimeout(deadline);

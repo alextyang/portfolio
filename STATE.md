@@ -4,6 +4,10 @@
 - Print mode (the blue riso full-page print overlay) is the only mode: always on for every visitor and page, with no
   `?print` query or stored preference. If the print engine cannot start (no WebGL, shader failure, failed import) it drops
   `data-print` and the normal unprinted page shows; a transient `webglcontextlost` that restores does not.
+- Ordinary poster clicks use the client router so the root print survives. On navigation a single fixed snapshot
+  holds the previous viewport while the engine reprints at the restored scroll position. Video mode swaps on the
+  first printed movie frame, not the end of the fade. A second navigation reuses the snapshot; a 2.5 s safety
+  timeout releases it if printing or playback stalls. The underlying paper cover stays in place throughout.
 - Video mode is the homepage default (`/`, `/?p=video`, and legacy `?p=about`); Resume and Contact
   retain their own panels without video. Below 640px, a `100svh - 56px` spacer precedes the clipped
   frosted panel. New visits and client navigation home enter with 28px of video above the panel;

@@ -182,10 +182,15 @@ export class PrintBands {
         return wanted;
     }
 
-    render(stats: Stats) {
-        if (this.first) {
+    render(stats: Stats, entering: boolean) {
+        // Restoration can move the viewport while the first video frame
+        // loads. Complete any newly visible strips before lifting the cover.
+        if (this.first || entering) {
             this.first = false;
-            for (const top of this.wanted(0)) this.fill(this.create(top), stats, this.rows);
+            for (const top of this.wanted(0)) {
+                const band = this.bands.get(top) ?? this.create(top);
+                if (band.rows < this.rows) this.fill(band, stats, this.rows);
+            }
         }
         for (const band of this.bands.values()) {
             // Keep the last print of offscreen content until idle. Lazy
