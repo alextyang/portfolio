@@ -41,10 +41,16 @@
   every path it does not list with a 403 page. Since 2026-12-16 it also allows `/case/emails/charts/`
   (the self-hosted Datawrapper charts); the edge mitigation script does not include that yet, so
   reapplying it would block the charts again. A new public folder or file type needs a rule entry.
-- Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
-  size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
-  Only the rounded interiors of these screenshots and case videos use the sharp riso plate
+- Only the rounded interiors of case screenshots and videos use the sharp riso plate
   (`components/print/riso.ts`): a 0.42 ink threshold, 5-raster-pixel 45° screen and quarter-scale halo.
-  The mirror applies paper/reverse tone before printing. Extended gutters and document-locked
-  sampling keep the screen and grain continuous across bands and live frames; outlines and text
-  keep the ordinary plate.
+  After changing a screenshot, its tone, widths or the ink shader, rerun `npm run bake:riso`
+  (Node 22.13+; install the matching headless WebKit once with `npx playwright-core install webkit`).
+  The offline passes use the live GLSL and paper/reverse filters. They write lossless coverage PNGs
+  and one compact source perimeter per screenshot beside the originals; commit these with
+  `components/print/risoSizes.json`. The perimeter keeps the ordinary keyline kernel unchanged.
+  At a matching rounded 2× content width the mirror loads these two files, not the full original.
+  The plate samples at 1:1, with ink fixed to the image and paper, colour and grain applied in
+  document space. Odd widths, missing plates and native-size tap/keyboard inspection stay live.
+  Drag or use arrow keys to pan; tap again or press Escape to reset. No-WebGL shows the original.
+  Videos stay live: H.264 changed stationary dots and the desktop assistant clip grew at CRF 18.
+  The original extended gutters and document grid keep the live print continuous across bands.

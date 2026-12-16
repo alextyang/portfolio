@@ -159,7 +159,7 @@ export class PrintBands {
         band.uploaded = undefined;
         const source = new DOMRect(0, band.top - this.gutterCss, this.width, BAND + 2 * this.gutterCss);
         const crop = new DOMRect(x / d, band.top + y / d, (right - x) / d, (end - y) / d);
-        this.gpu.draw([{ texture: band.texture, rect: source }], crop, d, band.canvas, { x, y, figures });
+        stats.bytesUploaded += this.gpu.draw([{ texture: band.texture, rect: source }], crop, d, band.canvas, { x, y, figures });
         stats.bandsPrinted++;
         return true;
     }

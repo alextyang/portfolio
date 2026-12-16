@@ -1,5 +1,11 @@
-// Sharp outlined media only. All samples and noise, including the low-resolution
-// halo lattice, are anchored to the same document raster as the normal plate.
+// One ink pass for the live renderer and the offline writer. Baked ink uses
+// the image origin; paper always stays locked to the document raster.
+export const PAPER_SEED = 7;
+
+export const figureFilter = (tone: string) => tone === "reverse"
+    ? "grayscale(1) brightness(1.35) contrast(1.45)"
+    : "brightness(0.9) contrast(1.25)";
+
 export const risoFragment = /* glsl */ `
 precision highp float;
 
@@ -73,6 +79,9 @@ void main() {
     vec2 halfSize = uBox.zw * 0.5;
     vec2 corner = max(abs(p - uBox.xy - halfSize) - halfSize + uRadius, 0.0);
     if (dot(corner, corner) > uRadius * uRadius) discard;
+#ifdef RISO_READ
+    float coverage = (1.0 - texture2D(uSrc, (p - uSource.xy) / uSource.zw).r) * 1.04;
+#else
     vec2 q = p + uSeed * 97.0;
 
     // 1. Solid ink. Radius-one unsharp mask, then a steep, ragged threshold.
@@ -150,12 +159,19 @@ void main() {
     vec2 sp = floor(q / 2.0);
     if (ink < 0.01 && hash12(sp + 33.0) > 0.99985) ink = 0.45;
 
+    float coverage = ink * film;
+#endif
+#ifdef RISO_BAKE
+    // Film can exceed 1.0. Reserve that headroom in the lossless 8-bit plate.
+    gl_FragColor = vec4(vec3(1.0 - coverage / 1.04), 1.0);
+#else
     // The site's paper and ink.
     vec2 g = p / 1.5 + uSeed * 31.7;
     float gain = paperGrain(g, floor(p / 0.5), fbm(g * 0.07));
-    vec3 col = uPaper * gain * pow(uInk, vec3(ink * film));
+    vec3 col = uPaper * gain * pow(uInk, vec3(coverage));
     gl_FragColor = vec4(mix(12.92 * col, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055,
                             step(vec3(0.0031308), col)), 1.0);
+#endif
 }
 #endif
 `;

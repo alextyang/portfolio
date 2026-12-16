@@ -1,4 +1,6 @@
 import { LINING_FAMILY } from "./liningDigits";
+import { figureFilter } from "./riso";
+import sizes from "./risoSizes.json";
 import type { MediaBox } from "./printGL";
 
 // The original DOM supplies layout, selection and hit testing. Rasterize
@@ -10,6 +12,8 @@ export type MirrorViewport = {
     top: number;
     dpr: number;
 };
+
+const plates: Record<string, { tone: string; widths: number[]; wide: boolean }> = sizes;
 
 const isElement = (node: Node): node is Element => node.nodeType === 1;
 const isText = (node: Node): node is Text => node.nodeType === 3;
@@ -239,26 +243,72 @@ export class PageMirror {
             const markup = new XMLSerializer().serializeToString(svg);
             source = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
         } else return;
-        // Case images use the original local PNG (no resized Next variant).
-        // Reuse the DOM decode when ready; keep prewarming lazy images for
-        // offscreen bands and invalidating their owners as before.
-        const figure = element instanceof HTMLImageElement && element.dataset.printFigure ? element : null;
-        const image = figure?.complete && figure.naturalWidth ? figure : this.image(source, element);
-        if (!image) return;
         const left = number(style.paddingLeft) + number(style.borderLeftWidth);
         const top = number(style.paddingTop) + number(style.borderTopWidth);
         const box = new DOMRect(rect.left + left, rect.top + top,
             rect.width - left - number(style.paddingRight) - number(style.borderRightWidth),
             rect.height - top - number(style.paddingBottom) - number(style.borderBottomWidth));
-        // Use the very same content clip as the toned, object-fit-aware draw.
-        // Only decoded images in a document band contribute a sharp region.
-        if (this.figures && figure?.matches(".case-image img[data-print-figure]")) {
-            this.figures.push({
+        const figure = element instanceof HTMLImageElement && element.dataset.printFigure ? element : null;
+        const original = figure?.dataset.figureSrc;
+        const tone = figure?.dataset.printFigure;
+        const d = this.viewport.dpr;
+        const width = Math.round(box.width * d);
+        const plate = original && plates[original];
+        const media = figure?.matches(".case-image img[data-print-figure]") ? this.figures : undefined;
+        const w = Number(figure?.getAttribute("width")), h = Number(figure?.getAttribute("height"));
+        let image: HTMLImageElement | null = null;
+        let baked: HTMLImageElement | undefined;
+        if (media && w && h && original && plate && plate.tone === tone && d === 2 &&
+            style.objectFit === "fill" && plate.widths.includes(width)) {
+            const url = original.replace(".png", ".riso-" + width + ".png");
+            const rim = original.replace(".png", ".riso-edge.png");
+            const ink = this.image(url, element), edges = this.image(rim, element);
+            // Wait rather than racing the full source against its plate.
+            // Missing/corrupt assets invalidate the box and fall through.
+            if ((!ink && this.pending.has(url)) || (!edges && this.pending.has(rim))) return;
+            if (ink && edges && edges.naturalWidth === Math.max(w, h) && ink.naturalWidth === width &&
+                Math.abs(ink.naturalHeight - box.height * d) <= 1) {
+                baked = ink;
+                image = edges;
+            }
+        }
+        image ??= original ? this.image(original, element) :
+            figure?.complete && figure.naturalWidth ? figure : this.image(source, element);
+        if (!image) return;
+        if (media) {
+            media.push({
                 rect: new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height),
-                radius: number(style.borderTopLeftRadius),
+                radius: number(style.borderTopLeftRadius), baked,
             });
         }
-        this.paintMedia(image, image.naturalWidth, image.naturalHeight, box, style, frame, figure?.dataset.printFigure);
+        if (baked && tone && plate) {
+            this.paintMedia(this.rim(image, w, h, plate.wide), w, h, box, style, false, tone);
+        } else {
+            this.paintMedia(image, image.naturalWidth, image.naturalHeight, box, style, frame, tone);
+        }
+    }
+
+    // Keyline sharpening reads across the edge. Reassemble only the original
+    // perimeter samples into a single reusable surface. Keep the source
+    // extent: resizing each edge separately changes fractional-pixel coverage.
+    private lastRim?: { image: HTMLImageElement; canvas: HTMLCanvasElement };
+
+    private rim(image: HTMLImageElement, w: number, h: number, wide: boolean) {
+        if (image === this.lastRim?.image) return this.lastRim.canvas;
+        if (this.lastRim) this.lastRim.canvas.width = 0;
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d", { colorSpace: wide ? "display-p3" : "srgb", willReadFrequently: true })!;
+        const t = image.naturalHeight / 4;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(image, 0, 0, w, t, 0, 0, w, t);
+        ctx.drawImage(image, 0, t, w, t, 0, h - t, w, t);
+        ctx.transform(0, -1, 1, 0, 0, h);
+        ctx.drawImage(image, t, 2 * t, h - 2 * t, t, t, 0, h - 2 * t, t);
+        ctx.drawImage(image, t, 3 * t, h - 2 * t, t, t, w - t, h - 2 * t, t);
+        this.lastRim = { image, canvas };
+        return canvas;
     }
 
     private paintMedia(source: CanvasImageSource, width: number, height: number, rect: DOMRect, style: CSSStyleDeclaration, still: boolean, tone?: string) {
@@ -283,9 +333,7 @@ export class PageMirror {
             // pick up ink. Reverse: lift coloured code out of the dark editor
             // before the plate's chroma term can turn it back into solid ink.
             ctx.imageSmoothingQuality = "high";
-            ctx.filter = tone === "reverse"
-                ? "grayscale(1) brightness(1.35) contrast(1.45)"
-                : "brightness(0.9) contrast(1.25)";
+            ctx.filter = figureFilter(tone);
         }
         try {
             if (tone && fit === "none" && w >= rect.width && h >= rect.height) {
@@ -547,6 +595,8 @@ export class PageMirror {
         this.frames.clear();
         for (const image of this.images.values()) image.onload = image.onerror = null;
         this.images.clear();
+        if (this.lastRim) this.lastRim.canvas.width = 0;
+        this.lastRim = undefined;
         this.pending.clear();
     }
 }
