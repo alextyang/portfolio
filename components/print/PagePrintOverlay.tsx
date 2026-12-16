@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { setPrintMode, usePagePrintMode } from "./printMode";
 
 const load = () => import("./printEngine");
@@ -10,6 +10,7 @@ const early = typeof document !== "undefined" && document.documentElement.hasAtt
 
 export function SitePrintOverlay() {
     const enabled = usePagePrintMode();
+    const router = useRouter();
     const path = usePathname();
     const params = useSearchParams();
     const canvas = useRef<HTMLCanvasElement>(null);
@@ -34,6 +35,23 @@ export function SitePrintOverlay() {
             engine.current = null;
         };
     }, [enabled]);
+
+    // The posters are plain anchors. A document load would tear down the
+    // root overlay. Leave downloads, other tabs and modified clicks native.
+    useLayoutEffect(() => {
+        if (!enabled) return;
+        const openPoster = (event: MouseEvent) => {
+            if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+                event.altKey || event.shiftKey || !(event.target instanceof Element)) return;
+            const link = event.target.closest<HTMLAnchorElement>("a[data-print-src][href]");
+            if (!link || link.origin !== location.origin || !link.pathname.startsWith("/case/") ||
+                link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+            event.preventDefault();
+            router.push(link.pathname + link.search + link.hash);
+        };
+        document.addEventListener("click", openPoster);
+        return () => document.removeEventListener("click", openPoster);
+    }, [enabled, router]);
 
     useLayoutEffect(() => {
         engine.current?.navigate();

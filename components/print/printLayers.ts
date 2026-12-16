@@ -175,7 +175,7 @@ export class PrintLayers {
         return layer.texture;
     }
 
-    render(stats: Stats, animations: Set<Element>) {
+    render(stats: Stats, animations: Set<Element>, entering: boolean) {
         for (const element of animations) this.targets.add(element);
         const indexing = this.rescan || this.targets.size;
         if (indexing) {
@@ -207,8 +207,9 @@ export class PrintLayers {
             stats.mirrorMs += performance.now() - t;
         }
 
-        this.bands.render(stats);
-        if (this.floating.size || this.videos.size || this.live.length) this.renderLive(stats);
+        this.bands.render(stats, entering);
+        if (this.floating.size || this.videos.size || this.live.length) return this.renderLive(stats);
+        return false;
     }
 
     private renderLive(stats: Stats) {
@@ -277,6 +278,7 @@ export class PrintLayers {
             count++;
         }
         while (this.live.length > count) this.live.pop()!.remove();
+        return fullVideo >= 0;
     }
 
     dispose() {

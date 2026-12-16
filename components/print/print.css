@@ -65,3 +65,11 @@ html[data-print]::after {
 [data-page-print-overlay] [data-print-live] {
   z-index: 1;
 }
+
+/* Keep the last good print above the replacement, even if a transient
+   render error hides the in-progress canvases. */
+[data-page-print-overlay] [data-print-snapshot] {
+  z-index: 2;
+  background: var(--print-paper);
+  visibility: visible;
+}
