@@ -4,26 +4,15 @@ import { useEffect, useState } from "react";
 import LandingHeader, { type SubPage } from "@/components/content/landingHeader";
 import { CasePoster } from "@/components/content/casePoster";
 import { PosterGlyphCanvasHost } from "@/components/content/posterGlyphCanvasHost";
-import BackgroundVideoPlaylist from "@/components/media/bgVideo";
+import BackgroundVideoLoop from "@/components/media/bgVideoLoop";
 import GlassBackground from "@/components/ui/glassBackground";
 import { caseStudies } from "@/content/cases";
 import PagePrintOverlay from "@/components/print/PagePrintOverlay";
+import { usePagePrintMode } from "@/components/print/printMode";
 
-const aboutVideoSources = [
-    "https://assets.alexya.ng/about/IMG_0481.mp4",
-    "https://assets.alexya.ng/about/IMG_0485.mp4",
-    "https://assets.alexya.ng/about/IMG_1786.mp4",
-    "https://assets.alexya.ng/about/IMG_1871.mp4",
-    "https://assets.alexya.ng/about/IMG_1928.mp4",
-    "https://assets.alexya.ng/about/IMG_2007.mp4",
-    "https://assets.alexya.ng/about/IMG_2121.mp4",
-    "https://assets.alexya.ng/about/IMG_2589.mp4",
-    "https://assets.alexya.ng/about/IMG_3137.mp4",
-    "https://assets.alexya.ng/about/IMG_3361.mp4",
-    "https://assets.alexya.ng/about/IMG_3734.mp4",
-    "https://assets.alexya.ng/about/IMG_3939.mp4",
-    "https://assets.alexya.ng/about/IMG_4677.mp4",
-];
+const aboutVideoColorSource = "https://assets.alexya.ng/about/about-loop.mp4";
+const aboutVideoPrintSource = "https://assets.alexya.ng/about/about-loop-print-900p.mp4";
+const aboutVideoChapterStarts = [0, 18.5, 31.633, 49.633, 62.9, 76.8, 88, 118, 133.533, 152];
 
 const centerCentreCaseStudies = caseStudies.filter((caseStudy) => !caseStudy.isWip && caseStudy.projectAffiliation === "Center Centre");
 
@@ -41,6 +30,7 @@ export default function HomePageClient({
 }) {
     const [subPage, setSubPage] = useState<SubPage | null>(() => normalizeSubPage(initialSubPageParam));
     const isAboutSubPage = subPage === "about";
+    const printMode = usePagePrintMode();
 
     useEffect(() => {
         const syncSubPageFromUrl = () => {
@@ -74,12 +64,12 @@ export default function HomePageClient({
     return (
         <div className="relative flex flex-col min-h-screen items-center justify-start px-(--page-x-margin) pt-(--page-top) ">
             <PagePrintOverlay />
-            <BackgroundVideoPlaylist
-                sources={aboutVideoSources}
+            <BackgroundVideoLoop
+                source={printMode === null ? null : printMode ? aboutVideoPrintSource : aboutVideoColorSource}
+                chapterStarts={aboutVideoChapterStarts}
                 visible={isAboutSubPage}
-                crossFadeMs={550}
+                fadeMs={550}
                 fadeInDelayMs={180}
-                loopPlaylist
             />
 
             <div id="page-content-container" className="relative max-w-(--page-width) w-full bg-white/0">
