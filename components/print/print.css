@@ -1,0 +1,29 @@
+/* Never depend on the GPU to hide the source document. Keep the source
+   hit-testable, including when the print context is being restored. */
+html[data-print] {
+  background: rgb(238, 239, 243);
+}
+
+html[data-print] body > :not([data-page-print-overlay]) {
+  isolation: isolate;
+}
+
+html[data-print]::after,
+[data-page-print-overlay] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+html[data-print]::after {
+  content: "";
+  z-index: 2147483646;
+  background: rgb(238, 239, 243);
+}
+
+[data-page-print-overlay] {
+  z-index: 2147483647;
+  visibility: hidden;
+}

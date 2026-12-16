@@ -6,6 +6,7 @@ import { mantineHtmlProps, MantineProvider } from "@mantine/core";
 import '@mantine/core/styles.css';
 
 import "./globals.css";
+import "@/components/print/print.css";
 
 
 export const metadata: Metadata = {
