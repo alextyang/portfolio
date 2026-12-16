@@ -29,6 +29,8 @@ function textInk(color: string, opacity: number) {
     }
     const [r, g, b, alpha] = rgba;
     const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+    // Light lettering must still knock out the ink of its background.
+    if (luminance >= 0.5) return { color, alpha: opacity };
     const ink = Math.min(1, Math.max(0, opacity * alpha * (1 - luminance)));
     const boosted = 1 - Math.pow(1 - ink, textInkExponent);
     // Keep the colour's hue: increase coverage first, then darken its RGB
