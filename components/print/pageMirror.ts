@@ -1,3 +1,5 @@
+import { LINING_FAMILY } from "./liningDigits";
+
 // The original DOM supplies layout, selection and hit testing. Rasterize
 // only the requested transparent patch, in client coordinates.
 export type MirrorViewport = {
@@ -31,7 +33,7 @@ let textColorContext: CanvasRenderingContext2D | null = null;
 // Canvas text ignores font-variant-numeric; put the lining-figure Baskervville digits first.
 function canvasFamily(style: CSSStyleDeclaration) {
     return style.fontFamily.includes("Baskervville") && style.fontVariantNumeric.includes("lining-nums")
-        ? `"Baskervville Lining", ${style.fontFamily}` : style.fontFamily;
+        ? `"${LINING_FAMILY}", ${style.fontFamily}` : style.fontFamily;
 }
 
 function textInk(color: string, opacity: number) {
