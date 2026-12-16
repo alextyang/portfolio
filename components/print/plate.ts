@@ -42,7 +42,11 @@ export const plateFragment = /* glsl */ `
             }
         }
         luminance = clamp(luminance + 0.9 * (luminance - blurred), 0.0, 1.0);
-        float d = clamp(0.5 + (1.0 - pow(luminance, 1.0 / 1.15) - 0.5) * 1.35, 0.0, 1.0);
+        // Preserve neutral tones exactly; saturated light colours receive a
+        // modest density floor without adding ink to near-white paper.
+        float chroma = max(max(rgb.r, rgb.g), rgb.b) - min(min(rgb.r, rgb.g), rgb.b);
+        float density = max(1.0 - pow(luminance, 1.0 / 1.15), 0.8 * chroma);
+        float d = clamp(0.5 + (density - 0.5) * 1.35, 0.0, 1.0);
         d = clamp((d - 0.03) / (0.82 - 0.03), 0.0, 1.0);
         float ground = 0.04 * (1.0 + 0.5 * (noise((documentCell + 0.5) * 0.005 + 7.0) - 0.5));
         d = ground + (1.0 - ground) * d;

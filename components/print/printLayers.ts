@@ -106,6 +106,7 @@ export class PrintLayers {
     // Index positioning on layout changes, never on a scroll. Keep ordinary
     // page content in document space. Lift portal tooltips above moving media.
     private inspect() {
+        this.mirror.syncFrames(document.body);
         this.bottom = document.documentElement.scrollHeight;
         const roots = this.mirror.separate;
         roots.clear();
