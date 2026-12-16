@@ -67,11 +67,11 @@ type PrintPlateOptions = {
     speckRate?: number;
     thresholdNoise?: number;
     seed?: number;
-    blue?: number;
+    period?: number;
+    angle?: number;
     ground?: number;
     groundVar?: number;
     vignette?: number;
-    kernel?: "fs" | "jjn" | "stucki";
 };
 
 export function buildPrintPlate(image: CanvasImageSource, gw: number, gh: number, opts: PrintPlateOptions = {}) {
@@ -84,13 +84,13 @@ export function buildPrintPlate(image: CanvasImageSource, gw: number, gh: number
         solidCut: 0.82,     // densities above this print as (nearly) solid ink
         maxInk: 1.0,
         speckRate: 0.004,   // stray toner specks on bare paper
-        thresholdNoise: 0.3, // randomness in the error-diffusion threshold
+        thresholdNoise: 0.12, // grain: random jitter on the screen threshold
+        period: 2.5,        // screen period in printer pixels (cells)
+        angle: 17.6,        // screen angle in degrees, measured from the references
         seed: 7,
-        blue: 0.5,          // blue-noise threshold modulation amplitude
-        ground: 0.13,       // ink density printed where the original is white
+        ground: 0.22,       // ink density printed where the original is white
         groundVar: 0.5,     // relative low-frequency variation of that ground tint
         vignette: 0.08,     // extra density toward the edges (photocopied original)
-        kernel: "jjn" as const,
         ...opts,
     };
 
@@ -158,39 +158,23 @@ export function buildPrintPlate(image: CanvasImageSource, gw: number, gh: number
         }
     }
 
-    // Serpentine error diffusion with a jittered threshold: the maze-like
-    // stochastic screen of a risograph / photocopied halftone.
+    // Amplitude-modulated halftone screen rendered on the printer's pixel grid:
+    // a rotated cosine spot lattice, about 2.5 printer pixels per period. On a
+    // grid this coarse the dots quantise into the woven, maze-like pattern of a
+    // risograph / photocopied print.
     const rand = mulberry32(o.seed);
-    // High-passed white noise approximates blue noise: breaks worms without a lattice.
-    const BN = new Float32Array(N);
-    { const nr = mulberry32(o.seed * 31 + 11); for (let i = 0; i < N; i++) BN[i] = nr();
-      const lp = boxBlur(BN, gw, gh, 1); for (let i = 0; i < N; i++) BN[i] = (BN[i] - lp[i]) * 1.6; }
-    const E = Float32Array.from(D);
     const ink = new Uint8Array(N);
-    // kernel entries: [dx, dy, weight] for left-to-right scan
-    const KERNELS = {
-        fs: [[1, 0, 7], [-1, 1, 3], [0, 1, 5], [1, 1, 1]],
-        jjn: [[1, 0, 7], [2, 0, 5], [-2, 1, 3], [-1, 1, 5], [0, 1, 7], [1, 1, 5], [2, 1, 3],
-              [-2, 2, 1], [-1, 2, 3], [0, 2, 5], [1, 2, 3], [2, 2, 1]],
-        stucki: [[1, 0, 8], [2, 0, 4], [-2, 1, 2], [-1, 1, 4], [0, 1, 8], [1, 1, 4], [2, 1, 2],
-                 [-2, 2, 1], [-1, 2, 2], [0, 2, 4], [1, 2, 2], [2, 2, 1]],
-    };
-    const kern = KERNELS[o.kernel];
-    const ksum = kern.reduce((a, k) => a + k[2], 0);
+    const ca = Math.cos(o.angle * Math.PI / 180), sa = Math.sin(o.angle * Math.PI / 180);
+    const TAU = Math.PI * 2;
     for (let y = 0; y < gh; y++) {
-        const ltr = (y & 1) === 0;
-        for (let k = 0; k < gw; k++) {
-            const x = ltr ? k : gw - 1 - k;
+        for (let x = 0; x < gw; x++) {
             const i = y * gw + x;
-            const thr = 0.5 + (rand() - 0.5) * o.thresholdNoise + BN[i] * o.blue;
-            const v = E[i];
-            const out = v > thr ? 1 : 0;
-            ink[i] = out;
-            const err = (v - out) / ksum;
-            for (const [kx, ky, kw] of kern) {
-                const nx = x + (ltr ? kx : -kx), ny = y + ky;
-                if (nx >= 0 && nx < gw && ny < gh) E[ny * gw + nx] += err * kw;
-            }
+            const cx = x + 0.5, cy = y + 0.5;
+            const u = (ca * cx + sa * cy) / o.period;
+            const v = (-sa * cx + ca * cy) / o.period;
+            const t = 0.5 + 0.25 * (Math.cos(TAU * u) + Math.cos(TAU * v));
+            const jitter = (rand() - 0.5) * o.thresholdNoise;
+            ink[i] = D[i] + jitter > t ? 1 : 0;
         }
     }
 

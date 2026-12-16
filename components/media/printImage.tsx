@@ -90,13 +90,13 @@ const printFragment = /* glsl */ `
         vec2 warp = vec2(vnoise(s * 0.45), vnoise(s * 0.45 + 41.3)) - 0.5;
         vec2 gw = g + warp * 0.35;
 
-        float field = inkField(gw, 0.45);
+        float field = inkField(gw, 0.55);
         float density = texture2D(uPlate, vec2(vUv.x, 1.0 - vUv.y)).g;
 
         // Ragged dot edges: fibre-scale noise on the ink threshold.
         float edge = (fbm(s * 2.4) - 0.5) * 0.3 + (hash12(floor(g * 3.0) + uSeed) - 0.5) * 0.06;
         float thr = 0.5 - uSpread;
-        float ink = smoothstep(thr - 0.15, thr + 0.15, field + edge);
+        float ink = smoothstep(thr - 0.2, thr + 0.2, field + edge);
 
         // Ink film thickness: blotchy roller coverage, pooling in solids.
         float mottle = fbm(s * 0.07);
@@ -151,7 +151,7 @@ const PRINT_DEFAULTS = {
     // ink = blue riso ink measured from the references (sRGB 0..255)
     ink: [45, 56, 138],
     paper: [238, 239, 243],
-    spread: -0.02,
+    spread: 0.0,
     cellCss: 1.0, // halftone cell size in CSS pixels
 };
 
