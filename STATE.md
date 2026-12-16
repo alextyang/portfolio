@@ -25,7 +25,11 @@
   mean so Safari's tab bar, status area and overscroll match. The cover reaches `--print-bleed` (240px) past the viewport
   top and bottom, and the print window reaches `REACH` (240px) past it, so iOS toolbars that float over the page and resize
   it show paper, not raw content. On touch (`pointer: coarse`) browsers a toolbar-sized innerHeight change no longer
-  discards the printed bands. Not yet verified on a real iPhone or on iOS 26 (the simulator here is iOS 18.3).
+  discards the printed bands. Checked at rest on the iOS 27 simulator (floating toolbar, no raw content under it); scrolling, toolbar collapse and rubber-band are not yet verified there or on a real iPhone, because the simulator's device service cannot start on this Mac.
+- Print raster is fixed at 2 raster px per CSS px at every device pixel ratio (`RASTER` in `printBands.ts`), so the halftone
+  cell is always 0.75 CSS px and text prints as legibly on a 1x screen as on Retina; below DPR 2 the browser scales the
+  canvases down. Only visible bands exceeding 640 MB (about 4K-wide and larger) lowers it; the idle margin is budgeted by band
+  count (192 MB). DPR 2 and 3 output is unchanged.
 - As of 2026-11-20 the Cloudflare cache rule "Portfolio: cache static site at Cloudflare before
   Vercel" was disabled. Restore it by enabling that rule under Cache Rules; the edge mitigation
   script describes the enabled configuration and re-enables the rule if reapplied.
