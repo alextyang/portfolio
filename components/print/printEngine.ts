@@ -1,3 +1,4 @@
+import { setPrintMode } from "./printMode";
 import { rasterScale } from "./printBands";
 import { getGL, PrintGL } from "./printGL";
 import { PrintLayers } from "./printLayers";
@@ -47,7 +48,8 @@ export function startPrint(canvas: HTMLCanvasElement) {
         if (gl?.isContextLost()) return;
         stopped = true;
         release();
-        console.warn("Page print WebGL unavailable; retaining paper.", error);
+        console.warn("Page print WebGL unavailable; showing the normal page.", error);
+        setPrintMode(false);
     }
 
     function compile() {

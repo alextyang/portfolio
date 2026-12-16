@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { applyPrintQuery, usePagePrintMode } from "./printMode";
+import { setPrintMode, usePagePrintMode } from "./printMode";
 
 const load = () => import("./printEngine");
 const early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
@@ -12,21 +12,22 @@ export function SitePrintOverlay() {
     const enabled = usePagePrintMode();
     const path = usePathname();
     const params = useSearchParams();
-    const flag = params.get("print");
     const canvas = useRef<HTMLCanvasElement>(null);
     const engine = useRef<ReturnType<typeof import("./printEngine").startPrint> | null>(null);
-
-    useLayoutEffect(() => {
-        applyPrintQuery(flag);
-    }, [flag]);
 
     useLayoutEffect(() => {
         const target = canvas.current;
         if (!enabled || !target) return;
         let disposed = false;
         void (early ?? load()).then(({ startPrint }) => {
-            if (!disposed) engine.current = startPrint(target);
-        }).catch(error => console.warn("Print engine could not load; retaining paper.", error));
+            if (disposed) return;
+            const started = startPrint(target);
+            if (disposed) started.dispose();
+            else engine.current = started;
+        }).catch(error => {
+            console.warn("Print engine could not load; showing the normal page.", error);
+            setPrintMode(false);
+        });
         return () => {
             disposed = true;
             engine.current?.dispose();

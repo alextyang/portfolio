@@ -52,14 +52,8 @@ export default function RootLayout({
     <html lang="en" {...mantineHtmlProps}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: `(() => {
-          const value = new URLSearchParams(location.search).get("print");
-          let enabled = value === "1";
-          try {
-            if (enabled) localStorage.setItem("print-mode", "1");
-            else if (value === "0") localStorage.removeItem("print-mode");
-            else enabled = localStorage.getItem("print-mode") === "1";
-          } catch {}
-          if (enabled) document.documentElement.dataset.print = "1";
+          document.documentElement.dataset.print = "1";
+          try { localStorage.removeItem("print-mode"); } catch {}
         })()` }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" />
