@@ -12,6 +12,34 @@ const ignoredTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "CANVAS", "HEAD", "S
 const number = (value: string) => Number.parseFloat(value) || 0;
 const transparent = (color: string) => color === "transparent" || /^rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(color) || /\/\s*0(?:\.0+)?\s*\)$/.test(color);
 
+const textInkExponent = 3;
+const textColors = new Map<string, number[]>();
+let textColorContext: CanvasRenderingContext2D | null = null;
+
+function textInk(color: string, opacity: number) {
+    let rgba = textColors.get(color);
+    if (!rgba) {
+        // Canvas resolves computed CSS colours (including oklch) to sRGB.
+        textColorContext ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+        textColorContext.clearRect(0, 0, 1, 1);
+        textColorContext.fillStyle = color;
+        textColorContext.fillRect(0, 0, 1, 1);
+        rgba = Array.from(textColorContext.getImageData(0, 0, 1, 1).data, value => value / 255);
+        textColors.set(color, rgba);
+    }
+    const [r, g, b, alpha] = rgba;
+    const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+    const ink = Math.min(1, Math.max(0, opacity * alpha * (1 - luminance)));
+    const boosted = 1 - Math.pow(1 - ink, textInkExponent);
+    // Keep the colour's hue: increase coverage first, then darken its RGB
+    // channels together when the requested ink exceeds its opaque density.
+    const scale = luminance > 0 ? Math.min(1, (1 - boosted) / luminance) : 1;
+    return {
+        color: `rgb(${r * scale * 255} ${g * scale * 255} ${b * scale * 255})`,
+        alpha: boosted === 0 ? 0 : boosted / (1 - luminance * scale),
+    };
+}
+
 export class PageMirror {
     readonly canvas = document.createElement("canvas");
     private readonly ctx = this.canvas.getContext("2d")!;
@@ -289,16 +317,19 @@ export class PageMirror {
                 ctx.fillRect(x, y, right - x, bottom - y);
             }
         }
-        ctx.globalAlpha = opacity;
         if (underline) {
-            ctx.fillStyle = underline.textDecorationColor;
+            const ink = textInk(underline.textDecorationColor, opacity);
+            ctx.globalAlpha = ink.alpha;
+            ctx.fillStyle = ink.color;
             const offset = number(underline.textUnderlineOffset) || number(style.fontSize) * 0.12;
             for (const line of range.getClientRects()) {
                 const baseline = line.top + (line.height - ascent - descent) / 2 + ascent;
                 ctx.fillRect(line.left, baseline + offset, line.width, Math.max(1, number(underline.textDecorationThickness)));
             }
         }
-        ctx.fillStyle = style.color;
+        const ink = textInk(style.color, opacity);
+        ctx.globalAlpha = ink.alpha;
+        ctx.fillStyle = ink.color;
         const draw = (word: string, rect: DOMRect) => {
             if (!this.intersects(rect)) return;
             const baseline = rect.top + (rect.height - ascent - descent) / 2 + ascent;
