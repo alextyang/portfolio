@@ -1,5 +1,6 @@
 import { CaseImage, CaseVideo } from "@/content/shared/figures";
 import { SegmentedContent } from "@/components/content/segmentedContent";
+import { ActiveWorkChart, FreedTimeLedger, HoursSavedClock, QaTallyChart } from "./resultsFigures";
 import { ErrorsSavedEstimate, ErrorsSavedSnippet, HoursSavedSnippet, IncidentsSavedSnippet, TimeSavedEstimate } from "./clientFigures";
 
 function captioned(media: React.ReactNode) {
@@ -112,6 +113,12 @@ const figures = {
     ),
 
     // Scripted figures
+    // Results graphics
+    "Active work per email": captioned(<ActiveWorkChart />),
+    "Hours saved counter": captioned(<HoursSavedClock />),
+    "QA issues tally": captioned(<QaTallyChart />),
+    "Freed time ledger": () => <FreedTimeLedger />,
+
     "Time saved estimate": () => (
         <TimeSavedEstimate />
     ),

@@ -132,29 +132,9 @@ FIGURE (Video of automation assistant | For the parts of ActiveCampaign that cou
 
 ## 75% less active work
 
-<div className="opacity-100 font-[350]! text-lg bg-gray-100 px-2 py-1 block w-full">
-<b>Manual process</b>
-<br/>
-<span className="sans opacity-90 font-normal!">
-    0–30 min content + 40–55 min design + 35–40 min delivery setup = <b className="bg-yellow-100 px-1">1 hr 40 min</b>
-<br/>
-    (+1–2 hours of review = <b>2 hr 40 min–3 hr 40 min</b> estimated turnaround)
-</span>
-</div>
-<br/>
-<div className="opacity-100 font-[350]! text-lg bg-blue-100 px-2 py-1 block w-full">
-<b>Tool-assisted process</b>
-<br/>
-<span className="sans opacity-90 font-normal!">
-    10 min content/design + 15 min publishing = <b className="bg-yellow-100 px-1">25 min</b>
-<br/>
-    (+35 min average review = <b>about 1 hr</b> average turnaround)
-</span>
-</div>
+FIGURE (Active work per email | Hands-on production per email fell from 1 hour 40 minutes to 25 minutes; with review, turnaround fell from roughly three hours to about one.)
 
-Active production fell from 1 hour 40 minutes to 25 minutes per email; end-to-end turnaround from roughly three hours to about one.
-
-FIGURE (Time saved estimate)
+FIGURE (Hours saved counter | Developer time returned since April 2025, counting live: 75 minutes saved on each of about 16 emails a week, roughly 20 hours a week.)
 
 Urgent requests showed it most clearly—their turnaround wasn't hidden inside a batch. Emails that took hours came back in a fraction of the time, and the team spent the difference revising the message instead of moving it between tools.
 
@@ -164,11 +144,15 @@ FIGURE (Chart of one-off email speed)
 
 By the team's QA records, serious issues caught before send fell from 2–5 a day to 1–2 a week. Volume and mix affect that count too, so I'll call it a strong signal rather than proof. What clearly changed: missing data and invalid values now threw visible warnings instead of hiding inside copied text.
 
+FIGURE (QA issues tally | A typical week of serious issues caught in QA, within the ranges in the team's records.)
+
 FIGURE (Chart of email error rate)
 
 ## What we did with the time
 
-The app didn't cause these launches, but it changed who had time for them. Once email production stopped filling the assigned developer's week, that time went to three product launches, five site redesigns, a community onboarding flow, topic-based unsubscribe controls, and a steady stream of maintenance and migration work.
+The app didn't cause these launches, but it changed who had time for them. Once email production stopped filling the assigned developer's week, that time went to new work:
+
+FIGURE (Freed time ledger)
 
 FIGURE (Gallery of side projects)
 
