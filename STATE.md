@@ -8,7 +8,8 @@
   retain their own panels without video. Below 640px, a `100svh - 56px` spacer precedes the clipped
   frosted panel. New visits and client navigation home enter with 56px of video above the panel;
   scrolling to zero reveals video with 56px of panel at the bottom. Previously visited history
-  entries retain browser scroll restoration. The Center Centre heading uses a solid 1px rule.
+  entries retain browser scroll restoration. The Center Centre heading uses a full-ink 2px rule so halftone printing keeps it continuous.
+  The glass wrapper clips only on mobile; desktop overflow stays visible for the print mirror.
   Video mode shows the plain
   homepage over one joined video served from Oracle at `https://assets.alexya.ng/about/`:
   `about-loop-print-900p.mp4` (grey, same timeline; the colour `about-loop.mp4` is the no-print fallback).
