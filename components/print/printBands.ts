@@ -1,0 +1,222 @@
+import type { PageMirror } from "./pageMirror";
+import type { Layer, PrintGL } from "./printGL";
+
+export type Stats = {
+    mirrorMs: number;
+    tilesPainted: number;
+    bytesUploaded: number;
+    bandsPrinted: number;
+    livePrinted: number;
+};
+
+const BAND = 512;
+const HALO = 12; // device pixels; wider than the combined filter footprint
+const CACHE_BYTES = 192 * 1024 * 1024;
+
+type Band = {
+    top: number;
+    texture: WebGLTexture;
+    canvas: HTMLCanvasElement;
+    rows: number;
+    dirty?: DOMRect;
+    uploaded?: DOMRect;
+};
+
+// Snap the band pitch to device pixels, including at fractional zoom. Count
+// both the mirror texture and the printed surface against the cache budget.
+export function rasterScale(width: number, height: number) {
+    let rows = Math.round(BAND * Math.min(2, devicePixelRatio || 1));
+    const visible = Math.ceil(height / BAND) + 1;
+    while (rows > 1 && visible * bandBytes(width, rows) > CACHE_BYTES) rows--;
+    return rows / BAND;
+}
+
+function bandBytes(width: number, rows: number) {
+    return Math.round(width * rows / BAND) * (rows + HALO) * 8;
+}
+
+export function intersect(a: DOMRect, b: DOMRect) {
+    const x = Math.max(a.left, b.left), y = Math.max(a.top, b.top);
+    const w = Math.min(a.right, b.right) - x, h = Math.min(a.bottom, b.bottom) - y;
+    return w > 0 && h > 0 ? new DOMRect(x, y, w, h) : null;
+}
+
+export function pad(r: DOMRect, px: number) {
+    return new DOMRect(r.x - px, r.y - px, r.width + 2 * px, r.height + 2 * px);
+}
+
+export function place(canvas: HTMLCanvasElement, rect: DOMRect, dpr: number, fixed = false) {
+    const w = Math.round(rect.width * dpr), h = Math.round(rect.height * dpr);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    canvas.style.position = fixed ? "fixed" : "absolute";
+    canvas.style.left = rect.x + "px";
+    canvas.style.top = rect.y + "px";
+    canvas.style.width = rect.width + "px";
+    canvas.style.height = rect.height + "px";
+}
+
+export class PrintBands {
+    private readonly bands = new Map<number, Band>();
+    private readonly capacity: number;
+    private readonly rows: number;
+    private readonly width: number;
+    private readonly halo: number;
+    private first = true;
+    bottom = 0;
+
+    constructor(
+        private host: HTMLElement, private mirror: PageMirror, private gpu: PrintGL,
+        width: number, private height: number, private dpr: number,
+    ) {
+        this.rows = BAND * dpr;
+        this.width = Math.round(width * dpr) / dpr;
+        this.halo = HALO / dpr;
+        this.capacity = Math.floor(CACHE_BYTES / bandBytes(width, this.rows));
+    }
+
+    damage(rect: DOMRect) {
+        const area = pad(rect, this.halo);
+        for (const band of this.bands.values()) {
+            const box = intersect(area, new DOMRect(0, band.top, this.width, BAND));
+            if (!box) continue;
+            band.uploaded = undefined;
+            if (band.rows !== this.rows) {
+                // An interrupted strip may have mirrored the old layout.
+                band.rows = 0;
+                continue;
+            }
+            const prior = band.dirty;
+            if (!prior) band.dirty = box;
+            else {
+                const x = Math.min(prior.x, box.x), y = Math.min(prior.y, box.y);
+                band.dirty = new DOMRect(x, y, Math.max(prior.right, box.right) - x, Math.max(prior.bottom, box.bottom) - y);
+            }
+        }
+    }
+
+    private create(top: number): Band {
+        const texture = this.gpu.texture();
+        const canvas = document.createElement("canvas");
+        canvas.dataset.printBand = String(top);
+        place(canvas, new DOMRect(0, top, this.width, BAND), this.dpr);
+        this.gpu.allocate(texture, canvas.width, this.rows + 2 * HALO);
+        const band = { top, texture, canvas, rows: 0 };
+        this.bands.set(top, band);
+        return band;
+    }
+
+    private drop(band: Band) {
+        this.bands.delete(band.top);
+        this.gpu.release(band.texture);
+        band.canvas.remove();
+        band.canvas.width = 0;
+    }
+
+    private paint(band: Band, area: DOMRect, stats: Stats, until = Infinity) {
+        const t = performance.now(), d = this.dpr;
+        const x = Math.floor(area.x * d + 1e-6), y = Math.floor((area.y - band.top) * d + 1e-6);
+        const right = Math.ceil(area.right * d - 1e-6), end = Math.ceil((area.bottom - band.top) * d - 1e-6);
+        const ready = band.uploaded;
+        if (!ready || ready.x !== area.x || ready.y !== area.y || ready.width !== area.width || ready.height !== area.height) {
+            const from = Math.max(0, x - HALO), to = Math.min(band.canvas.width, right + HALO);
+            const canvas = this.mirror.paint({
+                left: from / d - scrollX, top: band.top + (y - HALO) / d - scrollY,
+                width: (to - from) / d, height: (end - y + 2 * HALO) / d, dpr: d,
+            }, document.body);
+            stats.bytesUploaded += this.gpu.patch(band.texture, from, y, canvas);
+            stats.mirrorMs += performance.now() - t;
+            stats.tilesPainted++;
+            // Upload is atomic. If it consumed most of the slice, keep the
+            // texture, not the shared scratch canvas, and print next frame.
+            if (performance.now() >= until - 2) {
+                band.uploaded = area;
+                return false;
+            }
+        }
+        band.uploaded = undefined;
+        const source = new DOMRect(0, band.top - this.halo, this.width, BAND + 2 * this.halo);
+        const crop = new DOMRect(x / d, band.top + y / d, (right - x) / d, (end - y) / d);
+        this.gpu.draw([{ texture: band.texture, rect: source }], crop, d, band.canvas, x, y);
+        stats.bandsPrinted++;
+        return true;
+    }
+
+    private fill(band: Band, stats: Stats, rows: number, until = Infinity) {
+        const count = Math.min(this.rows - band.rows, rows);
+        const area = new DOMRect(0, band.top + band.rows / this.dpr, this.width, count / this.dpr);
+        if (!this.paint(band, area, stats, until)) return;
+        band.rows += count;
+        // Never publish a half-painted (or still black) canvas.
+        if (band.rows === this.rows) this.host.append(band.canvas);
+    }
+
+    // Visible gaps first, then alternate equally distant bands above/below.
+    // Prune before allocation, including any partially warmed bands.
+    private wanted(margin: number) {
+        const first = Math.floor(Math.max(0, scrollY) / BAND) * BAND;
+        const end = Math.ceil((scrollY + this.height) / BAND) * BAND;
+        const wanted = new Set<number>();
+        const add = (y: number) => {
+            if (y >= 0 && y < this.bottom && wanted.size < this.capacity) wanted.add(y);
+        };
+        for (let y = first; y < end; y += BAND) add(y);
+        for (let i = 0; i < margin; i += BAND) {
+            add(end + i);
+            add(first - BAND - i);
+        }
+        for (const band of this.bands.values()) if (!wanted.has(band.top)) this.drop(band);
+        return wanted;
+    }
+
+    render(stats: Stats) {
+        if (this.first) {
+            this.first = false;
+            for (const top of this.wanted(0)) this.fill(this.create(top), stats, this.rows);
+        }
+        for (const band of this.bands.values()) {
+            // Keep the last print of offscreen content until idle. Lazy
+            // images loading ahead must not punch a hole in a fast scroll.
+            const box = band.dirty;
+            if (!box || box.bottom <= scrollY || box.top >= scrollY + this.height) continue;
+            this.paint(band, box, stats);
+            band.dirty = undefined;
+        }
+    }
+
+    warm(stats: Stats, until: number) {
+        const rows = Number.isFinite(until) ? 64 : this.rows;
+        if (this.first) return false;
+        for (const top of this.wanted(2 * this.height)) {
+            const band = this.bands.get(top) ?? this.create(top);
+            if (performance.now() >= until - 2) return true;
+            if (band.dirty) {
+                const box = band.dirty;
+                const h = Math.min(box.height, rows / this.dpr);
+                if (!this.paint(band, new DOMRect(box.x, box.y, box.width, h), stats, until)) return true;
+                band.dirty = h < box.height ? new DOMRect(box.x, box.y + h, box.width, box.height - h) : undefined;
+            } else if (band.rows < this.rows) this.fill(band, stats, rows, until);
+            else continue;
+            return true;
+        }
+        return false;
+    }
+
+    // Live foreground/background layers need the original transparent DOM,
+    // not a second halftoning of the print. Crop away overlapping gutters.
+    sources(): Layer[] {
+        const result: Layer[] = [];
+        for (const band of this.bands.values()) {
+            if (band.rows !== this.rows) continue;
+            result.push({
+                texture: band.texture, rect: new DOMRect(0, band.top, this.width, BAND),
+                crop: [0, HALO / (this.rows + 2 * HALO), 1, this.rows / (this.rows + 2 * HALO)],
+            });
+        }
+        return result;
+    }
+
+    dispose() {
+        for (const band of this.bands.values()) this.drop(band);
+    }
+}

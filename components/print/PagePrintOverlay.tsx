@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { applyPrintQuery, setPrintMode, usePagePrintMode } from "./printMode";
+import { applyPrintQuery, usePagePrintMode } from "./printMode";
 
 const load = () => import("./printEngine");
 const early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
@@ -25,7 +25,7 @@ export function SitePrintOverlay() {
         if (!enabled || !target) return;
         let disposed = false;
         void (early ?? load()).then(({ startPrint }) => {
-            if (!disposed) engine.current = startPrint(target, () => setPrintMode(false));
+            if (!disposed) engine.current = startPrint(target);
         }).catch(error => console.warn("Print engine could not load; retaining paper.", error));
         return () => {
             disposed = true;
@@ -38,10 +38,14 @@ export function SitePrintOverlay() {
         engine.current?.navigate();
     }, [path, params]);
 
-    return enabled ? <canvas ref={canvas} data-page-print-overlay aria-hidden="true" /> : null;
+    return enabled ? (
+        <div data-page-print-overlay aria-hidden="true">
+            <canvas ref={canvas} data-print-renderer hidden />
+        </div>
+    ) : null;
 }
 
-// Compatibility for the original home-only mount. The root layout owns the canvas.
+// Compatibility for the original home-only mount. The root layout owns the overlay.
 export default function PagePrintOverlay() {
     return null;
 }

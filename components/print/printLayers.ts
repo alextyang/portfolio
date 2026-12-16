@@ -1,58 +1,51 @@
 import { PageMirror, selectionRects } from "./pageMirror";
+import { intersect, pad, place, PrintBands, type Stats } from "./printBands";
 import type { Layer, PrintGL } from "./printGL";
 import { clientRect, positionRect, VideoPlane, type Position } from "./videoPlane";
 
-type Patch = { texture: WebGLTexture; rect: DOMRect; dirty: DOMRect[] };
-type Floating = Patch & { mode: Position; z: number };
-type Stats = { mirrorMs: number; tilesPainted: number; bytesUploaded: number };
-const BAND = 512;
-const pad = (r: DOMRect, px: number) => new DOMRect(r.x - px, r.y - px, r.width + 2 * px, r.height + 2 * px);
+type Floating = { texture?: WebGLTexture; rect: DOMRect; dirty: boolean; mode: Position; z: number };
+type Region = { rect: DOMRect; fixed: boolean };
+
 const changed = (a: DOMRect, b: DOMRect) =>
     a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
 
-function intersect(a: DOMRect, b: DOMRect) {
-    const x = Math.max(a.left, b.left), y = Math.max(a.top, b.top);
-    const w = Math.min(a.right, b.right) - x, h = Math.min(a.bottom, b.bottom) - y;
-    return w > 0 && h > 0 ? new DOMRect(x, y, w, h) : null;
-}
-
-// Coalesce nearby edits, but never turn two distant selections into a
-// viewport-sized upload.
-function mark(tile: Patch, rect: DOMRect) {
-    let box = intersect(tile.rect, rect);
-    if (!box) return;
-    for (let i = tile.dirty.length - 1; i >= 0; i--) {
-        const other = tile.dirty[i];
-        if (!intersect(pad(box, 2), other)) continue;
-        const x = Math.min(box.x, other.x), y = Math.min(box.y, other.y);
-        box = new DOMRect(x, y, Math.max(box.right, other.right) - x, Math.max(box.bottom, other.bottom) - y);
-        tile.dirty.splice(i, 1);
-    }
-    tile.dirty.push(box);
-}
-
 export class PrintLayers {
     private readonly mirror: PageMirror;
-    private readonly bands = new Map<number, Patch>();
+    private readonly bands: PrintBands;
+    private readonly live: HTMLCanvasElement[] = [];
+    private readonly visibility: IntersectionObserver;
     private readonly floating = new Map<Element, Floating>();
     private readonly videos = new Map<HTMLVideoElement, VideoPlane>();
     private readonly bounds = new WeakMap<Element, DOMRect>();
     private readonly targets = new Set<Element>();
     private owners = new WeakMap<Element, Element>();
     private selected: DOMRect[] = [];
-    private width = 0;
-    private height = 0;
-    private dpr = 1;
-    private bottom = 0;
     private rescan = true;
-    private firstView = true;
+    private followsViewport = false;
 
-    constructor(private gpu: PrintGL, private wake: () => void) {
+    constructor(
+        private gpu: PrintGL, private wake: () => void, private host: HTMLElement,
+        width: number, private height: number, private dpr: number,
+    ) {
         this.mirror = new PageMirror(this.invalidate);
+        this.bands = new PrintBands(host, this.mirror, gpu, width, height, dpr);
+        // Off-screen video stops requesting decoder callbacks. Wake once on
+        // entry/exit instead of polling every video on every scroll event.
+        this.visibility = new IntersectionObserver(wake);
+    }
+
+    scroll() {
+        if (this.followsViewport) this.wake();
+    }
+
+    warm(stats: Stats, until: number) {
+        const work = this.bands.warm(stats, until);
+        if (stats.bandsPrinted && this.live.length) this.wake();
+        return work;
     }
 
     invalidate = (element: Element) => {
-        if (!element.isConnected || element.hasAttribute("data-page-print-overlay")) return;
+        if (!element.isConnected || this.host.contains(element)) return;
         this.targets.add(element);
         this.wake();
     };
@@ -64,41 +57,46 @@ export class PrintLayers {
 
     selection = () => {
         const next = selectionRects().map(r => new DOMRect(r.x + scrollX, r.y + scrollY, r.width, r.height));
-        for (const rect of [...this.selected, ...next]) this.damage(pad(rect, 2));
+        for (const rect of [...this.selected, ...next]) this.bands.damage(pad(rect, 2));
+        for (const layer of this.floating.values()) layer.dirty = true;
         this.selected = next;
         this.wake();
     };
-
-    private damage(rect: DOMRect) {
-        for (const tile of this.bands.values()) mark(tile, rect);
-    }
-
-    private patch(rect: DOMRect): Patch {
-        const texture = this.gpu.texture();
-        this.gpu.allocate(texture, Math.ceil(rect.width * this.dpr), Math.ceil(rect.height * this.dpr));
-        return { texture, rect, dirty: [rect] };
-    }
 
     private measure(element: Element, force: boolean) {
         const owner = this.owners.get(element);
         const layer = owner && this.floating.get(owner);
         if (layer) {
-            if (force) mark(layer, layer.rect);
+            if (force) layer.dirty = true;
             return;
         }
         const old = this.bounds.get(element);
         const rect = positionRect(element, "document");
+        // display:none elements have a zero client rect. Adding scrollY to
+        // that rect on a lazy-load rescan must not damage the viewport edge.
+        if (!rect.width && !rect.height) {
+            if (old) this.bands.damage(pad(old, 5));
+            this.bounds.delete(element);
+            return;
+        }
+        // PageMirror reports nested changes on the embedding frame. Its
+        // contents are clipped to the box; damage adds the filter halo and
+        // intersects it with each cached band. Moves still need both boxes.
+        if (force && element instanceof HTMLIFrameElement && old && !changed(old, rect)) {
+            this.bands.damage(rect);
+            return;
+        }
         if (old && !force && old.x === rect.x && old.y === rect.y && old.width === rect.width &&
             old.height > this.height && rect.height > this.height && old.height !== rect.height) {
             // A lazy image can lengthen the entire article. Its children are
             // measured separately; don't upload every band of an unchanged wrapper.
             const edge = Math.min(old.bottom, rect.bottom);
-            this.damage(pad(new DOMRect(rect.x, edge, rect.width, Math.abs(old.height - rect.height)), 8));
+            this.bands.damage(pad(new DOMRect(rect.x, edge, rect.width, Math.abs(old.height - rect.height)), 8));
             this.bounds.set(element, rect);
         } else if (force || !old || changed(old, rect)) {
             const inset = element.hasAttribute("data-print-src") ? 26 : 5;
-            if (old) this.damage(pad(old, inset));
-            this.damage(pad(rect, inset));
+            if (old) this.bands.damage(pad(old, inset));
+            this.bands.damage(pad(rect, inset));
             this.bounds.set(element, rect);
         }
     }
@@ -107,7 +105,10 @@ export class PrintLayers {
     // page content in document space. Lift portal tooltips above moving media.
     private inspect() {
         this.mirror.syncFrames(document.body);
-        this.bottom = document.documentElement.scrollHeight;
+        this.bands.bottom = document.documentElement.scrollHeight;
+        // Include the intro's overflow clip and the whole line that reflows
+        // with the rotating phrase, not just each animated word.
+        const intro = document.querySelector('[data-slot="writing-text"]')?.closest("p")?.parentElement;
         const roots = this.mirror.separate;
         roots.clear();
         this.owners = new WeakMap();
@@ -116,33 +117,37 @@ export class PrintLayers {
             const style = getComputedStyle(element);
             const parent = element.parentElement && this.owners.get(element.parentElement);
             if (parent) this.owners.set(element, parent);
-            else if (style.position === "fixed" || style.position === "sticky" || element.getAttribute("role") === "tooltip") {
+            else if (element === intro || style.position === "fixed" || style.position === "sticky" || element.getAttribute("role") === "tooltip") {
                 const mode = style.position === "fixed" || style.position === "sticky" ? style.position : "document";
                 const box = positionRect(element, mode);
                 if (box.width && box.height) {
                     roots.add(element);
+                    this.visibility.observe(element);
                     this.owners.set(element, element);
                     const prior = this.floating.get(element);
                     const z = parseInt(style.zIndex) || 0;
                     if (!prior || changed(prior.rect, box) || prior.mode !== mode) {
-                        if (prior) this.gpu.release(prior.texture);
-                        this.floating.set(element, { ...this.patch(box), mode, z });
+                        if (prior?.texture) this.gpu.release(prior.texture);
+                        this.floating.set(element, { rect: box, dirty: true, mode, z });
                     } else prior.z = z;
                 }
             }
             this.measure(element, false);
             if (element instanceof HTMLVideoElement && !this.videos.has(element)) {
+                this.visibility.observe(element);
                 this.videos.set(element, new VideoPlane(element, this.gpu, this.wake));
             }
         }
         for (const [root, layer] of this.floating) {
             if (!roots.has(root)) {
-                this.gpu.release(layer.texture);
+                if (layer.texture) this.gpu.release(layer.texture);
+                this.visibility.unobserve(root);
                 this.floating.delete(root);
             }
         }
         for (const [source, video] of this.videos) {
             if (!source.isConnected) {
+                this.visibility.unobserve(source);
                 video.dispose();
                 this.videos.delete(source);
             }
@@ -150,69 +155,24 @@ export class PrintLayers {
         this.rescan = false;
     }
 
-    private repaint(tile: Patch, root: Element, mode: Position, stats: Stats) {
-        if (!tile.dirty.length) return;
-        const t = performance.now();
-        const dpr = this.dpr;
-        const client = clientRect(root, tile.rect, mode);
-        for (const dirty of tile.dirty) {
-            const x = Math.floor((dirty.x - tile.rect.x) * dpr);
-            const y = Math.floor((dirty.y - tile.rect.y) * dpr);
-            const w = Math.ceil((dirty.right - tile.rect.x) * dpr) - x;
-            const h = Math.ceil((dirty.bottom - tile.rect.y) * dpr) - y;
-            const canvas = this.mirror.paint({
-                left: client.left + x / dpr, top: client.top + y / dpr,
-                width: w / dpr, height: h / dpr, dpr,
-            }, root);
-            stats.bytesUploaded += this.gpu.patch(tile.texture, x, y, canvas);
+    private repaint(layer: Floating, root: Element, stats: Stats) {
+        if (!layer.dirty && layer.texture) return layer.texture;
+        const t = performance.now(), dpr = this.dpr;
+        if (!layer.texture) {
+            layer.texture = this.gpu.texture();
+            this.gpu.allocate(layer.texture, Math.ceil(layer.rect.width * dpr), Math.ceil(layer.rect.height * dpr));
         }
-        tile.dirty.length = 0;
+        const client = clientRect(root, layer.rect, layer.mode);
+        const canvas = this.mirror.paint({
+            left: client.left, top: client.top,
+            width: Math.ceil(layer.rect.width * dpr) / dpr,
+            height: Math.ceil(layer.rect.height * dpr) / dpr, dpr,
+        }, root);
+        stats.bytesUploaded += this.gpu.patch(layer.texture, 0, 0, canvas);
         stats.tilesPainted++;
         stats.mirrorMs += performance.now() - t;
-    }
-
-    private addBand(top: number, stats: Stats) {
-        const tile = this.patch(new DOMRect(0, top, this.width, BAND));
-        this.bands.set(top, tile);
-        this.repaint(tile, document.body, "document", stats);
-    }
-
-    private missing(margin: number) {
-        const first = Math.floor(Math.max(0, scrollY - margin) / BAND) * BAND;
-        const end = Math.min(this.bottom, scrollY + this.height + margin);
-        for (let top = first; top < end; top += BAND) {
-            if (!this.bands.has(top)) return top;
-        }
-    }
-
-    // Run in a separate idle task, one band at a time. A large scroll jump
-    // prioritizes the visible gap over either of the prefetch margins.
-    warm(stats: Stats) {
-        if (this.firstView) return false;
-        const visible = this.missing(0);
-        const top = visible ?? this.missing(this.height);
-        if (top === undefined) return false;
-        this.addBand(top, stats);
-        if (visible !== undefined) this.wake();
-        return true;
-    }
-
-    resize(width: number, height: number, dpr: number) {
-        this.width = width;
-        this.height = height;
-        this.dpr = dpr;
-        this.gpu.resize(width, height, dpr);
-        this.reset();
-    }
-
-    reset() {
-        for (const band of this.bands.values()) this.gpu.release(band.texture);
-        for (const layer of this.floating.values()) this.gpu.release(layer.texture);
-        this.bands.clear();
-        this.floating.clear();
-        this.targets.clear();
-        this.firstView = true;
-        this.rescan = true;
+        layer.dirty = false;
+        return layer.texture;
     }
 
     render(stats: Stats, animations: Set<Element>) {
@@ -224,14 +184,15 @@ export class PrintLayers {
             for (const target of this.targets) {
                 if (!target.isConnected) continue;
                 if (target === document.body) {
-                    for (const band of this.bands.values()) mark(band, band.rect);
+                    this.bands.damage(new DOMRect(0, 0, innerWidth, this.bands.bottom));
                 } else {
                     const layer = this.floating.get(target);
                     if (layer) {
                         const box = positionRect(target, layer.mode);
                         if (box.width && box.height && changed(layer.rect, box)) {
-                            this.gpu.release(layer.texture);
-                            Object.assign(layer, this.patch(box));
+                            if (layer.texture) this.gpu.release(layer.texture);
+                            layer.texture = undefined;
+                            layer.rect = box;
                         }
                     }
                     this.measure(target, true);
@@ -246,37 +207,71 @@ export class PrintLayers {
             stats.mirrorMs += performance.now() - t;
         }
 
-        if (this.firstView) {
-            this.firstView = false;
-            let top;
-            while ((top = this.missing(0)) !== undefined) this.addBand(top, stats);
-        }
-        const layers: (Layer & { z: number })[] = [];
-        for (const [top, band] of this.bands) {
-            if (top + BAND < scrollY - this.height * 2 || top > scrollY + this.height * 3) {
-                this.gpu.release(band.texture);
-                this.bands.delete(top);
-                continue;
-            }
-            this.repaint(band, document.body, "document", stats);
-            if (top + BAND > scrollY - 4 && top < scrollY + this.height + 4) {
-                layers.push({ z: 0, texture: band.texture, rect: clientRect(document.body, band.rect, "document") });
-            }
-        }
+        this.bands.render(stats);
+        if (this.floating.size || this.videos.size || this.live.length) this.renderLive(stats);
+    }
+
+    private renderLive(stats: Stats) {
+        const d = this.dpr;
+        const regions: Region[] = [];
+        const inputs: (Layer & { z: number })[] = [];
+        const viewport = new DOMRect(0, 0, innerWidth, innerHeight);
+        const add = (layer: Layer, z: number, mode: Position) => {
+            const box = layer.rect;
+            const rect = new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height);
+            inputs.push({ ...layer, rect, z });
+            const fixed = mode !== "document";
+            const x = Math.floor(rect.x * d), y = Math.floor(rect.y * d);
+            const right = Math.ceil(rect.right * d), bottom = Math.ceil(rect.bottom * d);
+            const region = new DOMRect(x / d, y / d, (right - x) / d, (bottom - y) / d);
+            // The two crossfading videos occupy one output rectangle.
+            if (!regions.some(r => !changed(r.rect, region))) regions.push({ fixed, rect: region });
+        };
         for (const [root, layer] of this.floating) {
-            this.repaint(layer, root, layer.mode, stats);
-            layers.push({ z: layer.z, texture: layer.texture, rect: clientRect(root, layer.rect, layer.mode) });
+            const rect = clientRect(root, layer.rect, layer.mode);
+            if (!intersect(rect, viewport)) continue;
+            // The About player has a white full-screen backing even when
+            // paused/hidden. It is already the composite pass clear colour.
+            if (layer.z < 0 && root.querySelector("video") && getComputedStyle(root).backgroundColor === "rgb(255, 255, 255)") continue;
+            add({ rect, texture: this.repaint(layer, root, stats) }, layer.z, layer.mode);
         }
-        for (const video of this.videos.values()) {
+        for (const [source, video] of this.videos) {
             const layer = video.draw(stats);
-            if (layer) layers.push({ ...layer, z: video.z });
+            if (!layer) continue;
+            const owner = this.owners.get(source);
+            const mode = owner && this.floating.get(owner)?.mode;
+            add(layer, video.z, mode ?? "document");
         }
-        layers.sort((a, b) => a.z - b.z);
-        this.gpu.draw(layers, scrollX, scrollY);
+        this.followsViewport = regions.some(r => r.fixed);
+        if (regions.length) {
+            // Preserve translucent backgrounds, negative-z video and portal
+            // ordering. Each output includes intersecting planes only.
+            inputs.unshift(...this.bands.sources().map(layer => ({ ...layer, z: 0 })));
+            inputs.sort((a, b) => a.z - b.z);
+        }
+        let count = 0;
+        for (const { fixed, rect } of regions) {
+            const canvas = this.live[count] ?? document.createElement("canvas");
+            if (!this.live[count]) {
+                this.live.push(canvas);
+                canvas.dataset.printLive = "";
+                this.host.append(canvas);
+            }
+            const position = fixed ? new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height) : rect;
+            place(canvas, position, d, fixed);
+            const sample = pad(rect, 12 / d);
+            this.gpu.draw(inputs.filter(i => intersect(i.rect, sample)), rect, d, canvas);
+            stats.livePrinted++;
+            count++;
+        }
+        while (this.live.length > count) this.live.pop()!.remove();
     }
 
     dispose() {
-        this.reset();
+        this.visibility.disconnect();
+        this.bands.dispose();
+        for (const layer of this.floating.values()) if (layer.texture) this.gpu.release(layer.texture);
+        for (const canvas of this.live) canvas.remove();
         for (const video of this.videos.values()) video.dispose();
         this.mirror.dispose();
     }
