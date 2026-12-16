@@ -9,6 +9,7 @@ import GlassBackground from "@/components/ui/glassBackground";
 import { caseStudies } from "@/content/cases";
 import PagePrintOverlay from "@/components/print/PagePrintOverlay";
 import { usePagePrintMode } from "@/components/print/printMode";
+import MobileVideoEntry from "@/components/content/mobileVideoEntry";
 
 const videoModeColorSource = "https://assets.alexya.ng/about/about-loop.mp4";
 const videoModePrintSource = "https://assets.alexya.ng/about/about-loop-print-900p.mp4";
@@ -47,7 +48,7 @@ export default function HomePageClient({
     }, []);
 
     // `isAboutSubPage` above is the legacy ?p=about spelling of video mode.
-    const isVideoMode = isAboutSubPage || subPage === "video";
+    const isVideoMode = subPage === null || isAboutSubPage || subPage === "video";
 
     const updateSubPage = (nextSubPage: SubPage | null) => {
         setSubPage(nextSubPage);
@@ -66,7 +67,7 @@ export default function HomePageClient({
     };
 
     return (
-        <div className="relative flex flex-col min-h-screen overflow-x-clip items-center justify-start px-(--page-x-margin) pt-(--page-top) ">
+        <div className={`relative flex flex-col min-h-screen overflow-x-clip items-center justify-start px-(--page-x-margin) ${isVideoMode ? "pt-0 sm:pt-(--page-top)" : "pt-(--page-top)"}`}>
             <PagePrintOverlay />
             <BackgroundVideoLoop
                 source={printMode === null ? null : printMode ? videoModePrintSource : videoModeColorSource}
@@ -76,21 +77,24 @@ export default function HomePageClient({
                 fadeInDelayMs={180}
             />
 
-            <div id="page-content-container" className="relative max-w-(--page-width) w-full bg-white/0">
-                <GlassBackground
-                    containerId="page-content-container"
-                    className="bg-white/60 backdrop-blur-lg absolute -top-16 left-[calc(var(--page-x-margin)*-1)] right-[calc(var(--page-x-margin)*-1)] md:-left-16 md:-right-16 -z-10 rounded-lg"
-                    topOffsetPx={64}
-                    visible={isVideoMode}
-                    fadeOutDelayMs={380}
-                />
+            <MobileVideoEntry enabled={isVideoMode} />
+            <div id="page-content-container" className={`relative max-w-(--page-width) w-full bg-white/0 ${isVideoMode ? "pt-16 sm:pt-0" : ""}`}>
+                <div className={isVideoMode ? "absolute inset-y-0 -left-(--page-x-margin) -right-(--page-x-margin) -z-10 overflow-clip sm:contents" : "contents"}>
+                    <GlassBackground
+                        containerId="page-content-container"
+                        className="bg-white/60 backdrop-blur-lg absolute -top-16 left-[calc(var(--page-x-margin)*-1)] right-[calc(var(--page-x-margin)*-1)] md:-left-16 md:-right-16 -z-10 rounded-lg"
+                        topOffsetPx={64}
+                        visible={isVideoMode}
+                        fadeOutDelayMs={380}
+                    />
+                </div>
                 <div id="landing-header-container" className="relative w-full bg-white/0">
                     <LandingHeader subPage={subPage} onSubPageChange={updateSubPage} />
                 </div>
 
                 <main className="relative w-full mt-5 px-4 md:px-0">
                     <PosterGlyphCanvasHost>
-                        <p className="opacity-60 sans small mt-20! mb-0! flex items-baseline overflow-hidden"><span className="shrink-0">Developer @ Center Centre&nbsp;&nbsp;</span><span className="opacity-50 ml-1 flex-1 overflow-hidden whitespace-nowrap">{"-".repeat(400)}</span></p>
+                        <p className="opacity-60 sans small mt-20! mb-0! flex items-center overflow-hidden"><span className="shrink-0">Developer @ Center Centre&nbsp;&nbsp;</span><span aria-hidden="true" className="opacity-50 ml-1 flex-1 border-t border-current" /></p>
                         <p>
                             I made the systems behind the business easier for the team to use and adapt as its needs changed.
                         </p>

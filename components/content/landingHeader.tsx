@@ -74,7 +74,7 @@ export default function LandingHeader({
         };
     }, []);
 
-    const isVideoMode = subPage === "video" || subPage === "about";
+    const isVideoMode = subPage === null || subPage === "video" || subPage === "about";
     // Video mode keeps the plain homepage header; only Resume and Contact replace the intro.
     const showSubPagePanel = subPage === "resume" || subPage === "contact";
     const introTransitionClass = transitionsReady ? "transition-[max-height,opacity] duration-350 ease-in-out" : "transition-none";

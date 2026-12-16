@@ -4,7 +4,12 @@
 - Print mode (the blue riso full-page print overlay) is the only mode: always on for every visitor and page, with no
   `?print` query or stored preference. If the print engine cannot start (no WebGL, shader failure, failed import) it drops
   `data-print` and the normal unprinted page shows; a transient `webglcontextlost` that restores does not.
-- Video mode (`/?p=video`; `?p=about` is the legacy spelling and opens the same view) shows the plain
+- Video mode is the homepage default (`/`, `/?p=video`, and legacy `?p=about`); Resume and Contact
+  retain their own panels without video. Below 640px, a `100svh - 56px` spacer precedes the clipped
+  frosted panel. New visits and client navigation home enter with 56px of video above the panel;
+  scrolling to zero reveals video with 56px of panel at the bottom. Previously visited history
+  entries retain browser scroll restoration. The Center Centre heading uses a solid 1px rule.
+  Video mode shows the plain
   homepage over one joined video served from Oracle at `https://assets.alexya.ng/about/`:
   `about-loop-print-900p.mp4` (grey, same timeline; the colour `about-loop.mp4` is the no-print fallback).
   The 13 original clips remain on that asset host unused. A frosted panel extends 64px (md and up)
