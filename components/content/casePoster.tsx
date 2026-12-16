@@ -117,13 +117,6 @@ export function CasePoster({
             onMouseEnter={() => setIsPointerHovered(true)}
             onMouseLeave={() => setIsPointerHovered(false)}
         >
-            <div
-                className={`pointer-events-none absolute -inset-3 sm:-inset-3.5 sm:-bottom-3 z-[1] rounded-xl bg-black/30 mix-blend-overlay inset-shadow-sm transition-opacity duration-150 ease-out ${isAboutSubPage ? "opacity-100 delay-75" : "opacity-0"}`}
-            />
-            <div
-                className={`pointer-events-none absolute -inset-3 sm:-inset-3.5 sm:-bottom-3 z-[1] rounded-xl inset-shadow-sm transition-opacity duration-150 ease-out ${isAboutSubPage && !isHovered ? "opacity-40" : "opacity-0"}`}
-                style={{ transitionDelay: isAboutSubPage && !isHovered ? "75ms" : "0ms" }}
-            />
             <div data-print-poster className="relative z-[2] w-full aspect-[300/525] mb-4">
                 <div className="absolute inset-0">
                     {pagePrintMode ? (
