@@ -67,6 +67,10 @@ type PrintPlateOptions = {
     speckRate?: number;
     thresholdNoise?: number;
     seed?: number;
+    blue?: number;
+    ground?: number;
+    groundVar?: number;
+    vignette?: number;
     kernel?: "fs" | "jjn" | "stucki";
 };
 
@@ -78,10 +82,14 @@ export function buildPrintPlate(image: CanvasImageSource, gw: number, gh: number
         contrast: 1.35,     // S-curve strength
         paperCut: 0.03,     // densities below this print as clean paper
         solidCut: 0.82,     // densities above this print as (nearly) solid ink
-        maxInk: 0.97,
-        speckRate: 0.004,   // stray toner specks on bare paper       // leave a few dropouts inside solids
+        maxInk: 1.0,
+        speckRate: 0.004,   // stray toner specks on bare paper
         thresholdNoise: 0.3, // randomness in the error-diffusion threshold
         seed: 7,
+        blue: 0.5,          // blue-noise threshold modulation amplitude
+        ground: 0.13,       // ink density printed where the original is white
+        groundVar: 0.5,     // relative low-frequency variation of that ground tint
+        vignette: 0.08,     // extra density toward the edges (photocopied original)
         kernel: "jjn" as const,
         ...opts,
     };
@@ -127,9 +135,36 @@ export function buildPrintPlate(image: CanvasImageSource, gw: number, gh: number
         D[i] = Math.min(o.maxInk, Math.max(0, d));
     }
 
+    // Ground tint: the whole sheet carries a light screen like a printed photo,
+    // uneven at low frequency, darker toward the edges like a photocopied original.
+    if (o.ground > 0) {
+        const nrand = mulberry32(o.seed * 7919 + 3);
+        let n = new Float32Array(N);
+        for (let i = 0; i < N; i++) n[i] = nrand();
+        const r = Math.max(2, Math.round(Math.min(gw, gh) / 10));
+        n = boxBlur(boxBlur(n, gw, gh, r), gw, gh, r);
+        let nmin = 1, nmax = 0;
+        for (let i = 0; i < N; i++) { nmin = Math.min(nmin, n[i]); nmax = Math.max(nmax, n[i]); }
+        for (let y = 0; y < gh; y++) {
+            const vy = Math.abs(y / (gh - 1) * 2 - 1);
+            for (let x = 0; x < gw; x++) {
+                const i = y * gw + x;
+                const vx = Math.abs(x / (gw - 1) * 2 - 1);
+                const v = Math.pow(Math.max(vx, vy), 4) * 0.6 + Math.pow((vx * vx + vy * vy) / 2, 2) * 0.4;
+                const nn = (n[i] - nmin) / Math.max(1e-6, nmax - nmin);
+                const g = o.ground * (1 + o.groundVar * (nn - 0.5)) + o.vignette * v;
+                D[i] = g + (1 - g) * D[i];
+            }
+        }
+    }
+
     // Serpentine error diffusion with a jittered threshold: the maze-like
     // stochastic screen of a risograph / photocopied halftone.
     const rand = mulberry32(o.seed);
+    // High-passed white noise approximates blue noise: breaks worms without a lattice.
+    const BN = new Float32Array(N);
+    { const nr = mulberry32(o.seed * 31 + 11); for (let i = 0; i < N; i++) BN[i] = nr();
+      const lp = boxBlur(BN, gw, gh, 1); for (let i = 0; i < N; i++) BN[i] = (BN[i] - lp[i]) * 1.6; }
     const E = Float32Array.from(D);
     const ink = new Uint8Array(N);
     // kernel entries: [dx, dy, weight] for left-to-right scan
@@ -147,7 +182,7 @@ export function buildPrintPlate(image: CanvasImageSource, gw: number, gh: number
         for (let k = 0; k < gw; k++) {
             const x = ltr ? k : gw - 1 - k;
             const i = y * gw + x;
-            const thr = 0.5 + (rand() - 0.5) * o.thresholdNoise;
+            const thr = 0.5 + (rand() - 0.5) * o.thresholdNoise + BN[i] * o.blue;
             const v = E[i];
             const out = v > thr ? 1 : 0;
             ink[i] = out;
@@ -185,11 +220,14 @@ export function printSeed(imageUrl: string) {
     return (hash >>> 0) % 997 + 1;
 }
 
-export function getPrintPlate(imageUrl: string, image: CanvasImageSource, gw: number, gh: number) {
-    const key = `${imageUrl}|${gw}x${gh}`;
+export function getPrintPlate(imageUrl: string, image: CanvasImageSource, gw: number, gh: number, keyWhiteToAlpha = false) {
+    const key = `${imageUrl}|${gw}x${gh}|${keyWhiteToAlpha}`;
     let plate = plateCache.get(key);
     if (!plate) {
-        plate = buildPrintPlate(image, gw, gh, { seed: printSeed(imageUrl) });
+        plate = buildPrintPlate(image, gw, gh, {
+            seed: printSeed(imageUrl),
+            ...(keyWhiteToAlpha ? { ground: 0, vignette: 0 } : {}),
+        });
     } else {
         plateCache.delete(key);
     }
