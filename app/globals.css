@@ -260,41 +260,70 @@ code {
   user-select: none;
 }
 
+/* One quiet typeset line under the frame, set like the caption: state,
+   elapsed, a hairline timeline and the length. 44px tall for touch. */
 .case-video-controls {
   display: flex;
   align-items: center;
-  border-top: var(--case-line);
-  color: var(--text-copy);
-  font: 525 0.875rem/1 "Atkinson Hyperlegible Next", sans-serif;
+  gap: 0.75rem;
+  height: 44px;
+  margin-top: 0.125rem;
+  color: var(--text-light-large);
+  font: 325 0.875rem/1 "Atkinson Hyperlegible Next", sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.case-pair > .case-video-controls {
+  grid-column: 1 / -1;
+  margin-top: calc(0.125rem - var(--case-gap));
 }
 
 .case-video-controls button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-right: var(--case-line);
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  height: 100%;
+  color: inherit;
 }
 
-.case-video-controls button[data-paused="true"] {
-  background: var(--text-copy);
-  color: white;
-  border-bottom-left-radius: calc(var(--case-radius) - var(--case-line-width));
+/* Fixed widths, so Play/Pause never shifts the timeline. Paused reads
+   in full ink: the one emphasis on the line. */
+.case-video-toggle {
+  min-width: 3.75rem;
 }
 
-.case-video-controls svg {
-  width: 20px;
-  height: 20px;
+.case-video-controls[data-pair] .case-video-toggle {
+  min-width: 5.5rem;
+}
+
+.case-video-toggle[data-paused="true"] {
+  color: var(--text-copy);
+}
+
+.case-video-toggle svg {
+  width: 0.625rem;
+  height: 0.625rem;
+  flex: none;
+}
+
+/* The mirror draws borders, not outlines or box shadows. */
+.case-video-controls button span {
+  border-bottom: 1px solid transparent;
+  padding-bottom: 1px;
+}
+
+.case-video-controls button:focus-visible span {
+  border-bottom-color: currentColor;
 }
 
 .case-video-seek {
   flex: 1;
-  min-width: 0;
+  min-width: 2rem;
   position: relative;
   display: grid;
   align-items: center;
-  height: 44px;
-  margin-inline: 8px;
+  height: 100%;
 }
 
 .case-video-seek input {
@@ -309,43 +338,36 @@ code {
 }
 
 /* Native slider hit testing and keyboard handling, ordinary ink for the
-   mirror. Keep the moving fill and thumb inside a single, shallow patch. */
+   mirror. A light hairline, the played part in the frame's line weight
+   and a thin playhead mark; all within one shallow patch. */
 .case-video-rail {
   position: relative;
-  height: 2px;
-  margin-inline: 8px;
-  background: currentColor;
+  height: 1px;
+  background: rgba(10, 10, 10, 0.45);
 }
 
 .case-video-rail span {
   display: block;
-  height: 6px;
+  height: var(--case-line-width);
   background: currentColor;
-  transform: translateY(-2px) scaleX(var(--progress));
+  transform: translateY(-0.5px) scaleX(var(--progress));
   transform-origin: left;
 }
 
 .case-video-rail::after {
   content: "";
   position: absolute;
-  top: -6px;
-  left: calc(100% * var(--progress) - 7px);
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
+  top: -5px;
+  left: calc(100% * var(--progress) - 1px);
+  width: 2px;
+  height: 11px;
   background: currentColor;
 }
 
-/* The mirror draws borders, not outlines or box shadows. */
-.case-video-controls button:focus-visible,
-.case-video-seek:has(:focus-visible) {
-  border: 3px solid currentColor;
-}
-
-.case-video-clock {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  padding-right: 12px;
+.case-video-seek:has(:focus-visible) .case-video-rail::after {
+  top: -7px;
+  height: 15px;
+  background: var(--text-copy);
 }
 
 .case-portrait {

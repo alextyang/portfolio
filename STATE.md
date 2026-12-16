@@ -48,4 +48,4 @@
   Paper/reverse tone comes from the mirror's canvas filter, or from the riso shader where the browser
   ignores canvas filters (WebKit). Extended gutters and document-locked sampling keep the screen and
   grain continuous across bands and live frames; outlines and text keep the ordinary plate.
-- Case videos play inline with printed play/pause, seek and time controls; tap either recording in a cache comparison to toggle the pair, or restart both from its single control bar.
+- Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart.

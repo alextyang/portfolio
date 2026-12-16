@@ -8,13 +8,14 @@ type Props = {
     toggle: () => void;
     seek: (time: number) => void;
     restart?: () => void;
+    className?: string;
 };
 
 function clock(time: number) {
     return `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, "0")}`;
 }
 
-export function VideoControls({ video, controls, toggle, seek, restart }: Props) {
+export function VideoControls({ video, controls, toggle, seek, restart, className }: Props) {
     const bar = useRef<HTMLDivElement>(null);
     const [paused, setPaused] = useState(true);
     const [duration, setDuration] = useState(0);
@@ -60,21 +61,18 @@ export function VideoControls({ video, controls, toggle, seek, restart }: Props)
     const elapsed = clock(time), total = duration ? clock(duration) : "–:––";
     const progress = duration ? Math.min(time / duration, 1) : 0;
 
+    // A typeset line, like the caption: state word, elapsed, a hairline
+    // timeline and the length. No boxes; the frame stays the only outline.
     return (
-        <div className="case-video-controls" ref={bar}>
-            <button type="button" onClick={toggle} aria-controls={controls} aria-label={action} title={action}
-                data-paused={paused}>
-                <svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
-                    <path d={paused ? "M4 1 19 10 4 19Z" : "M3 2H8V18H3ZM12 2H17V18H12Z"} />
+        <div className={["case-video-controls", className].filter(Boolean).join(" ")} ref={bar} data-pair={restart ? "" : undefined}>
+            <button type="button" className="case-video-toggle" onClick={toggle} aria-controls={controls}
+                aria-label={action} data-paused={paused}>
+                <svg viewBox="0 0 10 10" aria-hidden="true" fill="currentColor">
+                    <path d={paused ? "M1.5 0.5 9.5 5 1.5 9.5Z" : "M1.5 1H4V9H1.5ZM6 1H8.5V9H6Z"} />
                 </svg>
+                <span>{paused ? "Play" : "Pause"}{restart ? " both" : ""}</span>
             </button>
-            {restart && (
-                <button type="button" onClick={restart} aria-controls={controls} aria-label="Restart both videos" title="Restart both videos">
-                    <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <path d="M3 2v6h6M3 8a7.25 7.25 0 1 1 .4 6" />
-                    </svg>
-                </button>
-            )}
+            <span className="case-video-time">{elapsed}</span>
             <div className="case-video-seek">
                 <div className="case-video-rail" style={{ "--progress": progress } as CSSProperties}>
                     <span />
@@ -87,7 +85,13 @@ export function VideoControls({ video, controls, toggle, seek, restart }: Props)
                         seek(next);
                     }} />
             </div>
-            <span className="case-video-clock">{elapsed} / {total}</span>
+            <span className="case-video-time">{total}</span>
+            {restart && (
+                <button type="button" className="case-video-restart" onClick={restart} aria-controls={controls}
+                    aria-label="Restart both videos">
+                    <span>Restart</span>
+                </button>
+            )}
         </div>
     );
 }

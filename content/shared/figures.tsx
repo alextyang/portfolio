@@ -77,14 +77,14 @@ export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { 
     const videoID = id ?? fallbackID;
     const { leader, follower, toggle, seek, restart } = useVideoSync();
 
+    // A comparison's single control line spans both recordings beneath them.
+    const portrait = !comparison && height > width ? "case-portrait" : undefined;
     return (
         <>
             <div className={height > width ? "case-video case-portrait" : "case-video"}>
                 <div className="case-video-screen" onClick={toggle}>
                     <video ref={leader} src={src} width={width} height={height} id={videoID} muted autoPlay loop playsInline />
                 </div>
-                <VideoControls video={leader} controls={comparison ? `${videoID} ${comparison.id}` : videoID}
-                    toggle={toggle} seek={seek} restart={comparison ? restart : undefined} />
             </div>
             {comparison && (
                 <div className="case-video">
@@ -93,6 +93,8 @@ export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { 
                     </div>
                 </div>
             )}
+            <VideoControls video={leader} controls={comparison ? `${videoID} ${comparison.id}` : videoID}
+                toggle={toggle} seek={seek} restart={comparison ? restart : undefined} className={portrait} />
         </>
     );
 }
