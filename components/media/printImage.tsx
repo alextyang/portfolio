@@ -152,7 +152,7 @@ const PRINT_DEFAULTS = {
     ink: [45, 56, 138],
     paper: [238, 239, 243],
     spread: 0.0,
-    cellCss: 1.0, // halftone cell size in CSS pixels
+    cellCss: 0.75, // halftone cell size in CSS pixels
 };
 
 export type PrintImageMeshProps = {
@@ -178,7 +178,7 @@ export function PrintImageMesh({
     const { gl } = useThree();
     const matRef = useRef<THREE.ShaderMaterial>(null!);
     const hoverProgressRef = useRef(0);
-    const cellCss = Math.max(PRINT_DEFAULTS.cellCss, 2.0 / gl.getPixelRatio());
+    const cellCss = Math.max(PRINT_DEFAULTS.cellCss, 1.5 / gl.getPixelRatio());
     const gw = Math.max(1, Math.round(cssWidth / cellCss));
     const gh = Math.max(1, Math.round(cssHeight / cellCss));
     const configuredImageTex = useMemo(() => {

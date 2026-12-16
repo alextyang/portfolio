@@ -88,9 +88,9 @@ export function buildPrintPlate(image: CanvasImageSource, gw: number, gh: number
         period: 2.5,        // screen period in printer pixels (cells)
         angle: 17.6,        // screen angle in degrees, measured from the references
         seed: 7,
-        ground: 0.22,       // ink density printed where the original is white
+        ground: 0.04,       // ink density printed where the original is white
         groundVar: 0.5,     // relative low-frequency variation of that ground tint
-        vignette: 0.08,     // extra density toward the edges (photocopied original)
+        vignette: 0.03,     // extra density toward the edges (photocopied original)
         ...opts,
     };
 
