@@ -44,3 +44,4 @@
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
   Image-only levels are applied in the mirror, before the same plate as the surrounding text.
+- Case videos play inline with printed play/pause, seek and time controls; tap either recording in a cache comparison to toggle the pair, or restart both from its single control bar.
