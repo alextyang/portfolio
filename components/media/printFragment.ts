@@ -5,7 +5,7 @@ export const printFragment = /* glsl */ `
 
     varying vec2 vUv;
 
-    uniform sampler2D uPlate;     // R dithered ink, G continuous density, B white mask
+    uniform sampler2D uPlate;     // R dithered ink, G continuous density, B white mask, A paper ink (page only)
     uniform sampler2D uImage;     // original image
     uniform vec2  uGrid;          // plate size in halftone cells
     uniform vec2  uGridOrigin;    // document cell offset; zero for posters
@@ -74,7 +74,7 @@ export const printFragment = /* glsl */ `
 
     // Gaussian reconstruction of the dither: neighbouring ink cells merge into
     // the soft, blobby dots that ink makes when it wicks into paper.
-    float inkField(vec2 g, float sigma) {
+    float inkField(vec2 g, float sigma, bool barePaper) {
         vec2 base = floor(g - 0.5);
         float acc = 0.0;
         float k = 1.0 / (2.0 * sigma * sigma);
@@ -90,7 +90,8 @@ export const printFragment = /* glsl */ `
             for (int i = -1; i <= 2; i++) {
                 vec2 cell = base + vec2(float(i), float(j));
                 float w = wx[i + 1] * wy[j + 1];
-                acc += w * plateAt(cell).r;
+                vec4 tap = plateAt(cell);
+                acc += w * (barePaper ? tap.a : tap.r);
             }
         }
         return acc / wsum;
@@ -106,8 +107,16 @@ export const printFragment = /* glsl */ `
         vec2 warp = vec2(vnoise(s * 0.45), vnoise(s * 0.45 + 41.3)) - 0.5;
         vec2 gw = g + warp * 0.35;
 
-        float field = inkField(gw, 0.55);
-        float density = texture2D(uPlate, vec2(vUv.x, 1.0 - vUv.y)).g;
+        vec4 plate = texture2D(uPlate, vec2(vUv.x, 1.0 - vUv.y));
+        #ifdef PAGE_PRINT
+        // Select one screen for the entire kernel at the unwarped cell.
+        // A removed speck must not alter adjacent text or image pixels.
+        bool barePaper = plate.b > 0.5;
+        #else
+        const bool barePaper = false;
+        #endif
+        float field = inkField(gw, 0.55, barePaper);
+        float density = plate.g;
 
         vec2 toothCell = floor(documentG * 3.0);
         float thr = 0.5 - uSpread;
@@ -158,10 +167,13 @@ export const printFragment = /* glsl */ `
 
         // Paper: cool off-white, fibres and tooth.
         #ifdef READ_GRAIN
-        vec3 paper = uPaper * grain.r;
+        float textureGain = grain.r;
         #else
-        vec3 paper = uPaper * paperGrain(s, toothCell, mottle);
+        float textureGain = paperGrain(s, toothCell, mottle);
         #endif
+        // Apply the current plate's mask after the live grain cache.
+        if (barePaper) textureGain = mix(textureGain, 1.0, 0.22);
+        vec3 paper = uPaper * textureGain;
 
         vec3 transmit = pow(uInk, vec3(layers));
         vec3 printCol = paper * transmit;
@@ -177,7 +189,7 @@ export const printFragment = /* glsl */ `
         #else
         // Reveal: ink lifts off cell by cell, lightest ink first.
         vec3 img = texture2D(uImage, vUv).rgb;
-        float imgAlpha = 1.0 - uKeyWhite * texture2D(uPlate, vec2(vUv.x, 1.0 - vUv.y)).b;
+        float imgAlpha = 1.0 - uKeyWhite * plate.b;
         float trigger = 0.55 * hash12(floor(gw + uGridOrigin) + 13.0) + 0.45 * smoothstep(0.0, 1.0, density);
         float r = smoothstep(trigger * 0.8, trigger * 0.8 + 0.2, uReveal);
 
