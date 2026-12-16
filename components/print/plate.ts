@@ -30,7 +30,8 @@ export const plateFragment = /* glsl */ `
             }
         }
         // Fixed levels 0..1 (no image percentiles or viewport vignette).
-        float luminance = dot(rgb, vec3(0.299, 0.587, 0.114));
+        float sourceLuminance = dot(rgb, vec3(0.299, 0.587, 0.114));
+        float luminance = sourceLuminance;
         // The CPU plate's radius-two, 0.9 unsharp mask keeps small, translucent
         // type from disappearing into the screen. Sample neighbouring cell
         // centres for this blur; the centre luminance above stays box-filtered.
@@ -42,12 +43,18 @@ export const plateFragment = /* glsl */ `
             }
         }
         luminance = clamp(luminance + 0.9 * (luminance - blurred), 0.0, 1.0);
-        // Preserve neutral tones exactly; saturated light colours receive a
-        // modest density floor without adding ink to near-white paper.
+        // Add colour ink in proportion to the remaining lightness, preserving
+        // luminance order instead of flattening saturated colours to a floor.
         float chroma = max(max(rgb.r, rgb.g), rgb.b) - min(min(rgb.r, rgb.g), rgb.b);
-        float density = max(1.0 - pow(luminance, 1.0 / 1.15), 0.8 * chroma);
+        float lightness = pow(luminance, 1.0 / 1.15);
+        float density = (1.0 - lightness) + 0.5 * chroma * lightness;
         float d = clamp(0.5 + (density - 0.5) * 1.35, 0.0, 1.0);
         d = clamp((d - 0.03) / (0.82 - 0.03), 0.0, 1.0);
+        // A soft toe retains pale bars after the contrast/paper cut. Use the
+        // source tone so sharpening cannot erase their edges; paper >= .94
+        // receives no extra ink.
+        float toe = 0.18 * (1.0 - smoothstep(0.86, 0.94, sourceLuminance));
+        d = max(d, toe);
         float ground = 0.04 * (1.0 + 0.5 * (noise((documentCell + 0.5) * 0.005 + 7.0) - 0.5));
         d = ground + (1.0 - ground) * d;
         float angle = radians(17.6);
