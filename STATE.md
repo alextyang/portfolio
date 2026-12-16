@@ -43,5 +43,9 @@
   in content/emails/resultsFigures.tsx, with no embeds or chart files.
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
-  Image-only levels are applied in the mirror, before the same plate as the surrounding text.
+  Only the rounded interiors of these screenshots and case videos use the sharp riso plate
+  (`components/print/riso.ts`): a 0.42 ink threshold, 5-raster-pixel 45° screen and quarter-scale halo.
+  Paper/reverse tone comes from the mirror's canvas filter, or from the riso shader where the browser
+  ignores canvas filters (WebKit). Extended gutters and document-locked sampling keep the screen and
+  grain continuous across bands and live frames; outlines and text keep the ordinary plate.
 - Case videos play inline with printed play/pause, seek and time controls; tap either recording in a cache comparison to toggle the pair, or restart both from its single control bar.

@@ -1,10 +1,10 @@
 import { PageMirror, selectionRects } from "./pageMirror";
 import { intersect, pad, place, PrintBands, type Stats } from "./printBands";
-import type { Layer, PrintGL } from "./printGL";
+import type { Layer, MediaBox, PrintGL } from "./printGL";
 import { clientRect, positionRect, VideoPlane, type Position } from "./videoPlane";
 
 type Floating = { texture?: WebGLTexture; rect: DOMRect; dirty: boolean; mode: Position; z: number };
-type Region = { rect: DOMRect; fixed: boolean };
+type Region = { rect: DOMRect; fixed: boolean; video?: MediaBox };
 
 const changed = (a: DOMRect, b: DOMRect) =>
     a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
@@ -218,7 +218,7 @@ export class PrintLayers {
         const inputs: (Layer & { z: number })[] = [];
         const viewport = new DOMRect(0, 0, innerWidth, innerHeight);
         let fullVideo = -1;
-        const add = (layer: Layer, z: number, mode: Position, video = false) => {
+        const add = (layer: Layer, z: number, mode: Position, video?: HTMLVideoElement) => {
             const box = layer.rect;
             const rect = new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height);
             inputs.push({ ...layer, rect, z });
@@ -232,7 +232,10 @@ export class PrintLayers {
                 box.right >= viewport.right && box.bottom >= viewport.bottom) {
                 fullVideo = regions.length;
             }
-            regions.push({ fixed, rect: region });
+            regions.push({
+                fixed, rect: region,
+                video: video?.matches(".case-video video") ? { rect, radius: layer.radius ?? 0 } : undefined,
+            });
         };
         for (const [root, layer] of this.floating) {
             const rect = clientRect(root, layer.rect, layer.mode);
@@ -247,7 +250,7 @@ export class PrintLayers {
             if (!layer) continue;
             const owner = this.owners.get(source);
             const mode = owner && this.floating.get(owner)?.mode;
-            add(layer, video.z, mode ?? "document", true);
+            add(layer, video.z, mode ?? "document", source);
         }
         this.followsViewport = regions.some(r => r.fixed);
         if (regions.length) {
@@ -263,7 +266,7 @@ export class PrintLayers {
         if (fullVideo < 0) this.gpu.dropGrain();
         let count = 0;
         for (let i = Math.max(0, fullVideo); i < regions.length; i++) {
-            const { fixed, rect } = regions[i];
+            const { fixed, rect, video } = regions[i];
             const canvas = this.live[count] ?? document.createElement("canvas");
             if (!this.live[count]) {
                 this.live.push(canvas);
@@ -273,7 +276,7 @@ export class PrintLayers {
             const position = fixed ? new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height) : rect;
             place(canvas, position, d, fixed);
             const sample = pad(rect, 12 / d);
-            this.gpu.draw(inputs.filter(input => intersect(input.rect, sample)), rect, d, canvas, 0, 0, i === fullVideo);
+            this.gpu.draw(inputs.filter(input => intersect(input.rect, sample)), rect, d, canvas, { fullVideo: i === fullVideo, video });
             stats.livePrinted++;
             count++;
         }

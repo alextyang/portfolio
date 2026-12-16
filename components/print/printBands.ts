@@ -1,5 +1,5 @@
 import type { PageMirror } from "./pageMirror";
-import type { Layer, PrintGL } from "./printGL";
+import type { Layer, MediaBox, PrintGL } from "./printGL";
 
 export type Stats = {
     mirrorMs: number;
@@ -14,7 +14,8 @@ const BAND = 512;
 // and change innerHeight as they collapse, so the viewport alone leaves raw
 // page showing beneath them.
 export const REACH = 240;
-const HALO = 12; // device pixels; wider than the combined filter footprint
+const HALO = 12; // raster pixels for the ordinary plate
+const MEDIA_HALO = 24; // 18 px ring + bilinear footprint on the 4 px soft grid
 const CACHE_BYTES = 192 * 1024 * 1024; // bands kept, including the idle margin
 const VISIBLE_BYTES = 640 * 1024 * 1024; // bands on screen, never dropped
 
@@ -24,7 +25,7 @@ type Band = {
     canvas: HTMLCanvasElement;
     rows: number;
     dirty?: DOMRect;
-    uploaded?: DOMRect;
+    uploaded?: { area: DOMRect; figures: MediaBox[] };
 };
 
 // The print always rasterises at two pixels per CSS pixel, whatever the
@@ -43,8 +44,8 @@ export function rasterScale(width: number, height: number) {
     return rows / BAND;
 }
 
-function bandBytes(width: number, rows: number) {
-    return Math.round(width * rows / BAND) * (rows + HALO) * 8;
+function bandBytes(width: number, rows: number, gutter = HALO) {
+    return Math.round(width * rows / BAND) * (rows + gutter) * 8;
 }
 
 export function intersect(a: DOMRect, b: DOMRect) {
@@ -73,7 +74,8 @@ export class PrintBands {
     private readonly capacity: number;
     private readonly rows: number;
     private readonly width: number;
-    private readonly halo: number;
+    private readonly gutterCss: number;
+    private readonly gutter: number;
     private first = true;
     bottom = 0;
 
@@ -83,12 +85,15 @@ export class PrintBands {
     ) {
         this.rows = BAND * dpr;
         this.width = Math.round(width * dpr) / dpr;
-        this.halo = HALO / dpr;
-        this.capacity = Math.floor(CACHE_BYTES / bandBytes(width, this.rows));
+        this.gutter = document.querySelector(".case-image img[data-print-figure]") ? MEDIA_HALO : HALO;
+        this.gutterCss = this.gutter / dpr;
+        this.capacity = Math.floor(CACHE_BYTES / bandBytes(width, this.rows, this.gutter));
     }
 
     damage(rect: DOMRect) {
-        const area = pad(rect, this.halo);
+        // Content changes invalidate the whole image. Keep the old damage crop
+        // (and thus plate phase on its keyline); only source reads need the extra gutter.
+        const area = pad(rect, HALO / this.dpr);
         for (const band of this.bands.values()) {
             const box = intersect(area, new DOMRect(0, band.top, this.width, BAND));
             if (!box) continue;
@@ -112,7 +117,7 @@ export class PrintBands {
         const canvas = document.createElement("canvas");
         canvas.dataset.printBand = String(top);
         place(canvas, new DOMRect(0, top, this.width, BAND), this.dpr);
-        this.gpu.allocate(texture, canvas.width, this.rows + 2 * HALO);
+        this.gpu.allocate(texture, canvas.width, this.rows + 2 * this.gutter);
         const band = { top, texture, canvas, rows: 0 };
         this.bands.set(top, band);
         return band;
@@ -129,27 +134,32 @@ export class PrintBands {
         const t = performance.now(), d = this.dpr;
         const x = Math.floor(area.x * d + 1e-6), y = Math.floor((area.y - band.top) * d + 1e-6);
         const right = Math.ceil(area.right * d - 1e-6), end = Math.ceil((area.bottom - band.top) * d - 1e-6);
-        const ready = band.uploaded;
-        if (!ready || ready.x !== area.x || ready.y !== area.y || ready.width !== area.width || ready.height !== area.height) {
-            const from = Math.max(0, x - HALO), to = Math.min(band.canvas.width, right + HALO);
+        const ready = band.uploaded?.area;
+        let figures: MediaBox[];
+        if (band.uploaded && ready && ready.x === area.x && ready.y === area.y &&
+            ready.width === area.width && ready.height === area.height) {
+            figures = band.uploaded.figures;
+        } else {
+            figures = [];
+            const from = Math.max(0, x - this.gutter), to = Math.min(band.canvas.width, right + this.gutter);
             const canvas = this.mirror.paint({
-                left: from / d - scrollX, top: band.top + (y - HALO) / d - scrollY,
-                width: (to - from) / d, height: (end - y + 2 * HALO) / d, dpr: d,
-            }, document.body);
+                left: from / d - scrollX, top: band.top + (y - this.gutter) / d - scrollY,
+                width: (to - from) / d, height: (end - y + 2 * this.gutter) / d, dpr: d,
+            }, document.body, figures);
             stats.bytesUploaded += this.gpu.patch(band.texture, from, y, canvas);
             stats.mirrorMs += performance.now() - t;
             stats.tilesPainted++;
             // Upload is atomic. If it consumed most of the slice, keep the
             // texture, not the shared scratch canvas, and print next frame.
             if (performance.now() >= until - 2) {
-                band.uploaded = area;
+                band.uploaded = { area, figures };
                 return false;
             }
         }
         band.uploaded = undefined;
-        const source = new DOMRect(0, band.top - this.halo, this.width, BAND + 2 * this.halo);
+        const source = new DOMRect(0, band.top - this.gutterCss, this.width, BAND + 2 * this.gutterCss);
         const crop = new DOMRect(x / d, band.top + y / d, (right - x) / d, (end - y) / d);
-        this.gpu.draw([{ texture: band.texture, rect: source }], crop, d, band.canvas, x, y);
+        this.gpu.draw([{ texture: band.texture, rect: source }], crop, d, band.canvas, { x, y, figures });
         stats.bandsPrinted++;
         return true;
     }
@@ -228,7 +238,7 @@ export class PrintBands {
             if (band.rows !== this.rows) continue;
             result.push({
                 texture: band.texture, rect: new DOMRect(0, band.top, this.width, BAND),
-                crop: [0, HALO / (this.rows + 2 * HALO), 1, this.rows / (this.rows + 2 * HALO)],
+                crop: [0, this.gutter / (this.rows + 2 * this.gutter), 1, this.rows / (this.rows + 2 * this.gutter)],
             });
         }
         return result;

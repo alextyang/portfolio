@@ -1,4 +1,5 @@
 import { LINING_FAMILY } from "./liningDigits";
+import type { MediaBox } from "./printGL";
 
 // The original DOM supplies layout, selection and hit testing. Rasterize
 // only the requested transparent patch, in client coordinates.
@@ -72,6 +73,7 @@ export class PageMirror {
     }>();
     private selections: DOMRect[] = [];
     private viewport!: MirrorViewport;
+    private figures?: MediaBox[];
     private styles = new WeakMap<Element, CSSStyleDeclaration>();
     readonly separate = new Set<Element>();
 
@@ -94,7 +96,8 @@ export class PageMirror {
             rect.left < v.left + v.width && rect.top < v.top + v.height;
     }
 
-    paint(viewport: MirrorViewport, root: Element) {
+    paint(viewport: MirrorViewport, root: Element, figures?: MediaBox[]) {
+        this.figures = figures;
         this.viewport = viewport;
         this.styles = new WeakMap();
         const width = Math.round(viewport.width * viewport.dpr);
@@ -247,6 +250,14 @@ export class PageMirror {
         const box = new DOMRect(rect.left + left, rect.top + top,
             rect.width - left - number(style.paddingRight) - number(style.borderRightWidth),
             rect.height - top - number(style.paddingBottom) - number(style.borderBottomWidth));
+        // Use the very same content clip as the toned, object-fit-aware draw.
+        // Only decoded images in a document band contribute a sharp region.
+        if (this.figures && figure?.matches(".case-image img[data-print-figure]")) {
+            this.figures.push({
+                rect: new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height),
+                radius: number(style.borderTopLeftRadius),
+            });
+        }
         this.paintMedia(image, image.naturalWidth, image.naturalHeight, box, style, frame, figure?.dataset.printFigure);
     }
 
@@ -271,7 +282,6 @@ export class PageMirror {
             // Paper: 1.125x - 0.125, so white stays white and pale strokes
             // pick up ink. Reverse: lift coloured code out of the dark editor
             // before the plate's chroma term can turn it back into solid ink.
-            // Keep the existing plate sharpening, screen and dot pitch.
             ctx.imageSmoothingQuality = "high";
             ctx.filter = tone === "reverse"
                 ? "grayscale(1) brightness(1.35) contrast(1.45)"
