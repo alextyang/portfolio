@@ -32,6 +32,8 @@ const print = "#define PAGE_PRINT\n" + printFragment.replace("#include <colorspa
                            step(vec3(0.0031308), c));
 `);
 
+const PAPER_SEED = 7;
+
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
 export type Layer = {
     texture: WebGLTexture;
@@ -62,6 +64,8 @@ function program(gl: GL, fragment: string) {
     };
 }
 
+type Pass = ReturnType<typeof program>;
+
 export function getGL(canvas: HTMLCanvasElement) {
     const options = { alpha: false, antialias: false, depth: false, stencil: false };
     for (const name of ["webgl2", "webgl"] as const) {
@@ -83,6 +87,10 @@ export class PrintGL {
     private readonly textures = new Set<WebGLTexture>();
     private gridWidth = 0;
     private gridHeight = 0;
+    private grainPasses?: [Pass, Pass];
+    private grainDisabled = false;
+    private lastView = "";
+    private grain?: { texture: WebGLTexture; width: number; height: number; view: string };
 
     constructor(private readonly gl: GL) {
         this.parallel = gl.getExtension("KHR_parallel_shader_compile");
@@ -110,15 +118,89 @@ export class PrintGL {
                 throw new Error(gl.getProgramInfoLog(handle) || "Page print shader link failed");
             }
         }
-        const { handle, uniform } = this.passes[2];
+        this.initPaper(this.passes[2]);
+        return true;
+    }
+
+    private initPaper({ handle, uniform }: Pass) {
+        const gl = this.gl;
         gl.useProgram(handle);
         const linear = (x: number) => ((x / 255 + 0.055) / 1.055) ** 2.4;
         const paper = [238, 239, 243].map(linear);
         gl.uniform3fv(uniform("uPaper"), paper);
         gl.uniform3fv(uniform("uInk"), [45, 56, 138].map((x, i) => linear(x) / paper[i]));
-        gl.uniform1f(uniform("uSeed"), 7);
-        // All passes sample texture unit zero. The default spread is zero.
-        return true;
+        gl.uniform1f(uniform("uSeed"), PAPER_SEED);
+    }
+
+    dropGrain() {
+        if (this.grain) this.release(this.grain.texture);
+        this.grain = undefined;
+        this.lastView = "";
+    }
+
+    // Cache only the two position-dependent factors, never a video frame.
+    // RG32F preserves the shader floats. Cap the extra target at 40 MiB;
+    // other sizes, WebGL 1 and unsupported drivers use the ordinary pass.
+    private livePaper(rect: number[], ox: number, oy: number) {
+        const { gl, parallel, gridWidth: gw, gridHeight: gh } = this;
+        const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+        if (this.grainDisabled || !("RG32F" in gl) || width * height * 8 > 40 * 1024 * 1024) return;
+        // vUv depends on the exact crop, including sub-cell scroll phase.
+        // Wait for a repeated view, so moving the viewport needs no prepass.
+        const view = [width, height, gw, gh, ox, oy, ...rect].join(",");
+        if (this.lastView !== view) {
+            this.lastView = view;
+            return;
+        }
+        if (!this.grainPasses) {
+            if (!gl.getExtension("EXT_color_buffer_float")) {
+                this.grainDisabled = true;
+                return;
+            }
+            this.grainPasses = [
+                program(gl, "#define WRITE_GRAIN\n" + print),
+                program(gl, "#define READ_GRAIN\n" + print),
+            ];
+            gl.flush();
+        }
+        const [write, read] = this.grainPasses;
+        if (this.grain?.view === view) return read;
+        // A scroll changes phase and origin but not usually target size.
+        // Refill the existing storage instead of allocating it on each stop.
+        if (!this.grain || this.grain.width !== width || this.grain.height !== height) {
+            if (parallel && this.grainPasses.some(p => !gl.getProgramParameter(p.handle, parallel.COMPLETION_STATUS_KHR))) return;
+            if (this.grainPasses.some(p => !gl.getProgramParameter(p.handle, gl.LINK_STATUS))) {
+                this.grainDisabled = true;
+                return;
+            }
+            if (this.grain) this.release(this.grain.texture);
+            const texture = this.texture(gl.NEAREST);
+            this.grain = { texture, width, height, view: "" };
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, width, height, 0, gl.RG, gl.FLOAT, null);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+                this.dropGrain();
+                this.grainDisabled = true;
+                return;
+            }
+            this.initPaper(read);
+            gl.uniform2f(read.uniform("uResolution"), width, height);
+            gl.uniform1i(read.uniform("uGrain"), 1);
+            gl.activeTexture(gl.TEXTURE1);
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.activeTexture(gl.TEXTURE0);
+        } else {
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.grain.texture, 0);
+        }
+        gl.viewport(0, 0, width, height);
+        gl.useProgram(write.handle);
+        gl.uniform4fv(write.uniform("uRect"), rect);
+        gl.uniform2f(write.uniform("uGrid"), gw, gh);
+        gl.uniform2f(write.uniform("uGridOrigin"), ox, oy);
+        gl.uniform1f(write.uniform("uSeed"), PAPER_SEED);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        this.grain.view = view;
+        return read;
     }
 
     texture(filter: number = this.gl.LINEAR) {
@@ -163,9 +245,9 @@ export class PrintGL {
     // reconstruction and warp. One cell is 1.5 device pixels: aligning both
     // grid edges to EVEN cells also locks the source sample phase across
     // bands, sub-band repaints and idle strips.
-    draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement, x = 0, y = 0) {
+    draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement, x = 0, y = 0, fullVideo = false) {
         const { gl } = this;
-        const [compose, screen, paper] = this.passes;
+        const [compose, screen, normalPaper] = this.passes;
         const cell = 1.5 / dpr;
         const ox = 2 * Math.floor(rect.x / (2 * cell)) - 6;
         const oy = 2 * Math.floor(rect.y / (2 * cell)) - 6;
@@ -211,13 +293,14 @@ export class PrintGL {
         gl.uniform2f(screen.uniform("uGridOrigin"), ox, oy);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
+        // Crop in the final viewport, not by clamping the kernel at a seam.
+        const crop = [(left - rect.x) / rect.width, 1 - (top - rect.y + h) / rect.height, w / rect.width, h / rect.height];
+        const paper = (fullVideo && this.livePaper(crop, ox, oy)) || normalPaper;
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.useProgram(paper.handle);
         gl.bindTexture(gl.TEXTURE_2D, this.plate);
-        // Crop in the final viewport, not by clamping the kernel at a seam.
-        gl.uniform4f(paper.uniform("uRect"), (left - rect.x) / rect.width, 1 - (top - rect.y + h) / rect.height,
-            w / rect.width, h / rect.height);
+        gl.uniform4fv(paper.uniform("uRect"), crop);
         gl.uniform2f(paper.uniform("uGrid"), gw, gh);
         gl.uniform2f(paper.uniform("uGridOrigin"), ox, oy);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -229,6 +312,7 @@ export class PrintGL {
 
     dispose() {
         for (const { handle } of this.passes) this.gl.deleteProgram(handle);
+        for (const { handle } of this.grainPasses ?? []) this.gl.deleteProgram(handle);
         this.gl.deleteFramebuffer(this.fbo);
         this.gl.deleteBuffer(this.quad);
         for (const texture of this.textures) this.release(texture);

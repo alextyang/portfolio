@@ -33,31 +33,41 @@ export const plateFragment = /* glsl */ `
         }
         // Fixed levels 0..1 (no image percentiles or viewport vignette).
         float sourceLuminance = dot(rgb, vec3(0.299, 0.587, 0.114));
-        float luminance = sourceLuminance;
-        // The CPU plate's radius-two, 0.9 unsharp mask keeps small, translucent
-        // type from disappearing into the screen. Sample neighbouring cell
-        // centres for this blur; the centre luminance above stays box-filtered.
-        float blurred = 0.0;
-        for (int y = -2; y <= 2; y++) {
-            for (int x = -2; x <= 2; x++) {
-                vec2 uv = (cell + vec2(float(x), float(y)) + 0.5) / uGrid;
-                blurred += dot(texture2D(uMirror, uv).rgb, vec3(0.299, 0.587, 0.114)) / 25.0;
-            }
-        }
-        luminance = clamp(luminance + 0.9 * (luminance - blurred), 0.0, 1.0);
-        // Add colour ink in proportion to the remaining lightness, preserving
-        // luminance order instead of flattening saturated colours to a floor.
         float mx = max(max(rgb.r, rgb.g), rgb.b), mn = min(min(rgb.r, rgb.g), rgb.b);
         float chroma = mx - mn;
-        float lightness = pow(luminance, 1.0 / 1.15);
-        float density = (1.0 - lightness) + 0.5 * chroma * lightness;
-        float d = clamp(0.5 + (density - 0.5) * 1.35, 0.0, 1.0);
-        d = clamp((d - 0.03) / (0.82 - 0.03), 0.0, 1.0);
-        // A soft toe retains pale bars after the contrast/paper cut. Use the
-        // source tone so sharpening cannot erase their edges; paper >= .94
-        // receives no extra ink.
-        float toe = 0.18 * (1.0 - smoothstep(0.86, 0.94, sourceLuminance));
-        d = max(d, toe);
+        // For any blur in [0,1], sharpened luminance lies between
+        // 1.9*source - .9 and 1.9*source (before clamping). At source <= .08
+        // density is >= .80, saturating the second cut. At source >= .94
+        // and chroma <= .10, density < .146: both the cut and toe are zero.
+        // These cells need neither the 25 blur taps nor the power curve.
+        float d = 0.0;
+        if (sourceLuminance <= 0.08) {
+            d = 1.0;
+        } else if (sourceLuminance < 0.94 || chroma > 0.10) {
+            float luminance = sourceLuminance;
+            // The CPU plate's radius-two, 0.9 unsharp mask keeps small, translucent
+            // type from disappearing into the screen. Sample neighbouring cell
+            // centres for this blur; the centre luminance above stays box-filtered.
+            float blurred = 0.0;
+            for (int y = -2; y <= 2; y++) {
+                for (int x = -2; x <= 2; x++) {
+                    vec2 uv = (cell + vec2(float(x), float(y)) + 0.5) / uGrid;
+                    blurred += dot(texture2D(uMirror, uv).rgb, vec3(0.299, 0.587, 0.114)) / 25.0;
+                }
+            }
+            luminance = clamp(luminance + 0.9 * (luminance - blurred), 0.0, 1.0);
+            // Add colour ink in proportion to the remaining lightness, preserving
+            // luminance order instead of flattening saturated colours to a floor.
+            float lightness = pow(luminance, 1.0 / 1.15);
+            float density = (1.0 - lightness) + 0.5 * chroma * lightness;
+            d = clamp(0.5 + (density - 0.5) * 1.35, 0.0, 1.0);
+            d = clamp((d - 0.03) / (0.82 - 0.03), 0.0, 1.0);
+            // A soft toe retains pale bars after the contrast/paper cut. Use the
+            // source tone so sharpening cannot erase their edges; paper >= .94
+            // receives no extra ink.
+            float toe = 0.18 * (1.0 - smoothstep(0.86, 0.94, sourceLuminance));
+            d = max(d, toe);
+        }
         float ground = 0.04 * (1.0 + 0.5 * (noise((documentCell + 0.5) * 0.005 + 7.0) - 0.5));
         d = ground + (1.0 - ground) * d;
         float angle = radians(17.6);
