@@ -297,13 +297,9 @@ code {
   }
 }
 
-/* Column headings ("Title - detail") that would wrap: drop the dash and put the detail on
-   its own line in the secondary color. SplitHeading adds .is-split after measuring. */
-.split-heading.is-split .split-heading-sep {
-  display: none;
-}
-
-.split-heading.is-split .split-heading-detail {
+/* Column headings ("Title - detail"): SplitHeading drops the dash; the detail sits on its
+   own line in the secondary color. */
+.split-heading-detail {
   display: block;
   color: var(--text-light);
 }
