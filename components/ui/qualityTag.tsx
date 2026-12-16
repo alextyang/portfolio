@@ -23,8 +23,8 @@ export function QualityTag({
         color,
         background: "transparent",
         border: "1px solid currentColor",
-        borderRadius: 0,
-        padding: "0 7px",
+        borderRadius: 9999,
+        padding: "0 9px",
         fontSize: 12,
         lineHeight: "20px",
       }}
