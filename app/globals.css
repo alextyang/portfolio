@@ -184,68 +184,115 @@ code {
 /*  */
 /*  */
 
-/* Case-study sections wrapped in <!-- columns --> … <!-- /columns -->: on wide screens they
-   widen past the text column into a centered two-column grid, one cell per heading. */
+/* Case-study sections wrapped in <!-- columns --> … <!-- /columns -->: a centered two-column
+   grid (one cell per heading) that widens past the text column, at every screen size. */
 @layer utilities {
-  @media (min-width: 860px) {
+  .case-columns {
+    --columns-width: min(1100px, calc(100vw - 2 * var(--page-x-margin)));
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: clamp(2.5rem, 5vw, 5rem);
+    row-gap: 2.5rem;
+    align-items: start;
+    margin-top: 2.25rem;
+    width: var(--columns-width);
+    margin-left: calc((100% - var(--columns-width)) / 2);
+  }
+
+  /* Figures in a cell drop their wide single-column offsets and fit the cell. */
+  .case-columns .figure-container {
+    margin-top: 1.5rem !important;
+    margin-bottom: 1.5rem !important;
+  }
+
+  .case-columns .figure-container img {
+    position: relative !important;
+    inset: auto !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    transform: none !important;
+    /* Tailwind's scale and translate utilities (e.g. scale-110) read these variables. */
+    --tw-scale-x: 100% !important;
+    --tw-scale-y: 100% !important;
+    --tw-scale-z: 100% !important;
+    --tw-translate-x: 0 !important;
+    --tw-translate-y: 0 !important;
+    /* Very tall screenshots (the content doc) show their top part so rows stay balanced. */
+    max-height: 28rem;
+    object-fit: cover;
+    object-position: top;
+  }
+
+  .case-columns .figure-container .flex {
+    flex-direction: row !important;
+    gap: 0.75rem;
+    align-items: flex-start;
+  }
+
+  .case-columns .figure-container .flex > img {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* Side-by-side figures in a cell use their desktop caption at every width. */
+  .case-columns .figure-container .hidden.lg\:block {
+    display: block !important;
+  }
+
+  .case-columns .figure-container .lg\:hidden {
+    display: none !important;
+  }
+
+  .case-columns .figure-container p {
+    margin-top: 1rem !important;
+  }
+
+  /* Narrow screens keep both columns: the grid uses nearly the full window width
+     and tighter gaps. */
+  @media (max-width: 859px) {
     .case-columns {
-      --columns-width: min(1100px, calc(100vw - 2 * var(--page-x-margin)));
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: clamp(2.5rem, 5vw, 5rem);
-      row-gap: 2.5rem;
-      align-items: start;
-      margin-top: 2.25rem;
-      width: var(--columns-width);
-      margin-left: calc((100% - var(--columns-width)) / 2);
+      --columns-width: calc(100vw - 2rem);
+      column-gap: 1rem;
+      row-gap: 1.75rem;
+      margin-top: 1.75rem;
     }
 
-    /* Figures in a cell drop their wide single-column offsets and fit the cell. */
     .case-columns .figure-container {
-      margin-top: 1.5rem !important;
-      margin-bottom: 1.5rem !important;
+      margin-top: 1rem !important;
+      margin-bottom: 1rem !important;
     }
 
     .case-columns .figure-container img {
-      position: relative !important;
-      inset: auto !important;
-      max-width: 100% !important;
-      margin: 0 !important;
-      transform: none !important;
-      /* Tailwind's scale and translate utilities (e.g. scale-110) read these variables. */
-      --tw-scale-x: 100% !important;
-      --tw-scale-y: 100% !important;
-      --tw-scale-z: 100% !important;
-      --tw-translate-x: 0 !important;
-      --tw-translate-y: 0 !important;
-      /* Very tall screenshots (the content doc) show their top part so rows stay balanced. */
-      max-height: 28rem;
-      object-fit: cover;
-      object-position: top;
+      max-height: 16rem;
     }
 
     .case-columns .figure-container .flex {
-      flex-direction: row !important;
-      gap: 0.75rem;
-      align-items: flex-start;
-    }
-
-    /* Side-by-side figures in a cell use their desktop caption at every grid width. */
-    .case-columns .figure-container .hidden.lg\:block {
-      display: block !important;
-    }
-
-    .case-columns .figure-container .lg\:hidden {
-      display: none !important;
-    }
-
-    .case-columns .figure-container .flex > img {
-      flex: 1 1 0;
-      min-width: 0;
+      gap: 0.4rem;
     }
 
     .case-columns .figure-container p {
-      margin-top: 1rem !important;
+      margin-top: 0.6rem !important;
     }
+  }
+}
+
+/* Smaller text in the grid on narrow screens. Unlayered, like the base p/li/h2 sizes
+   it overrides. */
+@media (max-width: 859px) {
+  .case-columns p,
+  .case-columns li {
+    font-size: 14px;
+    line-height: 1.4;
+    margin-top: 0.9rem;
+  }
+
+  .case-columns h2 {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  .case-columns .figure-container p {
+    font-size: 11px;
+    line-height: 1.35;
   }
 }
