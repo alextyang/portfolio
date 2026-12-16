@@ -28,6 +28,8 @@ For those reasons, I set out to create a drop-in application that could take ove
 
 Four stages. Times are our fastest, per my experience and two other developers'.
 
+<!-- columns -->
+
 ## Stage 1: build the schedule
 
 Once a week, the developer cross-referenced program calendars against a separate rules document to decide which emails each session needed. About 45 minutes—and one missed row meant a paying cohort, or thousands of subscribers, not getting a critical message. Roughly once a month, someone caught an email missing or misclassified.
@@ -51,6 +53,8 @@ FIGURE (Image of Stripo editor | Copy moved from the approved Google Doc into St
 Finally, the developer exported the design and re-entered its audience, timing, and sender details in ActiveCampaign or Postmark. A small mistake here could trigger an immediate send, so two more people reviewed every test.
 
 FIGURE (Image of ActiveCampaign automations | Delivery settings were entered manually in ActiveCampaign. The interface was slow, and a wrong date or audience could have immediate consequences.)
+
+<!-- /columns -->
 
 # It gives me a headache to imagine doing that 5 times a day
 
