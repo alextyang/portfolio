@@ -1,7 +1,8 @@
 import { Fragment } from "react";
 import { CaseStudy } from "@/content/cases";
 import { Tooltip } from "@mantine/core";
-import { default as Markdown } from "react-markdown";
+import { default as Markdown, type Components } from "react-markdown";
+import { SplitHeading } from "./splitHeading";
 import rehypeRaw from "rehype-raw";
 
 const SafeTooltip = ({ children, title }: { children: React.ReactNode, title: string }) => (
@@ -32,17 +33,18 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
 
     const figures = await import(`@/content/${slug}/figures.tsx`).then((mod) => mod.default as { [key: string]: (caption?: string, mobileCaption?: string) => React.ReactNode });
 
-    const renderFlow = (text: string) => (
-        <>
+    // Column cells render `## Title - detail` headings with SplitHeading.
+    const renderFlow = (text: string, columns = false) => {
+        const components: Components = {
+            abbr: ({ children, title }) => <SafeTooltip title={title ?? ''}>{children}</SafeTooltip>,
+            ...(columns && { h2: ({ children }) => <SplitHeading>{children}</SplitHeading> }),
+        };
+        return <>
             {
                 text.split("FIGURE").map((section, index) => {
                     if (index === 0) return <Markdown key={index}
                         rehypePlugins={[rehypeRaw]}
-                        components={{
-                            abbr: ({ node, children, title }) => (
-                                <SafeTooltip title={title ?? ''}>{children}</SafeTooltip>
-                            ),
-                        }}
+                        components={components}
                     >{section}</Markdown>;
 
                     const figureDeclaration = section.substring(section.indexOf("(") + 1, section.indexOf(")")).trim();
@@ -55,11 +57,7 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
 
                         return <Markdown key={index}
                             rehypePlugins={[rehypeRaw]}
-                            components={{
-                                abbr: ({ node, children, title }) => (
-                                    <SafeTooltip title={title ?? ''}>{children}</SafeTooltip>
-                                ),
-                            }}
+                            components={components}
                         >{section.substring(section.indexOf(")") + 1)}</Markdown>;
                     }
 
@@ -70,11 +68,7 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
                             </div>
                             <Markdown
                                 rehypePlugins={[rehypeRaw]}
-                                components={{
-                                    abbr: ({ node, children, title }) => (
-                                        <SafeTooltip title={title ?? ''}>{children}</SafeTooltip>
-                                    ),
-                                }}
+                                components={components}
                             >
                                 {section.substring(section.indexOf(")") + 1)}
                             </Markdown>
@@ -82,15 +76,15 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
                     );
                 })
             }
-        </>
-    );
+        </>;
+    };
 
     return (
         <>
             {splitColumnRegions(content).map((region, index) => region.columns
                 ? <div key={index} className="case-columns">
                     {splitColumnCells(region.text).map((cell, cellIndex) => (
-                        <div key={cellIndex} className="case-column-cell">{renderFlow(cell)}</div>
+                        <div key={cellIndex} className="case-column-cell">{renderFlow(cell, true)}</div>
                     ))}
                 </div>
                 : <Fragment key={index}>{renderFlow(region.text)}</Fragment>)}
