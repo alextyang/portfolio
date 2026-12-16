@@ -158,9 +158,9 @@ FIGURE (Gallery of side projects)
 
 # What made the app last
 
-Partway through, I understood why nobody had built this already. The parser and integrations were half the problem; the other half was changing a process people trusted without taking away the places where they wrote, designed, and checked the work.
+I understood why nobody had built it already. The custom placeholders and integrations were half the problem, and the other half was changing a process people trusted without taking away the places where they wrote, designed, and checked the work.
 
-Google Docs stayed the home for copy, Stripo for design, ActiveCampaign for delivery, Slack for review. The manual workflow stayed too, as a fallback and part of training.
+Google Docs stayed the home for copy, Stripo for design, ActiveCampaign for delivery, Slack for review. The manual workflow stayed too, as a prerequisite to learning the assisted workflow.
 
-Two later developers learned that manual process first, moved to the app, and maintained its templates and configuration without me. That handoff—not the first successful send—is the result I care most about.
+Two later developers learned that manual process first, moved to the app, and then maintained and took complete ownership over it, its templates, and configuration. That handoff is the result I care most about.
 `;
