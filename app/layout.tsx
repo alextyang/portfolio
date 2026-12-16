@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { SitePrintOverlay } from "@/components/print/PagePrintOverlay";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 
 import { createTheme, mantineHtmlProps, MantineProvider } from "@mantine/core";
 import '@mantine/core/styles.css';
@@ -10,6 +10,13 @@ import "@/components/print/print.css";
 
 
 const theme = createTheme({ defaultRadius: 0 });
+
+// The printed paper's mean colour, for Safari's tab bar and toolbar tint. Always
+// light: the page is paper in dark mode too. Keep in step with --print-paper in
+// components/print/print.css.
+export const viewport: Viewport = {
+  themeColor: "#ebedf2",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://alexya.ng"),

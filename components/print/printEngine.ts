@@ -1,10 +1,17 @@
 import { setPrintMode } from "./printMode";
-import { rasterScale } from "./printBands";
+import { rasterScale, REACH } from "./printBands";
 import { getGL, PrintGL } from "./printGL";
 import { PrintLayers } from "./printLayers";
 
 const counters = () => ({ mirrorMs: 0, tilesPainted: 0, bytesUploaded: 0, bandsPrinted: 0, livePrinted: 0 });
 const debug = () => new URLSearchParams(location.search).get("stats") === "1";
+
+// Touch browsers resize the viewport by a toolbar's height on every collapse
+// or expand while scrolling. Rebuilding every band for that would blank the
+// page mid-flick; the printed window already reaches REACH past each edge.
+// Desktop windows keep exact-size rebuilds.
+const sameHeight = (a: number, b: number) =>
+    a === b || (matchMedia("(pointer: coarse)").matches && Math.abs(a - b) <= REACH);
 
 export function startPrint(canvas: HTMLCanvasElement) {
     const events = new AbortController();
@@ -135,7 +142,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         const cost = counters();
         try {
             const ratio = rasterScale(innerWidth, innerHeight);
-            if (!layers || width !== innerWidth || height !== innerHeight || dpr !== ratio) {
+            if (!layers || width !== innerWidth || !sameHeight(height, innerHeight) || dpr !== ratio) {
                 width = innerWidth;
                 height = innerHeight;
                 dpr = ratio;
@@ -165,6 +172,10 @@ export function startPrint(canvas: HTMLCanvasElement) {
         }
     }
 
+    function viewportResized() {
+        if (!layers || width !== innerWidth || !sameHeight(height, innerHeight)) reset();
+    }
+
     function reset() {
         layers?.dispose();
         layers = undefined;
@@ -186,7 +197,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
     resize.observe(document.body);
 
     window.addEventListener("scroll", scroll, { passive: true, signal });
-    window.addEventListener("resize", reset, { signal });
+    window.addEventListener("resize", viewportResized, { signal });
     document.addEventListener("selectionchange", () => layers?.selection(), { signal });
     document.fonts.addEventListener("loadingdone", reset, { signal });
     for (const type of ["transitionrun", "animationstart", "animationend", "transitionend"]) {
