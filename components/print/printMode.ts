@@ -17,17 +17,8 @@ export function setPrintMode(enabled: boolean) {
     window.dispatchEvent(new Event(change));
 }
 
-// The head script owns the initial snapshot. Reapply explicit overrides on
-// client navigations; a Link with no flag keeps the current in-memory mode.
-export function applyPrintQuery(value: string | null) {
-    if (value !== "0" && value !== "1") return;
-    try {
-        if (value === "1") localStorage.setItem("print-mode", "1");
-        else localStorage.removeItem("print-mode");
-    } catch { /* Private storage may be unavailable. */ }
-    setPrintMode(value === "1");
-}
-
+// The head script always enables print; setPrintMode(false) is only the
+// engine's startup-failure fallback so a failed engine never leaves blank paper.
 export function usePagePrintMode() {
     return useSyncExternalStore(
         subscribe,
