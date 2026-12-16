@@ -1,7 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { useVideoSync } from "@/components/media/videoSync";
+import { VideoControls } from "@/components/media/videoControls";
 
 type CaseMedia = { src: string; width: number; height: number };
 type Point = { x: number; y: number };
@@ -65,11 +67,32 @@ export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: 
     );
 }
 
-// VideoPlane fills the entire video rect, so keep the keyline just outside it.
-export function CaseVideo({ src, width, height, id }: CaseMedia & { id?: string }) {
+type Recording = CaseMedia & { id: string };
+
+// The print overlay is transparent to gestures. Let the surrounding screen
+// own taps, never WebKit's native video surface. Keep the visible controls
+// outside the live plane, which prints above the mirrored document.
+export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { id?: string; comparison?: Recording }) {
+    const fallbackID = useId();
+    const videoID = id ?? fallbackID;
+    const { leader, follower, toggle, seek, restart } = useVideoSync();
+
     return (
-        <div className={height > width ? "case-video case-portrait" : "case-video"}>
-            <video src={src} width={width} height={height} id={id} muted autoPlay loop playsInline />
-        </div>
+        <>
+            <div className={height > width ? "case-video case-portrait" : "case-video"}>
+                <div className="case-video-screen" onClick={toggle}>
+                    <video ref={leader} src={src} width={width} height={height} id={videoID} muted autoPlay loop playsInline />
+                </div>
+                <VideoControls video={leader} controls={comparison ? `${videoID} ${comparison.id}` : videoID}
+                    toggle={toggle} seek={seek} restart={comparison ? restart : undefined} />
+            </div>
+            {comparison && (
+                <div className="case-video">
+                    <div className="case-video-screen" onClick={toggle}>
+                        <video ref={follower} {...comparison} muted loop playsInline preload="auto" />
+                    </div>
+                </div>
+            )}
+        </>
     );
 }

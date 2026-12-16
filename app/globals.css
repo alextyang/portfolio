@@ -250,6 +250,102 @@ code {
 
 .case-video video {
   border-radius: calc(var(--case-radius) - var(--case-line-width) - var(--video-inset));
+  pointer-events: none;
+}
+
+.case-video-screen,
+.case-video-controls button {
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.case-video-controls {
+  display: flex;
+  align-items: center;
+  border-top: var(--case-line);
+  color: var(--text-copy);
+  font: 525 0.875rem/1 "Atkinson Hyperlegible Next", sans-serif;
+}
+
+.case-video-controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-right: var(--case-line);
+}
+
+.case-video-controls button[data-paused="true"] {
+  background: var(--text-copy);
+  color: white;
+  border-bottom-left-radius: calc(var(--case-radius) - var(--case-line-width));
+}
+
+.case-video-controls svg {
+  width: 20px;
+  height: 20px;
+}
+
+.case-video-seek {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: grid;
+  align-items: center;
+  height: 44px;
+  margin-inline: 8px;
+}
+
+.case-video-seek input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+/* Native slider hit testing and keyboard handling, ordinary ink for the
+   mirror. Keep the moving fill and thumb inside a single, shallow patch. */
+.case-video-rail {
+  position: relative;
+  height: 2px;
+  margin-inline: 8px;
+  background: currentColor;
+}
+
+.case-video-rail span {
+  display: block;
+  height: 6px;
+  background: currentColor;
+  transform: translateY(-2px) scaleX(var(--progress));
+  transform-origin: left;
+}
+
+.case-video-rail::after {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: calc(100% * var(--progress) - 7px);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* The mirror draws borders, not outlines or box shadows. */
+.case-video-controls button:focus-visible,
+.case-video-seek:has(:focus-visible) {
+  border: 3px solid currentColor;
+}
+
+.case-video-clock {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding-right: 12px;
 }
 
 .case-portrait {
