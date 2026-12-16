@@ -23,6 +23,8 @@ export const plateFragment = /* glsl */ `
         vec2 documentCell = cell + uGridOrigin;
         vec3 rgb = vec3(0.0);
         // Box filter the source over a cell rather than point-sampling glyphs.
+        // Keep all 16 taps: the mirror/grid ratio need not be an integer,
+        // so adjacent samples are not guaranteed to have half-texel weights.
         for (int y = 0; y < 4; y++) {
             for (int x = 0; x < 4; x++) {
                 vec2 uv = (cell + (vec2(float(x), float(y)) + 0.5) / 4.0) / uGrid;
@@ -45,7 +47,8 @@ export const plateFragment = /* glsl */ `
         luminance = clamp(luminance + 0.9 * (luminance - blurred), 0.0, 1.0);
         // Add colour ink in proportion to the remaining lightness, preserving
         // luminance order instead of flattening saturated colours to a floor.
-        float chroma = max(max(rgb.r, rgb.g), rgb.b) - min(min(rgb.r, rgb.g), rgb.b);
+        float mx = max(max(rgb.r, rgb.g), rgb.b), mn = min(min(rgb.r, rgb.g), rgb.b);
+        float chroma = mx - mn;
         float lightness = pow(luminance, 1.0 / 1.15);
         float density = (1.0 - lightness) + 0.5 * chroma * lightness;
         float d = clamp(0.5 + (density - 0.5) * 1.35, 0.0, 1.0);
@@ -65,7 +68,6 @@ export const plateFragment = /* glsl */ `
         float jitter = (hash12(documentCell + 7.0) - 0.5) * 0.12;
         float ink = step(threshold, d + jitter);
         if (d < 0.08 && hash12(documentCell + 71.3) < 0.004) ink = 1.0;
-        float mx = max(max(rgb.r, rgb.g), rgb.b), mn = min(min(rgb.r, rgb.g), rgb.b);
         float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
         float white = (1.0 - smoothstep(0.03, 0.18, sat)) * smoothstep(0.86, 0.99, mx);
         gl_FragColor = vec4(ink, d, white, 1.0);
