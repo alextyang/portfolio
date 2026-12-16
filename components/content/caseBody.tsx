@@ -62,17 +62,17 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
                     }
 
                     return (
-                        <div key={index} className="">
-                            <div className="figure-container">
+                        <Fragment key={index}>
+                            <figure className="figure-container">
                                 {figures[figureName](figureCaption, figureMobileCaption)}
-                            </div>
+                            </figure>
                             <Markdown
                                 rehypePlugins={[rehypeRaw]}
                                 components={components}
                             >
                                 {section.substring(section.indexOf(")") + 1)}
                             </Markdown>
-                        </div>
+                        </Fragment>
                     );
                 })
             }
@@ -80,7 +80,7 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
     };
 
     return (
-        <>
+        <div className="case-body">
             {splitColumnRegions(content).map((region, index) => region.columns
                 ? <div key={index} className="case-columns">
                     {splitColumnCells(region.text).map((cell, cellIndex) => (
@@ -88,12 +88,12 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
                     ))}
                 </div>
                 : <Fragment key={index}>{renderFlow(region.text)}</Fragment>)}
-        </>
+        </div>
     );
 }
 
 // Content between `<!-- columns -->` and `<!-- /columns -->` is laid out as a two-column grid
-// on wide screens; each heading inside the region starts a new cell.
+// on every screen; each heading inside the region starts a new cell.
 const COLUMNS_OPEN = "<!-- columns -->";
 const COLUMNS_CLOSE = "<!-- /columns -->";
 

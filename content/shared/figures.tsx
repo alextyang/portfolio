@@ -1,0 +1,75 @@
+"use client";
+
+import Image from "next/image";
+import { useRef, useState } from "react";
+
+type CaseMedia = { src: string; width: number; height: number };
+type Point = { x: number; y: number };
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+
+// Fit the whole screenshot by default. At native size, object-position keeps
+// the tapped point under the pointer. The mirror reads this same crop, so even
+// the smallest phone detail goes through the normal ink and halftone screen.
+export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: string; dark?: boolean }) {
+    const [detail, setDetail] = useState<Point | null>(null);
+    const drag = useRef<{ start: Point; origin: Point; moved: boolean } | null>(null);
+
+    function pan(box: HTMLButtonElement, origin: Point, dx: number, dy: number) {
+        setDetail({
+            x: clamp(origin.x + dx / Math.max(1, width - box.clientWidth)),
+            y: clamp(origin.y + dy / Math.max(1, height - box.clientHeight)),
+        });
+    }
+
+    return (
+        <button type="button" className={height > width ? "case-image case-portrait" : "case-image"}
+            aria-label={`Zoom: ${alt}`} aria-pressed={!!detail}
+            title={detail ? "Drag or use arrow keys to pan. Tap again or press Escape to zoom out." : "Zoom in"}
+            onClick={event => {
+                if (event.detail && drag.current?.moved) return;
+                const box = event.currentTarget.getBoundingClientRect();
+                setDetail(detail ? null : {
+                    x: event.detail ? clamp((event.clientX - box.left) / box.width) : 0.5,
+                    y: event.detail ? clamp((event.clientY - box.top) / box.height) : 0.5,
+                });
+            }}
+            onPointerDown={event => {
+                drag.current = null;
+                if (!event.isPrimary || !detail) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                drag.current = { start: { x: event.clientX, y: event.clientY }, origin: detail, moved: false };
+            }}
+            onPointerMove={event => {
+                const d = drag.current;
+                if (!d || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                const dx = d.start.x - event.clientX, dy = d.start.y - event.clientY;
+                if (!d.moved && Math.hypot(dx, dy) < 4) return;
+                d.moved = true;
+                pan(event.currentTarget, d.origin, dx, dy);
+            }}
+            onKeyDown={event => {
+                if (!detail) return;
+                if (event.key === "Escape") return setDetail(null);
+                const dx = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+                const dy = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+                if (!dx && !dy) return;
+                event.preventDefault();
+                const box = event.currentTarget;
+                pan(box, detail, dx * box.clientWidth / 2, dy * box.clientHeight / 2);
+            }}
+        >
+            <Image src={src} width={width} height={height} alt={alt} unoptimized draggable={false}
+                data-print-figure={dark ? "reverse" : "paper"}
+                style={detail ? { objectFit: "none", objectPosition: `${detail.x * 100}% ${detail.y * 100}%` } : undefined} />
+        </button>
+    );
+}
+
+// VideoPlane fills the entire video rect, so keep the keyline just outside it.
+export function CaseVideo({ src, width, height, id }: CaseMedia & { id?: string }) {
+    return (
+        <div className={height > width ? "case-video case-portrait" : "case-video"}>
+            <video src={src} width={width} height={height} id={id} muted autoPlay loop playsInline />
+        </div>
+    );
+}
