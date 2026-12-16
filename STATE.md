@@ -16,3 +16,6 @@
 - As of 2026-11-20 the Cloudflare cache rule "Portfolio: cache static site at Cloudflare before
   Vercel" was disabled. Restore it by enabling that rule under Cache Rules; the edge mitigation
   script describes the enabled configuration and re-enables the rule if reapplied.
+- Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
+  size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
+  Image-only levels are applied in the mirror, before the same plate as the surrounding text.

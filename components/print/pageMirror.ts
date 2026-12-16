@@ -228,17 +228,21 @@ export class PageMirror {
             const markup = new XMLSerializer().serializeToString(svg);
             source = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
         } else return;
-        const image = this.image(source, element);
+        // Case images use the original local PNG (no resized Next variant).
+        // Reuse the DOM decode when ready; keep prewarming lazy images for
+        // offscreen bands and invalidating their owners as before.
+        const figure = element instanceof HTMLImageElement && element.dataset.printFigure ? element : null;
+        const image = figure?.complete && figure.naturalWidth ? figure : this.image(source, element);
         if (!image) return;
         const left = number(style.paddingLeft) + number(style.borderLeftWidth);
         const top = number(style.paddingTop) + number(style.borderTopWidth);
         const box = new DOMRect(rect.left + left, rect.top + top,
             rect.width - left - number(style.paddingRight) - number(style.borderRightWidth),
             rect.height - top - number(style.paddingBottom) - number(style.borderBottomWidth));
-        this.paintMedia(image, image.naturalWidth, image.naturalHeight, box, style, frame);
+        this.paintMedia(image, image.naturalWidth, image.naturalHeight, box, style, frame, figure?.dataset.printFigure);
     }
 
-    private paintMedia(source: CanvasImageSource, width: number, height: number, rect: DOMRect, style: CSSStyleDeclaration, still: boolean) {
+    private paintMedia(source: CanvasImageSource, width: number, height: number, rect: DOMRect, style: CSSStyleDeclaration, still: boolean, tone?: string) {
         if (!width || !height || rect.width <= 0 || rect.height <= 0) return;
         const ctx = this.ctx;
         const fit = still ? "contain" : style.objectFit;
@@ -255,8 +259,25 @@ export class PageMirror {
         ctx.save();
         this.roundedPath(rect, style);
         ctx.clip();
+        if (tone) {
+            // Paper: 1.125x - 0.125, so white stays white and pale strokes
+            // pick up ink. Reverse: lift coloured code out of the dark editor
+            // before the plate's chroma term can turn it back into solid ink.
+            // Keep the existing plate sharpening, screen and dot pitch.
+            ctx.imageSmoothingQuality = "high";
+            ctx.filter = tone === "reverse"
+                ? "grayscale(1) brightness(1.35) contrast(1.45)"
+                : "brightness(0.9) contrast(1.25)";
+        }
         try {
-            ctx.drawImage(source, rect.x + offset(px, rect.width - w), rect.y + offset(py, rect.height - h), w, h);
+            if (tone && fit === "none" && w >= rect.width && h >= rect.height) {
+                // Pan only the requested source window. Never filter a whole
+                // multi-megapixel document at native size for a phone crop.
+                ctx.drawImage(source, offset(px, w - rect.width), offset(py, h - rect.height),
+                    rect.width, rect.height, rect.x, rect.y, rect.width, rect.height);
+            } else {
+                ctx.drawImage(source, rect.x + offset(px, rect.width - w), rect.y + offset(py, rect.height - h), w, h);
+            }
         } catch { /* A decoded resource can become unavailable between paints. */ }
         ctx.restore();
     }
