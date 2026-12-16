@@ -184,7 +184,8 @@ code {
       --columns-width: min(1100px, calc(100vw - 2 * var(--page-x-margin)));
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: 3.5rem;
+      column-gap: 5rem;
+      row-gap: 2.5rem;
       align-items: start;
       margin-top: 2.25rem;
       width: var(--columns-width);
@@ -203,6 +204,12 @@ code {
       max-width: 100% !important;
       margin: 0 !important;
       transform: none !important;
+      /* Tailwind's scale and translate utilities (e.g. scale-110) read these variables. */
+      --tw-scale-x: 100% !important;
+      --tw-scale-y: 100% !important;
+      --tw-scale-z: 100% !important;
+      --tw-translate-x: 0 !important;
+      --tw-translate-y: 0 !important;
       /* Very tall screenshots (the content doc) show their top part so rows stay balanced. */
       max-height: 28rem;
       object-fit: cover;
