@@ -37,6 +37,10 @@
 - As of 2026-11-20 the Cloudflare cache rule "Portfolio: cache static site at Cloudflare before
   Vercel" was disabled. Restore it by enabling that rule under Cache Rules; the edge mitigation
   script describes the enabled configuration and re-enables the rule if reapplied.
+- Cloudflare's custom rule "Portfolio: block paths that cannot resolve before Vercel 404s" answers
+  every path it does not list with a 403 page. Since 2026-12-16 it also allows `/case/emails/charts/`
+  (the self-hosted Datawrapper charts); the edge mitigation script does not include that yet, so
+  reapplying it would block the charts again. A new public folder or file type needs a rule entry.
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
   Image-only levels are applied in the mirror, before the same plate as the surrounding text.
