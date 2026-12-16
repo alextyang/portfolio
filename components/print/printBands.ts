@@ -10,6 +10,10 @@ export type Stats = {
 };
 
 const BAND = 512;
+// Print this far past both viewport edges. Mobile toolbars float over the page
+// and change innerHeight as they collapse, so the viewport alone leaves raw
+// page showing beneath them.
+export const REACH = 240;
 const HALO = 12; // device pixels; wider than the combined filter footprint
 const CACHE_BYTES = 192 * 1024 * 1024;
 
@@ -154,8 +158,8 @@ export class PrintBands {
     // Visible gaps first, then alternate equally distant bands above/below.
     // Prune before allocation, including any partially warmed bands.
     private wanted(margin: number) {
-        const first = Math.floor(Math.max(0, scrollY) / BAND) * BAND;
-        const end = Math.ceil((scrollY + this.height) / BAND) * BAND;
+        const first = Math.floor(Math.max(0, scrollY - REACH) / BAND) * BAND;
+        const end = Math.ceil((scrollY + this.height + REACH) / BAND) * BAND;
         const wanted = new Set<number>();
         const add = (y: number) => {
             if (y >= 0 && y < this.bottom && wanted.size < this.capacity) wanted.add(y);
@@ -178,7 +182,7 @@ export class PrintBands {
             // Keep the last print of offscreen content until idle. Lazy
             // images loading ahead must not punch a hole in a fast scroll.
             const box = band.dirty;
-            if (!box || box.bottom <= scrollY || box.top >= scrollY + this.height) continue;
+            if (!box || box.bottom <= scrollY - REACH || box.top >= scrollY + this.height + REACH) continue;
             this.paint(band, box, stats);
             band.dirty = undefined;
         }

@@ -1,7 +1,16 @@
 /* Never depend on the GPU to hide the source document. Keep the source
    hit-testable, including when the print context is being restored. */
 html[data-print] {
-  background: rgb(238, 239, 243);
+  /* The printed paper as seen, not the shader's base colour (238, 239, 243):
+     the halftone speckle darkens blank paper to a mean of about
+     rgb(235.3, 236.6, 241.8) at any pixel ratio. Every edge the print does not
+     reach (overscroll, Safari's tinted toolbars) must match that mean. Keep
+     in step with themeColor in app/layout.tsx. */
+  --print-paper: rgb(235, 237, 242);
+  /* Mobile toolbars float over the page and resize it as they collapse, so
+     the cover reaches this far past the layout viewport on both ends. */
+  --print-bleed: 240px;
+  background: var(--print-paper);
 }
 
 html[data-print] body > :not([data-page-print-overlay]) {
@@ -12,19 +21,27 @@ html[data-print] body > :not([data-page-print-overlay]) {
    a partially filled final band must never increase the page's scrollHeight. */
 html[data-print] body {
   position: relative;
+  background: var(--print-paper);
+}
+
+[data-page-print-overlay] {
+  inset: 0;
 }
 
 html[data-print]::after,
 [data-page-print-overlay] {
-  inset: 0;
   pointer-events: none;
 }
 
+/* Taller than the viewport on purpose: iOS Safari draws the page under its
+   translucent toolbars and sizes fixed boxes late while they collapse, so an
+   exact inset: 0 leaves a strip of raw page there. */
 html[data-print]::after {
   content: "";
   position: fixed;
+  inset: calc(-1 * var(--print-bleed)) 0;
   z-index: 2147483646;
-  background: rgb(238, 239, 243);
+  background: var(--print-paper);
 }
 
 [data-page-print-overlay] {
