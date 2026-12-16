@@ -79,6 +79,13 @@ export class PrintLayers {
             this.bounds.delete(element);
             return;
         }
+        // PageMirror reports nested changes on the embedding frame. Its
+        // contents are clipped to the box; damage adds the filter halo and
+        // intersects it with each cached band. Moves still need both boxes.
+        if (force && element instanceof HTMLIFrameElement && old && !changed(old, rect)) {
+            this.bands.damage(rect);
+            return;
+        }
         if (old && !force && old.x === rect.x && old.y === rect.y && old.width === rect.width &&
             old.height > this.height && rect.height > this.height && old.height !== rect.height) {
             // A lazy image can lengthen the entire article. Its children are
@@ -97,6 +104,7 @@ export class PrintLayers {
     // Index positioning on layout changes, never on a scroll. Keep ordinary
     // page content in document space. Lift portal tooltips above moving media.
     private inspect() {
+        this.mirror.syncFrames(document.body);
         this.bands.bottom = document.documentElement.scrollHeight;
         // Include the intro's overflow clip and the whole line that reflows
         // with the rotating phrase, not just each animated word.

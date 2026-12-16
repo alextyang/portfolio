@@ -23,6 +23,8 @@ export const plateFragment = /* glsl */ `
         vec2 documentCell = cell + uGridOrigin;
         vec3 rgb = vec3(0.0);
         // Box filter the source over a cell rather than point-sampling glyphs.
+        // Keep all 16 taps: the mirror/grid ratio need not be an integer,
+        // so adjacent samples are not guaranteed to have half-texel weights.
         for (int y = 0; y < 4; y++) {
             for (int x = 0; x < 4; x++) {
                 vec2 uv = (cell + (vec2(float(x), float(y)) + 0.5) / 4.0) / uGrid;
@@ -30,7 +32,8 @@ export const plateFragment = /* glsl */ `
             }
         }
         // Fixed levels 0..1 (no image percentiles or viewport vignette).
-        float luminance = dot(rgb, vec3(0.299, 0.587, 0.114));
+        float sourceLuminance = dot(rgb, vec3(0.299, 0.587, 0.114));
+        float luminance = sourceLuminance;
         // The CPU plate's radius-two, 0.9 unsharp mask keeps small, translucent
         // type from disappearing into the screen. Sample neighbouring cell
         // centres for this blur; the centre luminance above stays box-filtered.
@@ -42,8 +45,19 @@ export const plateFragment = /* glsl */ `
             }
         }
         luminance = clamp(luminance + 0.9 * (luminance - blurred), 0.0, 1.0);
-        float d = clamp(0.5 + (1.0 - pow(luminance, 1.0 / 1.15) - 0.5) * 1.35, 0.0, 1.0);
+        // Add colour ink in proportion to the remaining lightness, preserving
+        // luminance order instead of flattening saturated colours to a floor.
+        float mx = max(max(rgb.r, rgb.g), rgb.b), mn = min(min(rgb.r, rgb.g), rgb.b);
+        float chroma = mx - mn;
+        float lightness = pow(luminance, 1.0 / 1.15);
+        float density = (1.0 - lightness) + 0.5 * chroma * lightness;
+        float d = clamp(0.5 + (density - 0.5) * 1.35, 0.0, 1.0);
         d = clamp((d - 0.03) / (0.82 - 0.03), 0.0, 1.0);
+        // A soft toe retains pale bars after the contrast/paper cut. Use the
+        // source tone so sharpening cannot erase their edges; paper >= .94
+        // receives no extra ink.
+        float toe = 0.18 * (1.0 - smoothstep(0.86, 0.94, sourceLuminance));
+        d = max(d, toe);
         float ground = 0.04 * (1.0 + 0.5 * (noise((documentCell + 0.5) * 0.005 + 7.0) - 0.5));
         d = ground + (1.0 - ground) * d;
         float angle = radians(17.6);
@@ -54,7 +68,6 @@ export const plateFragment = /* glsl */ `
         float jitter = (hash12(documentCell + 7.0) - 0.5) * 0.12;
         float ink = step(threshold, d + jitter);
         if (d < 0.08 && hash12(documentCell + 71.3) < 0.004) ink = 1.0;
-        float mx = max(max(rgb.r, rgb.g), rgb.b), mn = min(min(rgb.r, rgb.g), rgb.b);
         float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
         float white = (1.0 - smoothstep(0.03, 0.18, sat)) * smoothstep(0.86, 0.99, mx);
         gl_FragColor = vec4(ink, d, white, 1.0);

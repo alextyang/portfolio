@@ -51,15 +51,20 @@ export const printFragment = /* glsl */ `
     float inkField(vec2 g, float sigma) {
         vec2 base = floor(g - 0.5);
         float acc = 0.0;
-        float wsum = 0.0;
         float k = 1.0 / (2.0 * sigma * sigma);
+        // exp(-(dx*dx + dy*dy)*k) = exp(-dx*dx*k)*exp(-dy*dy*k).
+        // Eight exponentials reconstruct the same 16-tap Gaussian. Keep the
+        // taps: uPlate is NEAREST, so hardware bilinear pairing is not valid.
+        vec4 dx = g.x - (base.x + vec4(-1.0, 0.0, 1.0, 2.0) + 0.5);
+        vec4 dy = g.y - (base.y + vec4(-1.0, 0.0, 1.0, 2.0) + 0.5);
+        vec4 wx = exp(-dx * dx * k);
+        vec4 wy = exp(-dy * dy * k);
+        float wsum = dot(wx, vec4(1.0)) * dot(wy, vec4(1.0));
         for (int j = -1; j <= 2; j++) {
             for (int i = -1; i <= 2; i++) {
                 vec2 cell = base + vec2(float(i), float(j));
-                vec2 d = g - (cell + 0.5);
-                float w = exp(-dot(d, d) * k);
+                float w = wx[i + 1] * wy[j + 1];
                 acc += w * plateAt(cell).r;
-                wsum += w;
             }
         }
         return acc / wsum;
@@ -78,31 +83,49 @@ export const printFragment = /* glsl */ `
         float field = inkField(gw, 0.55);
         float density = texture2D(uPlate, vec2(vUv.x, 1.0 - vUv.y)).g;
 
-        // Ragged dot edges: fibre-scale noise on the ink threshold.
-        float edge = (fbm(s * 2.4) - 0.5) * 0.3 + (hash12(floor(documentG * 3.0) + uSeed) - 0.5) * 0.06;
+        vec2 toothCell = floor(documentG * 3.0);
         float thr = 0.5 - uSpread;
-        float ink = smoothstep(thr - 0.2, thr + 0.2, field + edge);
+        // vnoise/hash are in [0,1], and four fbm amplitudes sum to .9375.
+        // Thus edge is in [-.18, .16125]. Outside these bounds smoothstep
+        // is exactly 0/1, for any uSpread. Pad by 1e-6 for float rounding.
+        float ink = 0.0;
+        if (field >= thr + 0.2 + 0.180001) {
+            ink = 1.0;
+        } else if (field > thr - 0.2 - 0.161251) {
+            float edge = (fbm(s * 2.4) - 0.5) * 0.3 + (hash12(toothCell + uSeed) - 0.5) * 0.06;
+            ink = smoothstep(thr - 0.2, thr + 0.2, field + edge);
+        }
 
-        // Ink film thickness: blotchy roller coverage, pooling in solids.
+        // Paper also uses mottle, even where no ink transfers.
         float mottle = fbm(s * 0.07);
-        float streak = vnoise(vec2(s.x * 0.01, s.y * 0.35));
-        float film = 0.9 + 0.2 * mottle + 0.08 * (streak - 0.5);
-        film *= 1.0 + 0.12 * smoothstep(0.55, 0.95, field) * smoothstep(0.6, 1.0, density);
-        // Pinholes where ink failed to transfer.
-        vec2 pinCell = floor(documentG * 1.5);
-        vec2 pinOff = vec2(hash12(pinCell + 3.1), hash12(pinCell + 8.7)) * 0.6 + 0.2;
-        float pinR = length(fract(documentG * 1.5) - pinOff);
-        float pin = step(0.93, hash12(pinCell + uSeed * 5.0)) * (1.0 - smoothstep(0.12, 0.3, pinR))
-                  * smoothstep(0.45, 0.75, fbm(s * 0.12 + 3.0));
-        ink *= 1.0 - 0.85 * pin;
+        float film = 1.0;
+        if (ink > 0.0) {
+            // Film and pinholes only multiply ink, so zero ink needs neither.
+            float streak = vnoise(vec2(s.x * 0.01, s.y * 0.35));
+            film = 0.9 + 0.2 * mottle + 0.08 * (streak - 0.5);
+            film *= 1.0 + 0.12 * smoothstep(0.55, 0.95, field) * smoothstep(0.6, 1.0, density);
+            vec2 pinG = documentG * 1.5;
+            vec2 pinCell = floor(pinG);
+            // step is zero below .93; the radial factor is zero at r >= .3.
+            // Only surviving cells need offsets, and only surviving radii fbm.
+            if (hash12(pinCell + uSeed * 5.0) >= 0.93) {
+                vec2 pinOff = vec2(hash12(pinCell + 3.1), hash12(pinCell + 8.7)) * 0.6 + 0.2;
+                float pinR = length(fract(pinG) - pinOff);
+                if (pinR < 0.3) {
+                    float pin = (1.0 - smoothstep(0.12, 0.3, pinR))
+                              * smoothstep(0.45, 0.75, fbm(s * 0.12 + 3.0));
+                    ink *= 1.0 - 0.85 * pin;
+                }
+            }
+        }
 
-        // Light haze of ink around dense areas (optical dot gain / scan blur).
-        float haze = 0.16 * smoothstep(0.05, 0.9, field);
+        // smoothstep is exactly zero below its lower endpoint.
+        float haze = field > 0.05 ? 0.16 * smoothstep(0.05, 0.9, field) : 0.0;
         float layers = ink * film + haze * (1.0 - ink);
 
         // Paper: cool off-white, fibres and tooth.
         float fibre = vnoise(vec2(s.x * 0.35, s.y * 3.0)) * 0.6 + vnoise(vec2(s.x * 2.8, s.y * 0.3)) * 0.4;
-        float tooth = hash12(floor(documentG * 3.0) + 91.0);
+        float tooth = hash12(toothCell + 91.0);
         vec3 paper = uPaper * (1.0 + (fibre - 0.5) * 0.05 + (tooth - 0.5) * 0.035 + (mottle - 0.5) * 0.03);
 
         vec3 transmit = pow(uInk, vec3(layers));

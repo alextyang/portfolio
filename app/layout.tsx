@@ -2,12 +2,14 @@ import { Suspense } from "react";
 import { SitePrintOverlay } from "@/components/print/PagePrintOverlay";
 import type { Metadata } from "next";
 
-import { mantineHtmlProps, MantineProvider } from "@mantine/core";
+import { createTheme, mantineHtmlProps, MantineProvider } from "@mantine/core";
 import '@mantine/core/styles.css';
 
 import "./globals.css";
 import "@/components/print/print.css";
 
+
+const theme = createTheme({ defaultRadius: 0 });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://alexya.ng"),
@@ -67,7 +69,7 @@ export default function RootLayout({
         className={`antialiased`}
       >
         <Suspense fallback={null}><SitePrintOverlay /></Suspense>
-        <MantineProvider>
+        <MantineProvider theme={theme}>
           {children}
         </MantineProvider>
       </body>
