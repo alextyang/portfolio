@@ -7,6 +7,7 @@ import { PosterGlyphCanvasHost } from "@/components/content/posterGlyphCanvasHos
 import BackgroundVideoPlaylist from "@/components/media/bgVideo";
 import GlassBackground from "@/components/ui/glassBackground";
 import { caseStudies } from "@/content/cases";
+import PagePrintOverlay from "@/components/print/PagePrintOverlay";
 
 const aboutVideoSources = [
     "https://assets.alexya.ng/about/IMG_0481.mp4",
@@ -72,6 +73,7 @@ export default function HomePageClient({
 
     return (
         <div className="relative flex flex-col min-h-screen items-center justify-start px-(--page-x-margin) pt-(--page-top) ">
+            <PagePrintOverlay />
             <BackgroundVideoPlaylist
                 sources={aboutVideoSources}
                 visible={isAboutSubPage}

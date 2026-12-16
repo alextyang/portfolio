@@ -17,7 +17,7 @@ const vertexShader = /* glsl */ `
 
 // Fragment shader body shared by the harness and the three.js port.
 // Works in linear colour; the host decodes/encodes sRGB around it.
-const printFragment = /* glsl */ `
+export const printFragment = /* glsl */ `
     precision highp float;
 
     varying vec2 vUv;
@@ -25,6 +25,7 @@ const printFragment = /* glsl */ `
     uniform sampler2D uPlate;     // R dithered ink, G continuous density, B white mask
     uniform sampler2D uImage;     // original image
     uniform vec2  uGrid;          // plate size in halftone cells
+    uniform vec2  uGridOrigin;    // document cell offset; zero for posters
     uniform vec2  uResolution;    // drawing-buffer size of this quad
     uniform vec3  uInk;           // linear transmittance of one ink layer
     uniform vec3  uPaper;         // linear paper colour
@@ -84,7 +85,8 @@ const printFragment = /* glsl */ `
     void main() {
         // Halftone grid coordinates, y down to match the plate rows.
         vec2 g = vec2(vUv.x, 1.0 - vUv.y) * uGrid;
-        vec2 s = g + uSeed * 31.7;
+        vec2 documentG = g + uGridOrigin;
+        vec2 s = documentG + uSeed * 31.7;
 
         // Paper does not hold a perfect grid: warp dot positions slightly.
         vec2 warp = vec2(vnoise(s * 0.45), vnoise(s * 0.45 + 41.3)) - 0.5;
@@ -94,7 +96,7 @@ const printFragment = /* glsl */ `
         float density = texture2D(uPlate, vec2(vUv.x, 1.0 - vUv.y)).g;
 
         // Ragged dot edges: fibre-scale noise on the ink threshold.
-        float edge = (fbm(s * 2.4) - 0.5) * 0.3 + (hash12(floor(g * 3.0) + uSeed) - 0.5) * 0.06;
+        float edge = (fbm(s * 2.4) - 0.5) * 0.3 + (hash12(floor(documentG * 3.0) + uSeed) - 0.5) * 0.06;
         float thr = 0.5 - uSpread;
         float ink = smoothstep(thr - 0.2, thr + 0.2, field + edge);
 
@@ -104,9 +106,9 @@ const printFragment = /* glsl */ `
         float film = 0.9 + 0.2 * mottle + 0.08 * (streak - 0.5);
         film *= 1.0 + 0.12 * smoothstep(0.55, 0.95, field) * smoothstep(0.6, 1.0, density);
         // Pinholes where ink failed to transfer.
-        vec2 pinCell = floor(g * 1.5);
+        vec2 pinCell = floor(documentG * 1.5);
         vec2 pinOff = vec2(hash12(pinCell + 3.1), hash12(pinCell + 8.7)) * 0.6 + 0.2;
-        float pinR = length(fract(g * 1.5) - pinOff);
+        float pinR = length(fract(documentG * 1.5) - pinOff);
         float pin = step(0.93, hash12(pinCell + uSeed * 5.0)) * (1.0 - smoothstep(0.12, 0.3, pinR))
                   * smoothstep(0.45, 0.75, fbm(s * 0.12 + 3.0));
         ink *= 1.0 - 0.85 * pin;
@@ -117,7 +119,7 @@ const printFragment = /* glsl */ `
 
         // Paper: cool off-white, fibres and tooth.
         float fibre = vnoise(vec2(s.x * 0.35, s.y * 3.0)) * 0.6 + vnoise(vec2(s.x * 2.8, s.y * 0.3)) * 0.4;
-        float tooth = hash12(floor(g * 3.0) + 91.0);
+        float tooth = hash12(floor(documentG * 3.0) + 91.0);
         vec3 paper = uPaper * (1.0 + (fibre - 0.5) * 0.05 + (tooth - 0.5) * 0.035 + (mottle - 0.5) * 0.03);
 
         vec3 transmit = pow(uInk, vec3(layers));
@@ -131,7 +133,7 @@ const printFragment = /* glsl */ `
         // Reveal: ink lifts off cell by cell, lightest ink first.
         vec3 img = texture2D(uImage, vUv).rgb;
         float imgAlpha = 1.0 - uKeyWhite * texture2D(uPlate, vec2(vUv.x, 1.0 - vUv.y)).b;
-        float trigger = 0.55 * hash12(floor(gw) + 13.0) + 0.45 * smoothstep(0.0, 1.0, density);
+        float trigger = 0.55 * hash12(floor(gw + uGridOrigin) + 13.0) + 0.45 * smoothstep(0.0, 1.0, density);
         float r = smoothstep(trigger * 0.8, trigger * 0.8 + 0.2, uReveal);
 
         vec4 pmPrint = vec4(printCol * printAlpha, printAlpha);
@@ -208,6 +210,7 @@ export function PrintImageMesh({
             uImage: { value: configuredImageTex },
             uPlate: { value: plateTex },
             uGrid: { value: new THREE.Vector2(gw, gh) },
+            uGridOrigin: { value: new THREE.Vector2(0, 0) },
             uResolution: { value: new THREE.Vector2(resolutionWidth, resolutionHeight) },
             uInk: { value: new THREE.Vector3(...ink) },
             uPaper: { value: new THREE.Vector3(...paper) },
