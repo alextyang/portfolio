@@ -314,13 +314,16 @@ code {
 
 /* The mirror draws borders, not outlines or box shadows. */
 .case-video-controls button span {
-  border-bottom: 1px solid transparent;
-  padding-bottom: 1px;
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
 }
 
-.case-video-controls button:focus-visible span {
-  border-bottom-color: currentColor;
-}
+.case-video-controls .case-video-toggle { display: grid; justify-items: start }
+.case-video-toggle > span { grid-area: 1 / 1 }
+.case-video-toggle [data-show="false"] { visibility: hidden }
+.case-video-toggle [data-ink] { color: var(--text-copy) }
+.case-video-toggle [data-ink^="video-Pause"] { opacity: .76 }
 
 .case-video-seek {
   flex: 1;
@@ -359,8 +362,7 @@ code {
   transform-origin: left;
 }
 
-.case-video-rail::after {
-  content: "";
+.case-video-rail i {
   position: absolute;
   top: -5px;
   left: calc(100% * var(--progress) - 1px);
@@ -369,11 +371,7 @@ code {
   background: currentColor;
 }
 
-.case-video-seek:has(:focus-visible) .case-video-rail::after {
-  top: -7px;
-  height: 15px;
-  background: var(--text-copy);
-}
+.case-video-seek:has(:focus-visible) { outline: 1px solid var(--proof) }
 
 .case-portrait {
   max-width: var(--media-measure);
@@ -618,7 +616,7 @@ code {
   height: 100%;
   cursor: pointer;
   color: var(--text-light);
-  transition: color 0.2s, background-color 0.2s;
+  transition: color 80ms;
 }
 
 .case-carousel-edge.is-right button {
@@ -644,7 +642,7 @@ code {
   justify-content: space-between;
   overflow: hidden;
   white-space: nowrap;
-  writing-mode: vertical-rl;
+  flex-direction: column;
   padding: 1.5rem 0;
   font-family: var(--sans), sans-serif;
   font-size: 0.8rem;
@@ -653,9 +651,22 @@ code {
 }
 
 .case-carousel-marquee > span {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 0.45rem;
+}
+
+.case-carousel-edge.is-left .case-carousel-marquee > span {
+  flex-direction: column-reverse;
+}
+
+.case-carousel-marquee .edge-label {
+  display: grid;
+  width: 1.25rem;
+  height: 3rem;
+  place-content: center;
+  transform: rotate(90deg);
 }
 
 .case-carousel-arrow {
@@ -671,8 +682,17 @@ code {
   outline: none;
 }
 
-.case-carousel-slide.is-inactive {
-  display: none;
+/* Keep inactive layouts measurable for responsive ink. Clip the parked
+   boxes so even the longest page cannot lengthen the document. */
+@media screen {
+  :is(.case-carousel-slide.is-inactive, .ink-parked) {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    visibility: hidden;
+  }
+
+  .case-carousel-edge[inert] { visibility: hidden }
 }
 
 .case-carousel-slide.is-next {
@@ -684,11 +704,11 @@ code {
 }
 
 @keyframes case-carousel-enter-right {
-  from { opacity: 0; transform: translateX(1.5rem); }
+  from { opacity: 0.45; transform: translateX(1.5rem); }
 }
 
 @keyframes case-carousel-enter-left {
-  from { opacity: 0; transform: translateX(-1.5rem); }
+  from { opacity: 0.45; transform: translateX(-1.5rem); }
 }
 
 @media (max-width: 768px) {

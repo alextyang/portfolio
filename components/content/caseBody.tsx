@@ -22,7 +22,7 @@ const SafeTooltip = ({ children, title }: { children: React.ReactNode, title: st
         c={'black'}
         classNames={{ 'tooltip': ' tooltip-shadow sans text-[0.95rem]! font-light! text-(--text-light-large)! rounded-lg! px-4! pb-3! pt-2.5!' }}
     >
-        <span className="underline underline-offset-4 decoration-(--underline-color-inline) decoration-1 opacity-100 hover:opacity-60 transition-all cursor-pointer">
+        <span tabIndex={0} className="underline underline-offset-4 decoration-(--underline-color-inline) decoration-1 opacity-100 hover:opacity-60 transition-all cursor-pointer">
             {children}
         </span>
     </Tooltip>

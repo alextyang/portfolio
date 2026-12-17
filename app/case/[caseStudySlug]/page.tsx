@@ -66,7 +66,7 @@ export default async function Page({
         <div data-case-page className="flex min-h-screen items-start justify-center px-(--page-x-margin) pt-(--page-top) ">
             <main className="max-w-(--page-width) w-full ">
 
-                <Link href="/" className="inline-block group">
+                <Link data-ink-action="" href="/" className="inline-block group">
                     <div className="relative opacity-25 group-hover:opacity-25 translate-0 group-hover:-translate-x-2 transition-all">
                         <svg xmlns="http://www.w3.org/2000/svg" width="1.6em" height="1.65em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="square" strokeLinejoin="round" className="absolute -left-8">
                             <path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M9 14l-4 -4l4 -4" /><path d="M5 10h11a4 4 0 1 1 0 8h-1" />
@@ -99,7 +99,7 @@ export default async function Page({
                 {/* Back button & next case study button */}
                 <div className=" mt-20 mb-16 flex flex-row justify-between items-center ">
 
-                    <Link href="/" className="inline group">
+                    <Link data-ink-action="" href="/" className="inline group">
                         <div className="relative opacity-70 group-hover:opacity-25 translate-0 group-hover:-translate-x-2 transition-all">
                             <svg xmlns="http://www.w3.org/2000/svg" width="1.6em" height="1.65em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="square" strokeLinejoin="round" className="absolute -left-8">
                                 <path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M9 14l-4 -4l4 -4" /><path d="M5 10h11a4 4 0 1 1 0 8h-1" />
@@ -107,7 +107,7 @@ export default async function Page({
                         </div>
                         <h2 data-ink={c.slug + "-return"} className="opacity-85 inline-block group-hover:opacity-100 transition-opacity">Return</h2>
                     </Link>
-                    <Link href="/">
+                    <Link data-ink-action="" href="/">
                         <h2 data-ink={c.slug + "-footer"} className="opacity-25 inline-block group-hover:opacity-40 transition-opacity">Alexander Yang</h2>
                     </Link>
                 </div>

@@ -1,58 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
-import type { ReactNode } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import WritingText from "../media/textFadeIn";
-
-function StaticWidthSpan({ children }: { children: ReactNode }) {
-    return <span style={{ display: "inline-block", whiteSpace: "nowrap" }}>{children}</span>;
-}
-
-function AnimatedWidthSpan({ children }: { children: ReactNode }) {
-    const innerRef = useRef<HTMLSpanElement>(null);
-    const [width, setWidth] = useState<number | undefined>(undefined);
-    const [animateWidth, setAnimateWidth] = useState(false);
-
-    useLayoutEffect(() => {
-        if (!innerRef.current) return;
-
-        const updateWidth = () => {
-            if (!innerRef.current) return;
-            setWidth(innerRef.current.getBoundingClientRect().width);
-        };
-
-        updateWidth();
-
-        const frameId = window.requestAnimationFrame(() => {
-            setAnimateWidth(true);
-        });
-
-        const observer = new ResizeObserver((entries) => {
-            const entry = entries[0];
-            if (entry) setWidth(entry.contentRect.width);
-        });
-        observer.observe(innerRef.current);
-
-        return () => {
-            window.cancelAnimationFrame(frameId);
-            observer.disconnect();
-        };
-    }, []);
-
-    return (
-        <motion.span
-            style={{ display: "inline-block", overflow: "visible" }}
-            initial={false}
-            animate={{ width: width !== undefined ? width : "auto" }}
-            transition={animateWidth ? { type: "spring", bounce: 0, duration: 0.6 } : { duration: 0 }}
-        >
-            <span ref={innerRef} style={{ display: "inline-block", whiteSpace: "nowrap" }}>
-                {children}
-            </span>
-        </motion.span>
-    );
-}
 
 const RESUME_URL = "/AlexanderYang_Resume.pdf";
 
@@ -60,11 +9,9 @@ const RESUME_URL = "/AlexanderYang_Resume.pdf";
 export type SubPage = "video" | "about" | "resume" | "contact";
 
 export default function LandingHeader({
-    printed = false,
     subPage,
     onSubPageChange,
 }: {
-    printed?: boolean;
     subPage: SubPage | null;
     onSubPageChange: (nextSubPage: SubPage | null) => void;
 }) {
@@ -81,7 +28,6 @@ export default function LandingHeader({
     }, []);
 
     const isVideoMode = subPage === null || subPage === "video" || subPage === "about";
-    const WidthSpan = printed ? StaticWidthSpan : AnimatedWidthSpan;
     // Video mode keeps the plain homepage header; only Resume and Contact replace the intro.
     const showSubPagePanel = subPage === "resume" || subPage === "contact";
     const introTransitionClass = transitionsReady ? "transition-[max-height,opacity] duration-350 ease-in-out" : "transition-none";
@@ -94,17 +40,13 @@ export default function LandingHeader({
             <div className="block px-4 md:px-0">
                 <h2 data-ink="name">Alexander Yang</h2>
                 <div className={"overflow-hidden " + introTransitionClass + " " + (showSubPagePanel ? "max-h-0 opacity-0 -mb-px" : "max-h-56 sm:max-h-32 opacity-100")}>
-                    <p>Hi! I&apos;m a full-stack developer using TypeScript and Next.js to build{" "}
-                        <WidthSpan>
-                            <WritingText
-                                printed={printed}
-                                texts={[
-                                    "humanist web applications.",
-                                    "bespoke tools for artists and organizations.",
-                                    "expressive digital experiences.",
-                                ]}
-                            />
-                        </WidthSpan>
+                    <p>
+                        <span className="block" data-ink="intro-prefix">Hi! I&apos;m a full-stack developer using TypeScript and Next.js to build{" "}</span>
+                        <WritingText texts={[
+                            "humanist web applications.",
+                            "bespoke tools for artists and organizations.",
+                            "expressive digital experiences.",
+                        ]} />
                     </p>
                 </div>
             </div>

@@ -84,6 +84,12 @@ export class PrintLayers {
     private inspect() {
         for (const el of document.querySelectorAll<HTMLImageElement | HTMLVideoElement>(
             ".case-image img[data-print-figure], .case-video video, [data-home-page] video")) {
+            // Parked slides retain real layout for the native atom picker,
+            // but never enter colour selection or live movie composition.
+            if (el.closest(".case-carousel-slide.is-inactive, .ink-parked")) {
+                this.bounds.delete(el);
+                continue;
+            }
             const rect = positionRect(el, "document");
             const old = this.bounds.get(el);
             if (rect.width && rect.height) this.bounds.set(el, rect);
@@ -94,6 +100,9 @@ export class PrintLayers {
                     this.videos.set(el, new VideoPlane(el, this.gpu, this.wake));
                 }
             } else {
+                // Carousel plates belong to the transforming DOM, not the
+                // absolute overlay. Keep their bounds for colour selection.
+                if (el.closest(".case-carousel-slide")) continue;
                 if (!this.stills.has(el)) {
                     this.stills.set(el, null);
                     this.visibility.observe(el);
@@ -111,7 +120,7 @@ export class PrintLayers {
             }
         }
         for (const [source, video] of this.videos) {
-            if (!source.isConnected) {
+            if (!source.isConnected || !this.bounds.has(source)) {
                 this.dropPoster(source);
                 this.visibility.unobserve(source);
                 video.dispose();
@@ -124,10 +133,10 @@ export class PrintLayers {
         this.rescan = false;
     }
 
-    // The original sharp pass remains for unmatched media and inspector
-    // crops, but a matched plate never needs a WebGL output or page band.
+    // The original sharp pass remains for unmatched resting figures only.
     private still(source: HTMLImageElement, stats: Stats) {
         const rect = this.bounds.get(source);
+        if (source.closest(".case-carousel-slide")) return;
         if (!rect || rect.bottom < scrollY - innerHeight || rect.top > scrollY + 2 * innerHeight) return;
         const d = this.dpr, figures: MediaBox[] = [];
         const image = this.mirror.paint({
@@ -278,6 +287,11 @@ export class PrintLayers {
         const behind: (Layer & { z: number })[] = [];
         for (const [source, video] of this.videos) {
             const bounds = this.bounds.get(source);
+            if (source.closest(".case-carousel-slide")?.getAnimations().some(a => a.playState === "running")) {
+                this.dropPoster(source);
+                video.suspend();
+                continue;
+            }
             if (this.native?.movie(source, bounds)) {
                 this.dropPoster(source);
                 video.suspend();

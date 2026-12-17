@@ -22,6 +22,7 @@ export function CasePoster({
 
     return (
         <a
+            data-ink-action={disabled ? undefined : ""}
             data-print-src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl}
             className={`group w-full max-w-[300px] relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-5.75 sm:after:-bottom-3.5 after:bg-transparent after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out ${disabled ? "pointer-events-none cursor-default" : `cursor-pointer hover:after:bg-(--hover-bg-color) hover:after:scale-100`}`}
             href={disabled ? undefined : `/case/${caseStudy.slug}`}

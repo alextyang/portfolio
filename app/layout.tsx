@@ -10,7 +10,6 @@ import '@mantine/core/styles.css';
 
 import "./globals.css";
 import "@/components/print/widths.css";
-import "@/components/print/atoms.css";
 import "@/components/print/print.css";
 
 
@@ -97,7 +96,7 @@ export const metadata: Metadata = {
 // Stage the complete set before enabling. A single stale file still falls
 // back to DOM proof independently via img.decode().
 async function inkAvailable() {
-  if (!PRINT_ATOM_BASE) return false;
+  if (!PRINT_ATOM_BASE || process.env.NEXT_PUBLIC_BAKE_PRINT === "1") return false;
   try {
     const canary = manifest.atoms.name[0][4];
     const response = await fetch(PRINT_ATOM_BASE + "/" + canary, {

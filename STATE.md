@@ -1,20 +1,27 @@
 # Portfolio state
 
 - Production is https://alexya.ng, deployed by Vercel from `main` and fronted by Cloudflare.
+- Phase 4 (T-05) candidate, **not staged or deployed**. Home, Emails and Cache import their own
+  atom rules; only the two cases share `atoms.css`. Interaction states are decoded before use.
+  Hover/focus swaps use CSS, wrapped links use one patch per fragment, and carousel slides stay
+  mounted and inert offstage. Three printed phrases rotate under a clip reveal. Neither their
+  transitions nor the native-size inspector pan requests a new print. Hardware movie/frost
+  rendering continues independently. See the [Phase 4 proof and staging notes](docs/reports/site-prerender-phase4-states.md).
 - Phase 3 (T-04): real blue DOM proof on document-locked paper from SSR; no paper cover,
   bleed, navigation snapshot, static band renderer or band cache. Ordinary poster clicks still use
   client navigation. WebGL is for moving media, uncovered media sizes and isolated geometry misses.
   Failure to start GL drops `data-print`; the native atoms and proof do not depend on that flag.
 - `npm run bake:print` builds production in bake mode. Run `npm run build` afterwards for the visitor
-  build. Generated `components/print/{widths.css,atoms.css,atoms.json}` and the local faces in
+  build. Generated `components/print/{widths.css,atoms*.css,atoms.json}` and the local faces in
   `app/fonts/` belong together. Re-bake after type, copy, layout, chart or shader changes.
   Phone prose floors the viewport to 8px steps from 320 to 440, minus 96px. From 746 up it is 650px.
   Extra layout keys handle intermediate widths and the stepped figure/plate tracks.
-- **Not staged.** Leave `PRINT_ATOM_BASE` unset for proof-only builds. Set it at both build and serve
-  time to a staged directory (intended `https://assets.alexya.ng/print`). Only copy the files named by
-  `out/print-atoms/stage.json`. The server probes a real WebP before activating the index. The current
-  candidate is a Chrome Metal bake (4,047 unique WebPs, 31,750,490 bytes). WebKit GPU qualification and
-  the frame-time budget remain open. See [measurements, exact paths and rollout](docs/reports/site-prerender-phase3-atoms.md).
+- The live Phase 3 host is the default `https://assets.alexya.ng/print`. Set `PRINT_ATOM_BASE`
+  explicitly empty for proof-only or to the same staged base for both build and start. Use HTTPS
+  or loopback, immutable WebPs and anonymous CORS. A server canary gates activation; a background
+  worker checks each requested content address before CSS uses it. The Chrome Metal Phase 4 stage
+  has 4,670 WebPs (47,501,464 bytes). Stage only files listed in `out/print-atoms/stage.json` and
+  verify before deploying. WebKit GPU qualification and Phase 3's separate scroll budget remain open.
 - Video mode is the homepage default (`/`, `/?p=video`, and legacy `?p=about`); Resume and Contact
   retain their own panels without video. Below 640px, a `100svh - 56px` spacer precedes the clipped
   frosted panel. New visits and client navigation home enter with 28px of video above the panel;
@@ -34,7 +41,7 @@
     opaque paper tile (no movie shows through, no blur). The unprinted fallback has no `backdrop-filter` and is 90% white.
   - Software GL (SwiftShader, llvmpipe, WARP, Basic Render or software renderer strings) plays native AVC
     from `https://assets.alexya.ng/about/home-print-v2-<width>x<height>-h264.mp4` beneath native
-    ink. The frost is a fixed tint. The rotating words use the DOM; the movie never drives a live print. At mount, choose the first covering 2× raster: 780x1688, 860x1880,
+    ink. The frost is a fixed tint. The rotating words use preprinted DOM layers; the movie never drives a live print. At mount, choose the first covering 2× raster: 780x1688, 860x1880,
     2880x1800 or 3840x2400. Centre on whole device pixels and only re-crop on resize. Larger views use
     the last print at an integer multiple: the full 5120x3200 bake exceeded twice the source bytes and
     WebKit rejected the 5K AVC decode test. Phone playback starts on the street or at the stream;
@@ -93,8 +100,10 @@
   `components/print/risoSizes.json`. Each matching rounded 2× width uses its plate at 1:1 instead of
   loading the original for ink. A native image multiplies its ink into the shared paper inside
   the rounded clip. The edge file is still checked; native frames skip rim reconstruction. Width, tone, dimensions
-  and both files must match. Unmatched widths, missing plates and native-size inspection stay
-  live; no-WebGL shows the original.
+  and both files must match. Unmatched resting non-carousel frames retain the live path.
+  Re-run `npm run bake:print` for the additional native inspection and fitted carousel WebPs.
+  Inspection translates the full intrinsic-resolution print inside the keyline, falling back to
+  the original PNG when unverified. No-GL still supports decoded state ink and native-image proof.
 - The centred case screenshot or video (a comparison pair together) fades to its original colour
   over 600 ms and back to ink before the next one lights up. Reduced motion switches immediately;
   native-size inspection stays printed. The colour is "colour printed on this paper": original pixels

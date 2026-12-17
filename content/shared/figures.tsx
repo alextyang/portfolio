@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import { usePagePrintMode } from "@/components/print/printMode";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { preparePlates } from "@/components/print/nativePlates";
 import { useVideoSync } from "@/components/media/videoSync";
 import { VideoControls } from "@/components/media/videoControls";
 
@@ -10,23 +11,27 @@ type CaseMedia = { src: string; width: number; height: number };
 type Point = { x: number; y: number };
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
-// Fit the whole screenshot by default. At native size, object-position keeps
-// the tapped point under the pointer. The mirror reads this same crop, so even
-// the smallest phone detail goes through the normal ink and halftone screen.
+// Pan the entire native-size print under a stationary rounded window.
 export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: string; dark?: boolean }) {
     // Reserve the exact intrinsic dimensions during SSR without letting the
     // preload scanner fetch a multi-megapixel original behind the print.
     // The mirror requests one asset for the actual box. On no-GL, restore
-    // the ordinary image element (including its native-size pan behaviour).
+    // the ordinary image element. Zoom never changes the mirror source.
     const print = usePagePrintMode() !== false;
     const spacer = `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`;
     const [detail, setDetail] = useState<Point | null>(null);
     const drag = useRef<{ start: Point; origin: Point; moved: boolean } | null>(null);
 
+    const source = useRef<HTMLImageElement>(null);
+    useEffect(() => {
+        if (source.current && process.env.NEXT_PUBLIC_BAKE_PRINT !== "1") return preparePlates(source.current);
+    }, [src, width, height, dark]);
+
     function pan(box: HTMLButtonElement, origin: Point, dx: number, dy: number) {
+        const port = box.querySelector<HTMLElement>(".ink-window")!;
         setDetail({
-            x: clamp(origin.x + dx / Math.max(1, width - box.clientWidth)),
-            y: clamp(origin.y + dy / Math.max(1, height - box.clientHeight)),
+            x: clamp(origin.x + dx / Math.max(1, width - port.clientWidth)),
+            y: clamp(origin.y + dy / Math.max(1, height - port.clientHeight)),
         });
     }
 
@@ -70,9 +75,16 @@ export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: 
             <noscript>
                 <Image src={src} width={width} height={height} alt={alt} unoptimized />
             </noscript>
-            <Image src={print ? spacer : src} data-figure-src={src} width={width} height={height} alt={alt} unoptimized draggable={false}
-                data-print-figure={dark ? "reverse" : "paper"}
-                style={detail ? { objectFit: "none", objectPosition: `${detail.x * 100}% ${detail.y * 100}%` } : undefined} />
+            <Image ref={source} src={print ? spacer : src} data-figure-src={src} width={width} height={height}
+                alt={alt} unoptimized draggable={false} data-print-figure={dark ? "reverse" : "paper"} />
+            <span className="ink-window" aria-hidden="true">
+                <span className="ink-inspector" style={{
+                    width, height,
+                    backgroundImage: detail ? 'var(--inspector, url("' + src + '"))' : "var(--inspector, none)",
+                    transform: detail ? "translate3d(calc((100cqw - 100%) * " + detail.x +
+                        "), calc((100cqh - 100%) * " + detail.y + "), 0)" : undefined,
+                }} />
+            </span>
         </button>
     );
 }

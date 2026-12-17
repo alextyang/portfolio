@@ -4,8 +4,8 @@ import type { PrintGL } from "./printGL";
 // The source includes whitespace around the box for outside list markers,
 // rules, descenders and the reconstruction kernel. Coordinates are local:
 // moving an article down the page must not change a single byte of its ink.
-export function printAtom(el: HTMLElement, mirror: PageMirror, gpu: PrintGL) {
-    const { left, top, width, height } = el.getBoundingClientRect();
+export function printAtom(el: HTMLElement, mirror: PageMirror, gpu: PrintGL, box = el.getBoundingClientRect()) {
+    const { left, top, width, height } = box;
     const gutter = el.matches("ul,ol") ? 28 : 4;
     const w = Math.round((width + gutter + 4) * 2);
     const h = Math.round((height + 8) * 2);

@@ -130,7 +130,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
             if (!target?.isConnected || host.contains(target) || target.closest("[data-print-movie]")) continue;
             if (locationKey !== location.href) return navigate();
             if (record.attributeName === "data-ink-mismatch") wake();
-            if (target.closest(".case-video-controls, .rf-flip")) continue;
+            if (target.closest(".case-video-controls, .rf-flip, .ink-phrases, .ink-window")) continue;
             if (record.type === "childList" || record.attributeName === "class" ||
                 record.attributeName === "aria-pressed" || record.attributeName === "data-figure-src") layers?.layout();
             if (target.matches("img[data-print-figure]")) layers?.invalidate(target);
@@ -147,7 +147,6 @@ export function startPrint(canvas: HTMLCanvasElement) {
     document.addEventListener("animationend", event => {
         if (event.target instanceof Element && event.target.matches(".case-carousel-slide")) {
             layers?.layout();
-            for (const image of event.target.querySelectorAll("img")) layers?.invalidate(image);
         }
     }, { signal });
     // The player's parent fades in after canplay. An opacity of zero

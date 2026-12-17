@@ -1,3 +1,4 @@
+import "@/components/print/atoms-home.css";
 import HomePageClient from "@/components/content/homePageClient";
 
 type HomeSearchParams = Promise<Record<string, string | string[] | undefined>>;

@@ -23,7 +23,11 @@ html:not([data-bake-ink]) body {
   --background: var(--print-paper);
 }
 
-[data-bake-ink] .case-carousel-slide.is-inactive { display: block }
+/* Print parked and alternate states in their real responsive boxes. */
+[data-bake-ink] * { animation: none !important; transition: none !important }
+[data-bake-ink] :is(.case-carousel-slide, .ink-parked, .case-carousel-edge,
+  .case-video-toggle [data-show], .ink-phrases > span) { visibility: visible !important; opacity: 1 !important }
+[data-bake-ink] .case-carousel-marquee .edge-label { transform: none }
 [data-video-entry]:not([data-entered]) { height: 28px }
 
 [data-page-print-overlay] {
@@ -182,8 +186,8 @@ html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(
 /* Exactly one print per semantic block. Preserve all original line boxes,
    list markers, links, copy and native selection. The backing extends past
    the border box by the kernel gutter used by printAtom(). */
+[data-ink]:not([data-ink="video-playhead"]) { position: relative }
 [data-ink] {
-  position: relative;
   --ink-left: -4px;
   --ink-top: -4px;
 }
@@ -207,7 +211,7 @@ html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(
 }
 [data-ink-ready] :is(svg,img) { opacity: 0 !important }
 [data-ink-ready] :is(svg,img) * { opacity: 0 !important }
-[data-ink-ready] :is(a,.cursor-pointer):hover { background-color: rgb(45 56 138 / 12%) !important }
+
 ::selection { background-color: rgb(45 56 138 / 24%) }
 
 /* A disabled script cannot observe a failed image. Composite over proof
@@ -222,3 +226,120 @@ html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(
   }
   .case-image img[data-print-figure] { display: none }
 }
+
+/* The focus ring stays native and independent of the print. A failed
+   alternate keeps the normal ink plus the same proof emphasis. */
+.ink-tab { display: block }
+:is([data-ink-action], .mantine-SegmentedControl-label, [data-ink] a, [data-ink] .cursor-pointer):focus-visible {
+  outline: 2px solid var(--proof);
+  outline-offset: 3px;
+}
+:is([data-ink-action], .mantine-SegmentedControl-label):is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) [data-ink]:not([data-print-poster], [data-ink="video-playhead"]),
+.mantine-SegmentedControl-control:has(input:focus-visible) .ink-tab,
+[data-ink] :is(a, .cursor-pointer):is(:hover, :focus-visible, [data-force-ink]) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+  opacity: 1;
+}
+[data-bake-ink] [data-ink-action]:is(:hover, :focus-visible, [data-force-ink]) [data-print-poster]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: rgb(20 20 20 / 12%);
+}
+[data-bake-ink] .case-video-seek:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) i::after {
+  content: "";
+  position: absolute;
+  inset: -2px -1px;
+  background-color: var(--text-copy);
+}
+html:not([data-bake-ink]) [data-ink-action]:is(:hover, :focus-visible) [data-print-poster]:not([data-over]) { opacity: .85 }
+html:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-visible)) i:not([data-over]) { transform: scaleY(1.35) }
+
+/* Decoded, matched layers are ready before the first pointer event.
+   The selectors only change opacity; no input handler touches these. */
+[data-ink-action]:hover [data-ink-ready]:not([data-over], [data-print-poster], i),
+[data-ink-action]:is(:focus-visible, :has(:focus-visible)) [data-ink-ready]:not([data-focus], [data-print-poster], i),
+.mantine-SegmentedControl-label:hover [data-ink-ready]:not([data-over]),
+.mantine-SegmentedControl-control:has(input:focus-visible) [data-ink-ready]:not([data-focus]) {
+  background-color: rgb(45 56 138 / 10%) !important;
+}
+[data-over]::after, [data-focus]::after {
+  content: "";
+  position: absolute;
+  inset: var(--ink-top) -4px -4px var(--ink-left);
+  pointer-events: none;
+  background: none 0 0 / 100% 100% no-repeat;
+  opacity: 0;
+}
+[data-over]::after { background-image: var(--ink-over) }
+:is([data-ink-action], .mantine-SegmentedControl-label):hover [data-over]::before,
+[data-ink-action]:is(:focus-visible, :has(:focus-visible)) [data-focus]::before,
+.mantine-SegmentedControl-control:has(input:focus-visible) [data-focus]::before { opacity: 0 }
+:is([data-ink-action], .mantine-SegmentedControl-label):hover [data-over]::after { opacity: 1 }
+[data-ink-action]:is(:focus-visible, :has(:focus-visible)) [data-focus]::after,
+.mantine-SegmentedControl-control:has(input:focus-visible) [data-focus]::after {
+  background-image: var(--ink-focus, var(--ink-over));
+  opacity: 1;
+}
+
+[data-ink-ready] :is(a, .cursor-pointer):is(:hover, :focus-visible) {
+  background-color: rgb(45 56 138 / 10%) !important;
+}
+[data-ink-line] {
+  pointer-events: none;
+  position: absolute;
+  opacity: 0;
+  background: var(--ink-over) 0 0 / 100% 100% no-repeat;
+}
+:is(a, .cursor-pointer):hover > [data-ink-line] { opacity: 1 }
+:is(a, .cursor-pointer):focus-visible > [data-ink-line] {
+  background-image: var(--ink-focus, var(--ink-over));
+  opacity: 1;
+}
+
+.ink-phrases { display: grid }
+.ink-phrases > span { grid-area: 1 / 1; align-self: start }
+.ink-phrases [aria-hidden="true"] { opacity: 0; visibility: hidden }
+@media (prefers-reduced-motion: no-preference) {
+  .ink-phrases [aria-hidden="false"] { animation: ink-type 1.8s cubic-bezier(.2,.7,.3,1) }
+  .ink-phrases [aria-hidden="true"] { transition: opacity 320ms, visibility 0s 320ms }
+  @keyframes ink-type {
+    from { clip-path: inset(-4px 100% -4px -4px); opacity: 0 }
+    to { clip-path: inset(-4px); opacity: 1 }
+  }
+}
+
+/* Native and carousel prints are transmittance on a stationary paper
+   backing. The query container is the actual interior, excluding keylines. */
+.case-image { position: relative }
+.ink-window {
+  container-type: size;
+  position: absolute;
+  inset: var(--case-line-width);
+  border-radius: calc(var(--case-radius) - var(--case-line-width));
+  overflow: clip;
+  pointer-events: none;
+  isolation: isolate;
+}
+.case-image[data-fitted] .ink-window,
+.case-image[aria-pressed="true"] .ink-window {
+  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
+}
+.case-image[aria-pressed="true"] .ink-window { z-index: 2147483647 }
+.case-image[data-fitted] .ink-window::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--fitted) 0 0 / 100% 100% no-repeat;
+  mix-blend-mode: multiply;
+}
+.ink-inspector {
+  display: block;
+  opacity: 0;
+  mix-blend-mode: multiply;
+  background-size: 100% 100%;
+}
+.case-image[aria-pressed="true"] .ink-window::before { opacity: 0 }
+.case-image[aria-pressed="true"] .ink-inspector { opacity: 1 }

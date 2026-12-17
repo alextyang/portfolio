@@ -65,17 +65,23 @@ export function VideoControls({ video, controls, toggle, seek, restart, classNam
     // timeline and the length. No boxes; the frame stays the only outline.
     return (
         <div className={["case-video-controls", className].filter(Boolean).join(" ")} ref={bar} data-pair={restart ? "" : undefined}>
-            <button type="button" className="case-video-toggle" onClick={toggle} aria-controls={controls}
+            <button data-ink-action="" type="button" className="case-video-toggle" onClick={toggle} aria-controls={controls}
                 aria-label={action} data-paused={paused}>
-                <svg viewBox="0 0 10 10" aria-hidden="true" fill="currentColor">
-                    <path d={paused ? "M1.5 0.5 9.5 5 1.5 9.5Z" : "M1.5 1H4V9H1.5ZM6 1H8.5V9H6Z"} />
-                </svg>
-                <span>{paused ? "Play" : "Pause"}{restart ? " both" : ""}</span>
+                {["Play", "Pause"].map((word, index) => (
+                    <span key={word} aria-hidden="true" data-ink={"video-" + word + (restart ? "-pair" : "")}
+                        data-show={paused === (index === 0)}>
+                        <svg viewBox="0 0 10 10" fill="currentColor">
+                            <path d={index === 0 ? "M1.5 0.5 9.5 5 1.5 9.5Z" : "M1.5 1H4V9H1.5ZM6 1H8.5V9H6Z"} />
+                        </svg>
+                        {word}{restart ? " both" : ""}
+                    </span>
+                ))}
             </button>
             <span className="case-video-time">{elapsed}</span>
-            <div className="case-video-seek">
+            <div className="case-video-seek" data-ink-action="">
                 <div className="case-video-rail" style={{ "--progress": progress } as CSSProperties}>
                     <span />
+                    <i data-ink="video-playhead" aria-hidden="true" />
                 </div>
                 <input type="range" min={0} max={duration} step="any" value={time} disabled={!duration}
                     aria-controls={controls} aria-label={`Seek ${subject}`} aria-valuetext={`${elapsed} of ${total}`}
@@ -87,9 +93,9 @@ export function VideoControls({ video, controls, toggle, seek, restart, classNam
             </div>
             <span className="case-video-time">{total}</span>
             {restart && (
-                <button type="button" className="case-video-restart" onClick={restart} aria-controls={controls}
+                <button data-ink-action="" type="button" className="case-video-restart" onClick={restart} aria-controls={controls}
                     aria-label="Restart both videos">
-                    <span>Restart</span>
+                    <span data-ink="video-restart">Restart</span>
                 </button>
             )}
         </div>

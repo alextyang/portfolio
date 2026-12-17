@@ -1,4 +1,11 @@
 import { inkKey } from "./inkKey";
+import { actions, clearStates, imageURL, prepareStates, verified } from "./nativeStates";
+
+// The vertical marquee rotates a horizontal print through a quarter turn.
+function size(el: HTMLElement) {
+    const box = el.getBoundingClientRect();
+    return el.parentElement?.matches(".edge-label") ? { width: box.height, height: box.width } : box;
+}
 
 type Entry = { generation: number; near: boolean; signature?: string };
 
@@ -10,6 +17,7 @@ export function nativeAtoms() {
     const events = new AbortController();
     const { signal } = events;
     const reset = (el: HTMLElement) => {
+        clearStates(el);
         delete el.dataset.inkReady;
         delete el.dataset.inkMismatch;
         el.style.removeProperty("--live-ink");
@@ -20,41 +28,58 @@ export function nativeAtoms() {
         const style = getComputedStyle(el);
         const image = style.getPropertyValue("--ink-image").trim();
         const [width, height, text] = style.getPropertyValue("--ink-box").trim().split(/\s+/);
-        const { width: w, height: h } = el.getBoundingClientRect();
+        const { width: w, height: h } = size(el);
         const content = inkKey(el.textContent ?? "");
         const signature = [el.dataset.ink, image, w, h, content].join(" ");
         if (signature === item.signature) return;
         item.signature = signature;
         const token = ++item.generation;
         reset(el);
-        const url = /^url\(["']?([^"')]+)["']?\)$/.exec(image)?.[1];
+        const url = imageURL(image);
         if (!w || !h || !item.near) { item.signature = undefined; return; }
         // Fractional line-height accumulation differs across layout engines.
         // A full line break or stale copy must never be hidden by older ink.
-        if (!url || text !== content || Math.abs(Number(width) - w) > 0.75 ||
+        if (!url || text !== "k" + content || Math.abs(Number(width) - w) > 0.75 ||
             Math.abs(Number(height) - h) > Math.max(1, Math.min(3, h * 0.005))) {
-            el.dataset.inkMismatch = "";
+            // Never turn a state change into a live print job.
+            if (!el.closest(actions) && !el.querySelector("a, .cursor-pointer")) el.dataset.inkMismatch = "";
             return;
         }
+        if (!await verified(url) || token !== item.generation || signal.aborted || !el.isConnected) return;
         const ink = new Image();
         ink.src = url;
         try { await ink.decode(); } catch { return; }
         if (token !== item.generation || signal.aborted || !el.isConnected) return;
-        const now = el.getBoundingClientRect();
+        const now = size(el);
         if (inkKey(el.textContent ?? "") !== content || now.width !== w || now.height !== h ||
             getComputedStyle(el).getPropertyValue("--ink-image").trim() !== image) {
             return check(el);
         }
         const pad = el.matches("ul,ol") ? 32 : 8;
         if (ink.naturalWidth === Math.round((Number(width) + pad) * 2) &&
-            ink.naturalHeight === Math.round((Number(height) + 8) * 2)) el.dataset.inkReady = "baked";
+            ink.naturalHeight === Math.round((Number(height) + 8) * 2)) {
+            el.dataset.inkReady = "baked";
+            prepareStates(el, ink.naturalWidth, ink.naturalHeight,
+                () => token === item.generation && !signal.aborted && el.isConnected);
+        }
     }
 
     const boxes = new ResizeObserver(changes => {
         for (const { target } of changes) void check(target as HTMLElement);
     });
+    const groups = new Map<Element, boolean>();
     const near = new IntersectionObserver(changes => {
         for (const { target, isIntersecting } of changes) {
+            if (target.matches(".case-carousel")) {
+                // A short first slide clips parked successors. Warm all of
+                // them as one unit, not when an edge strip is clicked.
+                groups.set(target, isIntersecting);
+                if (isIntersecting) for (const el of target.querySelectorAll<HTMLElement>("[data-ink]")) {
+                    const item = entries.get(el);
+                    if (item) { item.near = true; void check(el); }
+                }
+                continue;
+            }
             const el = target as HTMLElement, item = entries.get(el);
             if (!item) continue;
             item.near = isIntersecting;
@@ -62,6 +87,10 @@ export function nativeAtoms() {
         }
     }, { rootMargin: "100% 0px" });
     function scan() {
+        for (const group of groups.keys()) if (!group.isConnected) {
+            near.unobserve(group);
+            groups.delete(group);
+        }
         for (const el of entries.keys()) if (!el.isConnected || !el.hasAttribute("data-ink")) {
             entries.get(el)!.generation++;
             reset(el);
@@ -71,8 +100,12 @@ export function nativeAtoms() {
         }
         for (const el of document.querySelectorAll<HTMLElement>("[data-ink]")) {
             if (entries.has(el)) continue;
-            entries.set(el, { generation: 0, near: false });
-            near.observe(el);
+            const group = el.closest(".case-carousel");
+            const warm = !!group && groups.get(group) === true;
+            entries.set(el, { generation: 0, near: warm });
+            if (warm) void check(el);
+            if (group && !groups.has(group)) groups.set(group, false);
+            near.observe(group ?? el);
             boxes.observe(el);
         }
     }

@@ -2,11 +2,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   skipTrailingSlashRedirect: true,
-  // Omit the responsive image index entirely on proof-only builds.
+  // An explicit empty base selects proof-only (and the bake build).
   turbopack: {
-    resolveAlias: process.env.PRINT_ATOM_BASE ? {} : {
-      "@/components/print/atoms.css": "./components/print/widths.css",
-    },
+    resolveAlias: process.env.PRINT_ATOM_BASE === "" ? Object.fromEntries(
+      ["atoms", "atoms-home", "atoms-emails", "atoms-cache"].map(sheet =>
+        ["@/components/print/" + sheet + ".css", "./components/print/widths.css"])
+    ) : {},
   },
   async redirects() {
     return [

@@ -1,5 +1,6 @@
 "use client";
 
+import { inkKey } from "../print/inkKey";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 // Case-study steps shown one at a time. A strip down the window's right edge names the next
@@ -39,19 +40,22 @@ export function CaseCarousel({ labels, slides }: { labels: string[]; slides: Rea
     return (
         <div ref={ref} className="case-carousel">
             {slides.map((slide, index) => (
-                <div key={index} ref={index === active ? activeSlide : undefined} tabIndex={-1}
+                <div key={index} data-slide={index} ref={index === active ? activeSlide : undefined} tabIndex={-1} inert={index !== active}
                     className={index !== active ? "case-carousel-slide is-inactive"
                         : entering ? `case-carousel-slide is-${entering}` : "case-carousel-slide"}>
                     {slide}
                 </div>
             ))}
-            {active > 0 && <EdgeStrip side="left" label={labels[active - 1]} repeats={repeats} onClick={() => show(active - 1)} />}
-            {active < slides.length - 1 && <EdgeStrip side="right" label={labels[active + 1]} repeats={repeats} onClick={() => show(active + 1)} />}
+            {labels.map((label, index) => <EdgeStrip key={index}
+                side={index < active ? "left" : "right"} label={label}
+                visible={Math.abs(active - index) === 1} repeats={repeats} onClick={() => show(index)} />)}
         </div>
     );
 }
 
-function EdgeStrip({ side, label, repeats, onClick }: { side: "left" | "right"; label: string; repeats: number; onClick: () => void }) {
+function EdgeStrip({ side, label, visible, repeats, onClick }: {
+    side: "left" | "right"; label: string; visible: boolean; repeats: number; onClick: () => void;
+}) {
     // Drawn rather than typed, so the arrow keeps pointing sideways inside vertical text.
     const arrow = (
         <svg className="case-carousel-arrow" viewBox="0 0 16 16" aria-hidden>
@@ -59,11 +63,14 @@ function EdgeStrip({ side, label, repeats, onClick }: { side: "left" | "right"; 
         </svg>
     );
     return (
-        <div className={`case-carousel-edge is-${side}`}>
-            <button type="button" onClick={onClick} aria-label={`${side === "right" ? "Next" : "Previous"}: ${label}`}>
+        <div inert={!visible} className={`case-carousel-edge is-${side}`}>
+            <button data-ink-action="" type="button" onClick={onClick} aria-label={`${side === "right" ? "Next" : "Previous"}: ${label}`}>
                 <span className="case-carousel-marquee" aria-hidden>
                     {Array.from({ length: repeats }, (_, index) => (
-                        <span key={index}>{side === "right" ? <>{label} {arrow}</> : <>{arrow} {label}</>}</span>
+                        <span key={index}>
+                            <span className="edge-label"><span data-ink={"edge-" + inkKey(label)}>{label}</span></span>
+                            {arrow}
+                        </span>
                     ))}
                 </span>
             </button>
