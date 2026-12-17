@@ -57,8 +57,11 @@
   Both bake passes apply the live shader's paper/reverse tone to the unfiltered source.
   Commit the lossless ink plates and compact source perimeters next to the originals along with
   `components/print/risoSizes.json`. Each matching rounded 2× width uses its plate at 1:1 instead of
-  loading the original. The perimeter preserves ordinary keyline sampling. Ink stays fixed to the
+  loading the original for ink. The perimeter preserves ordinary keyline sampling. Ink stays fixed to the
   image while colour and paper grain follow the document. Unmatched widths, missing plates and
   native-size inspection stay live; no-WebGL shows the original. Videos stay live because H.264
   disturbed stationary dots and grew the desktop assistant clip at CRF 18.
+- The centred case screenshot or video (a comparison pair together) fades to its original colour
+  over 600 ms and back to ink before the next one lights up. Reduced motion switches immediately;
+  native-size inspection stays printed.
 - Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart.

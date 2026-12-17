@@ -1,3 +1,4 @@
+import { MediaColour } from "./mediaColour";
 import { PageMirror, selectionRects } from "./pageMirror";
 import { intersect, pad, place, PrintBands, type Stats } from "./printBands";
 import type { Layer, MediaBox, PrintGL } from "./printGL";
@@ -21,6 +22,7 @@ export class PrintLayers {
     private owners = new WeakMap<Element, Element>();
     private selected: DOMRect[] = [];
     private rescan = true;
+    private colour?: MediaColour;
     private followsViewport = false;
 
     constructor(
@@ -35,6 +37,7 @@ export class PrintLayers {
     }
 
     scroll() {
+        this.colour?.scroll();
         if (this.followsViewport) this.wake();
     }
 
@@ -113,7 +116,7 @@ export class PrintLayers {
         roots.clear();
         this.owners = new WeakMap();
         for (const element of document.body.querySelectorAll("*")) {
-            if (element.matches("script, style, source, canvas, noscript, [data-page-print-overlay]")) continue;
+            if (element.matches("script, style, source, canvas, noscript, [data-page-print-overlay], [data-print-colour]")) continue;
             const style = getComputedStyle(element);
             const parent = element.parentElement && this.owners.get(element.parentElement);
             if (parent) this.owners.set(element, parent);
@@ -152,6 +155,8 @@ export class PrintLayers {
                 this.videos.delete(source);
             }
         }
+        if (!this.colour && document.querySelector(".case-body")) this.colour = new MediaColour(this.host, this.wake, this.dpr);
+        this.colour?.index(this.bounds);
         this.rescan = false;
     }
 
@@ -234,7 +239,9 @@ export class PrintLayers {
             }
             regions.push({
                 fixed, rect: region,
-                video: video?.matches(".case-video video") ? { rect, radius: layer.radius ?? 0 } : undefined,
+                video: video?.matches(".case-video video") ? {
+                    rect, radius: layer.radius ?? 0, colour: this.colour?.amount(video),
+                } : undefined,
             });
         };
         for (const [root, layer] of this.floating) {
@@ -285,6 +292,7 @@ export class PrintLayers {
     }
 
     dispose() {
+        this.colour?.dispose();
         this.visibility.disconnect();
         this.gpu.dropGrain();
         this.bands.dispose();

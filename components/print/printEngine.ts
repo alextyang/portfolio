@@ -31,6 +31,19 @@ function snapshotPrint(host: HTMLElement, x: number, y: number, dpr: number) {
             if (top < copy.height && top + source.height > 0) ctx.drawImage(source, left, top);
         }
     }
+    // Stills fade on the compositor, outside the published print canvases.
+    for (const image of host.querySelectorAll<HTMLImageElement | HTMLCanvasElement>("[data-print-colour]")) {
+        const style = image.style;
+        const left = (parseFloat(style.left) - x) * dpr, top = (parseFloat(style.top) - y) * dpr;
+        const w = parseFloat(style.width) * dpr, h = parseFloat(style.height) * dpr;
+        ctx.save();
+        ctx.globalAlpha = Number(getComputedStyle(image).opacity);
+        ctx.beginPath();
+        ctx.roundRect(left, top, w, h, parseFloat(style.borderRadius) * dpr);
+        ctx.clip();
+        ctx.drawImage(image, left, top, w, h);
+        ctx.restore();
+    }
     host.append(copy);
     return copy;
 }
@@ -187,7 +200,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         animated.clear();
         for (const animation of document.getAnimations()) {
             const effect = animation.effect;
-            if (animation.playState === "running" && effect instanceof KeyframeEffect && effect.target instanceof Element) {
+            if (animation.playState === "running" && effect instanceof KeyframeEffect && effect.target instanceof Element && !host.contains(effect.target)) {
                 animated.add(effect.target);
                 previous.add(effect.target);
             }
@@ -253,6 +266,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
 
     function viewportResized() {
         if (!layers || width !== innerWidth || !sameHeight(height, innerHeight)) reset();
+        else layers.scroll();
     }
 
     function reset() {
@@ -269,6 +283,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
             // useSearchParams. Detect that URL change on their DOM commit.
             if (path === location.pathname && search !== location.search) return navigate();
             if (record.type === "childList" || record.type === "characterData" || record.attributeName === "class" ||
+                record.attributeName === "aria-pressed" || record.attributeName === "data-figure-src" ||
                 target.getAttribute("role") === "tooltip") layers?.layout();
             if (target !== document.body || record.type !== "childList") layers?.invalidate(target);
             animate();
@@ -286,6 +301,9 @@ export function startPrint(canvas: HTMLCanvasElement) {
     window.addEventListener("resize", viewportResized, { signal });
     document.addEventListener("selectionchange", () => layers?.selection(), { signal });
     document.fonts.addEventListener("loadingdone", reset, { signal });
+    document.addEventListener("animationend", event => {
+        if (event.target instanceof Element && event.target.matches(".case-carousel-slide")) layers?.layout();
+    }, { signal });
     for (const type of ["transitionrun", "animationstart", "animationend", "transitionend"]) {
         document.addEventListener(type, animate, { capture: true, signal });
     }

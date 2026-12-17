@@ -34,7 +34,7 @@ const print = "#define PAGE_PRINT\n" + printFragment.replace("#include <colorspa
 `);
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
-export type MediaBox = { rect: DOMRect; radius: number; tone?: number; baked?: HTMLImageElement };
+export type MediaBox = { rect: DOMRect; radius: number; tone?: number; baked?: HTMLImageElement; colour?: number };
 export type Layer = {
     texture: WebGLTexture;
     rect: DOMRect;
@@ -86,6 +86,7 @@ export class PrintGL {
     private readonly plate;
     private readonly textures = new Set<WebGLTexture>();
     private coverage?: { texture: WebGLTexture; image: HTMLImageElement };
+    private colour = 0;
     private gridWidth = 0;
     private gridHeight = 0;
     private grainPasses?: [Pass, Pass];
@@ -293,6 +294,12 @@ export class PrintGL {
             gl.uniform4f(uniform("uSource"), r.x * d, r.y * d, r.width * d, r.height * d);
             gl.uniform4f(uniform("uBox"), box.x * d, box.y * d, box.width * d, box.height * d);
             gl.uniform1f(uniform("uTone"), media.tone ?? 0);
+            // Shared live program: change it once per distinct amount, and
+            // restore zero before a live still uses the same pass.
+            if (!media.baked && this.colour !== (media.colour ?? 0)) {
+                this.colour = media.colour ?? 0;
+                gl.uniform1f(uniform("uColour"), this.colour);
+            }
         };
         if (media.baked) {
             // Already covered: one texture read and the same paper stage.
