@@ -1,5 +1,5 @@
 // Runs inside headless WebKit. Compile the site's GLSL, not an approximation
-// of the screen. Texture and soft rows are top-down, output is GL-bottom-up.
+// of the screen. Texture rows are top-down, output is GL-bottom-up.
 export function makePlateRenderer({ shader, seed }) {
     const canvas = document.createElement("canvas");
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
@@ -23,14 +23,12 @@ export function makePlateRenderer({ shader, seed }) {
             gl.uniform4f(loc("uSource"), 0, 0, width, height);
             gl.uniform4f(loc("uBox"), 0, 0, width, height);
             gl.uniform2f(loc("uOutput"), 0, height);
-            gl.uniform2f(loc("uSoftOrigin"), -20, -20);
-            gl.uniform1i(loc("uSoft"), 1);
             gl.uniform1f(loc("uSeed"), seed);
             gl.uniform1f(loc("uTone"), tone);
             return loc;
         };
     }
-    const soft = pass("RISO_SOFT"), ink = pass("RISO_BAKE");
+    const ink = pass("RISO_BAKE");
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
@@ -44,28 +42,15 @@ export function makePlateRenderer({ shader, seed }) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         return t;
     }
-    const blur = texture(), source = texture(), fbo = gl.createFramebuffer();
+    const source = texture();
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     return (input, width, height, tone) => {
         canvas.width = width;
         canvas.height = height;
-        const sw = Math.ceil(width / 4) + 10, sh = Math.ceil(height / 4) + 10;
-        gl.bindTexture(gl.TEXTURE_2D, blur);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, blur, 0);
         gl.bindTexture(gl.TEXTURE_2D, source);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, input);
-        gl.viewport(0, 0, sw, sh);
-        soft(width, height, tone);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, blur);
-        gl.activeTexture(gl.TEXTURE0);
         gl.viewport(0, 0, width, height);
-        const loc = ink(width, height, tone);
-        gl.uniform2f(loc("uSoftRes"), sw * 4, sh * 4);
+        ink(width, height, tone);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw Error("Riso plate render failed");
         return canvas;

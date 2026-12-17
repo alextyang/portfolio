@@ -13,9 +13,7 @@ export const risoFragment = /* glsl */ `
 precision highp float;
 
 uniform sampler2D uSrc;    // band, screenshot or composed video; y down
-uniform sampler2D uSoft;
 uniform vec4 uSource;      // origin and size of source in document raster px
-uniform vec2 uSoftOrigin;  // document-aligned 4x4 blocks
 uniform vec2 uOutput;      // document x at left, y at bottom of this draw
 uniform vec4 uBox;         // rounded content box (not the keyline)
 uniform float uRadius;
@@ -73,20 +71,6 @@ float density(vec3 c) {
     return clamp((1.0 - l) + 0.55 * chroma * l, 0.0, 1.0);
 }
 
-#ifdef RISO_SOFT
-// Quarter resolution: four bilinear taps average a 4x4 raster block of
-// solid-ink coverage, so tints never spread a halo.
-float solidAt(vec2 p) { return smoothstep(uThresh - 0.1, uThresh + 0.1, density(source(p))); }
-void main() {
-    vec2 p = uSoftOrigin + gl_FragCoord.xy * 4.0;   // texture rows are y-down, like the plate
-    float s = solidAt(p + vec2(-1.0, -1.0)) + solidAt(p + vec2(1.0, -1.0))
-            + solidAt(p + vec2(-1.0, 1.0)) + solidAt(p + vec2(1.0, 1.0));
-    gl_FragColor = vec4(s * 0.25, 0.0, 0.0, 1.0);
-}
-#else
-uniform vec2 uSoftRes;    // soft texture size in raster px (4x its texels)
-float soft(vec2 p) { return texture2D(uSoft, (p - uSoftOrigin) / uSoftRes).r; }
-
 void main() {
     vec2 p = uOutput + vec2(gl_FragCoord.x, -gl_FragCoord.y);
     vec2 halfSize = uBox.zw * 0.5;
@@ -112,7 +96,7 @@ void main() {
     mid *= 1.0 - smoothstep(0.25, 0.7, edge);
     // Knock the screen back from solid ink, as a printer chokes a tint
     // around type: dark text on a pale chip keeps a clean paper rim.
-    // A weaker screen contributes no ink. Likewise d >= 0.1 kills the halo.
+    // A weaker screen contributes no ink.
     if (mid > 0.02) {
         float ko = 0.0;
         for (int i = 0; i < 8; i++) {
@@ -122,47 +106,14 @@ void main() {
         mid *= 1.0 - smoothstep(uThresh - 0.04, uThresh + 0.12, ko);
     }
 
-    // 3. Halo: the solid ink spread outward, screened, fading over ~4 CSS px
-    // like the reference headline. An 18 px ring gates it to shapes several
-    // strokes thick (headlines, chips, banners); body text averages far lower.
-    float halo = 0.0;
-    if (d < 0.1) {
-        float r18 = 0.0;
-        for (int i = 0; i < 8; i++) {
-            float a = float(i) * 0.785398 + 0.39;
-            r18 += soft(p + vec2(cos(a), sin(a)) * 18.0);
-        }
-        float gate = smoothstep(0.28, 0.42, r18 / 8.0);
-        if (gate > 0.0) {
-            float r3 = 0.0, r7 = 0.0, r12 = 0.0;
-            for (int i = 0; i < 8; i++) {
-                float a = float(i) * 0.785398 + 0.39;
-                vec2 dir = vec2(cos(a), sin(a));
-                r3 += soft(p + dir * 3.0);
-                r7 += soft(p + dir * 7.0);
-                r12 += soft(p + dir * 12.0);
-            }
-            float spread = 0.15 * soft(p) + (0.35 * r3 + 0.3 * r7 + 0.2 * r12) / 8.0;
-            // Inside small white type knocked out of a solid, the spread is
-            // very high: keep that type clean. Large counters still fill.
-            halo = gate * 0.85 * smoothstep(0.03, 0.4, spread) * (1.0 - smoothstep(0.5, 0.66, spread))
-                 * (1.0 - smoothstep(0.5, 0.65, r7 / 8.0));
-        }
-        // Halo only spreads over bare paper, never over a tint carrying type,
-        // and runs right up to the solid edge as in the reference.
-        halo *= 1.0 - smoothstep(0.04, 0.1, d);
-    }
-
-    float tone = max(mid, halo);
-
     vec2 r = mat2(0.70710678, -0.70710678, 0.70710678, 0.70710678) * q / uPitch;
     float spot = 0.5 + 0.25 * (cos(6.2831853 * r.x) + cos(6.2831853 * r.y));
     float jitter = (vnoise(q / 1.7) - 0.5) * 0.22;
-    float screen = tone > 0.02 ? smoothstep(spot - 0.07, spot + 0.07, tone + jitter) : 0.0;
+    float screen = mid > 0.02 ? smoothstep(spot - 0.07, spot + 0.07, mid + jitter) : 0.0;
 
     float ink = max(solid, screen);
 
-    // 4. Ink film: mottle, pinholes in solids, rare specks on bare paper.
+    // 3. Ink film: mottle, pinholes in solids, rare specks on bare paper.
     float film = 0.94 + 0.10 * fbm(q / 60.0);
     vec2 pin = floor(q / 3.0);
     if (hash12(pin + 5.3) > 0.994) {
@@ -186,5 +137,4 @@ void main() {
                             step(vec3(0.0031308), col)), 1.0);
 #endif
 }
-#endif
 `;

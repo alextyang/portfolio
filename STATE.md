@@ -44,7 +44,7 @@
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
   Only the rounded interiors of these screenshots and case videos use the sharp riso plate
-  (`components/print/riso.ts`): a 0.42 ink threshold, 5-raster-pixel 45° screen and quarter-scale halo.
+  (`components/print/riso.ts`): a 0.42 ink threshold and a 5-raster-pixel 45° screen, with no halo.
   Paper/reverse tone comes from the mirror's canvas filter, or from the riso shader where the browser
   ignores canvas filters (WebKit). Extended gutters and document-locked sampling keep the screen and
   grain continuous across bands and live frames; outlines and text keep the ordinary plate.

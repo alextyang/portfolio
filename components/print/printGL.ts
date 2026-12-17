@@ -86,7 +86,6 @@ export class PrintGL {
     private readonly plate;
     private readonly textures = new Set<WebGLTexture>();
     private coverage?: { texture: WebGLTexture; image: HTMLImageElement };
-    private soft?: { texture: WebGLTexture; width: number; height: number };
     private gridWidth = 0;
     private gridHeight = 0;
     private grainPasses?: [Pass, Pass];
@@ -97,8 +96,7 @@ export class PrintGL {
     constructor(private readonly gl: GL) {
         this.parallel = gl.getExtension("KHR_parallel_shader_compile");
         // Issue all compile/link requests before querying *any* link status.
-        this.passes = [composite, plateFragment, print, "#define RISO_SOFT\n" + risoFragment,
-            risoFragment, "#define RISO_READ\n" + risoFragment]
+        this.passes = [composite, plateFragment, print, risoFragment, "#define RISO_READ\n" + risoFragment]
             .map(source => program(gl, source));
         gl.flush();
         this.quad = gl.createBuffer();
@@ -123,9 +121,8 @@ export class PrintGL {
             }
         }
         this.initPaper(this.passes[2]);
+        this.initPaper(this.passes[3]);
         this.initPaper(this.passes[4]);
-        gl.uniform1i(this.passes[4].uniform("uSoft"), 2);
-        this.initPaper(this.passes[5]);
         return true;
     }
 
@@ -280,7 +277,7 @@ export class PrintGL {
 
     private riso(source: Layer, media: MediaBox, crop: DOMRect, d: number) {
         const { gl } = this;
-        const [, , , blur, live, baked] = this.passes;
+        const [, , , live, baked] = this.passes;
         const ink = media.baked ? baked : live;
         const { rect: box, radius } = media;
         const x = Math.round(crop.x * d), y = Math.round(crop.y * d);
@@ -312,32 +309,8 @@ export class PrintGL {
             gl.uniform4f(ink.uniform("uSource"), Math.round(box.x * d), Math.round(box.y * d),
                 image.naturalWidth, image.naturalHeight);
         } else {
-            // Include the 18 px ring plus bilinear neighbours. A partial repaint
-            // computes the same 4x4 blocks as a full band. Only storage is reused.
-            const sx = Math.floor((x0 - 20) / 4), sy = Math.floor((y0 - 20) / 4);
-            const sw = Math.ceil((x1 + 20) / 4) - sx, sh = Math.ceil((y1 + 20) / 4) - sy;
-            const soft = this.soft ??= { texture: this.texture(), width: 0, height: 0 };
-            if (sw > soft.width || sh > soft.height) {
-                soft.width = Math.max(sw, soft.width);
-                soft.height = Math.max(sh, soft.height);
-                this.allocate(soft.texture, soft.width, soft.height);
-            }
-            gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, soft.texture, 0);
-            gl.viewport(0, 0, sw, sh);
             gl.bindTexture(gl.TEXTURE_2D, source.texture);
-            bindPass(blur);
-            gl.uniform2f(blur.uniform("uSoftOrigin"), sx * 4, sy * 4);
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-            gl.viewport(0, 0, width, height);
-            gl.activeTexture(gl.TEXTURE2); // Unit 1 belongs to the homepage grain cache.
-            gl.bindTexture(gl.TEXTURE_2D, soft.texture);
-            gl.activeTexture(gl.TEXTURE0);
             bindPass(ink);
-            gl.uniform2f(ink.uniform("uSoftOrigin"), sx * 4, sy * 4);
-            gl.uniform2f(ink.uniform("uSoftRes"), soft.width * 4, soft.height * 4);
         }
         gl.uniform2f(ink.uniform("uOutput"), x, y + height);
         gl.uniform1f(ink.uniform("uRadius"), radius * d);
