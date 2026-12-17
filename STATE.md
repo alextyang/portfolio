@@ -38,19 +38,23 @@
   Vercel" was disabled. Restore it by enabling that rule under Cache Rules; the edge mitigation
   script describes the enabled configuration and re-enables the rule if reapplied.
 - Cloudflare's custom rule "Portfolio: block paths that cannot resolve before Vercel 404s" answers
-  every path it does not list with a 403 page. Since 2026-12-16 it also allows `/case/emails/charts/`
-  (the self-hosted Datawrapper charts); the edge mitigation script does not include that yet, so
-  reapplying it would block the charts again. A new public folder or file type needs a rule entry.
-- Only the rounded interiors of case screenshots and videos use the sharp riso plate
+  every path it does not list with a 403 page, so a new public folder or file type needs a rule
+  entry. Its `/case/emails/charts/` entry (2026-12-16) is unused: the Emails charts are now drawn
+  in content/emails/resultsFigures.tsx, with no embeds or chart files.
+- Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
+  size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
+  Only the rounded interiors of these screenshots and case videos use the sharp riso plate
   (`components/print/riso.ts`): a 0.42 ink threshold, 5-raster-pixel 45° screen and quarter-scale halo.
-  After changing a screenshot, its tone, widths or the ink shader, rerun `npm run bake:riso`
-  (Node 22.13+; install the matching headless WebKit once with `npx playwright-core install webkit`).
-  The offline passes use the live GLSL and paper/reverse filters. They write lossless coverage PNGs
-  and one compact source perimeter per screenshot beside the originals; commit these with
-  `components/print/risoSizes.json`. The perimeter keeps the ordinary keyline kernel unchanged.
-  At a matching rounded 2× content width the mirror loads these two files, not the full original.
-  The plate samples at 1:1, with ink fixed to the image and paper, colour and grain applied in
-  document space. Odd widths, missing plates and native-size tap/keyboard inspection stay live.
-  Drag or use arrow keys to pan; tap again or press Escape to reset. No-WebGL shows the original.
-  Videos stay live: H.264 changed stationary dots and the desktop assistant clip grew at CRF 18.
-  The original extended gutters and document grid keep the live print continuous across bands.
+  Paper/reverse tone comes from the mirror's canvas filter, or from the riso shader where the browser
+  ignores canvas filters (WebKit). Extended gutters and document-locked sampling keep the screen and
+  grain continuous across bands and live frames; outlines and text keep the ordinary plate.
+  Run `npm run bake:riso` after changing a screenshot, its tone, widths or the ink shader
+  (Node 22.13+; install the matching headless WebKit with `npx playwright-core install webkit`).
+  Both bake passes apply the live shader's paper/reverse tone to the unfiltered source.
+  Commit the lossless ink plates and compact source perimeters next to the originals along with
+  `components/print/risoSizes.json`. Each matching rounded 2× width uses its plate at 1:1 instead of
+  loading the original. The perimeter preserves ordinary keyline sampling. Ink stays fixed to the
+  image while colour and paper grain follow the document. Unmatched widths, missing plates and
+  native-size inspection stay live; no-WebGL shows the original. Videos stay live because H.264
+  disturbed stationary dots and grew the desktop assistant clip at CRF 18.
+- Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart.

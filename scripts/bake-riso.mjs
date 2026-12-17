@@ -2,7 +2,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { webkit } from "playwright-core";
 import sharp from "sharp";
-import { figureFilter, PAPER_SEED, risoFragment } from "../components/print/riso.ts";
+import { figureTone, PAPER_SEED, risoFragment } from "../components/print/riso.ts";
 import { makePlateRenderer } from "./riso-gl.mjs";
 
 // Content-box raster widths, not viewport widths. Measured at 390 / 430 /
@@ -84,7 +84,7 @@ try {
                 await window.photo.decode();
             }, source.toString("base64"));
             for (const width of widths) {
-                const content = await page.evaluate(({ width, filter }) => {
+                const content = await page.evaluate(({ width, tone }) => {
                     const { photo } = window;
                     const height = Math.round(width * photo.naturalHeight / photo.naturalWidth);
                     const canvas = document.createElement("canvas");
@@ -92,10 +92,10 @@ try {
                     canvas.height = height;
                     const ctx = canvas.getContext("2d");
                     ctx.imageSmoothingQuality = "high";
-                    ctx.filter = filter;
+                    // WebKit can silently ignore ctx.filter. Tone the raw source in GLSL.
                     ctx.drawImage(photo, 0, 0, width, height);
-                    return window.render(canvas, width, height).toDataURL().split(",")[1];
-                }, { width, filter: figureFilter(tone) });
+                    return window.render(canvas, width, height, tone).toDataURL().split(",")[1];
+                }, { width, tone: figureTone(tone) });
                 const target = "public" + src.replace(".png", ".riso-" + width + ".png");
                 const info = await sharp(Buffer.from(content, "base64")).toColourspace("b-w")
                     .png({ compressionLevel: 9 }).toFile(target);

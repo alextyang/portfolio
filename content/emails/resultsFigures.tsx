@@ -20,6 +20,22 @@ function Hatch({ faint }: { faint?: boolean }) {
     );
 }
 
+// A loose dot screen for the least serious marks.
+function Dots() {
+    const id = `dots${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+    return (
+        <svg className="rf-hatch" aria-hidden>
+            <defs>
+                <pattern id={id} width="4" height="4" patternUnits="userSpaceOnUse">
+                    <circle cx="1" cy="1" r="0.9" fill="currentColor" />
+                    <circle cx="3" cy="3" r="0.9" fill="currentColor" />
+                </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill={`url(#${id})`} opacity={0.55} />
+        </svg>
+    );
+}
+
 /* Active work per email ---------------------------------------------------------------- */
 
 const AXIS_MINUTES = 240;
@@ -245,6 +261,202 @@ export function FreedTimeLedger() {
                 ))}
             </div>
             <div className="rf-ledger-foot">+ a steady stream of maintenance and migration work</div>
+        </div>
+    );
+}
+
+/* Urgent emails: every one from content hand-off to send ---------------------------------- */
+
+// From the team's QA tickets and Slack history, Feb–May 2025: hours from content hand-off
+// until the email was built and submitted for QA, then until it passed QA and was sent.
+const URGENT = [
+    ["2025-02-28", "Marketing email", false, 2.66667, 2.78333],
+    ["2025-02-28", "Marketing email", false, 1.28333, 1.85],
+    ["2025-03-04", "Video resource", false, 1.28333, 1.93333],
+    ["2025-03-06", "Marketing email", false, 0.76667, 1.5],
+    ["2025-03-10", "Marketing email", false, 2.2, 3.11667],
+    ["2025-03-11", "Video resource", false, 0.93333, 1.05],
+    ["2025-03-11", "Marketing email", false, 0.76667, 1.4],
+    ["2025-03-18", "Video resource", false, 2.9, 3.98333],
+    ["2025-03-25", "Video resource", false, 1.95, 2.73333],
+    ["2025-03-26", "Marketing email", false, 0.61667, 1.01667],
+    ["2025-04-01", "Video resource", false, 0.35, 1.06667],
+    ["2025-04-01", "Marketing email", false, 1.18333, 1.9],
+    ["2025-04-02", "UX article", false, 1.93333, 2.51667],
+    ["2025-04-04", "Marketing email", false, 0.5, 0.68333],
+    ["2025-04-04", "Marketing email", false, 1.31667, 1.66667],
+    ["2025-04-08", "Video resource", false, 2.68333, 4.46667],
+    ["2025-04-08", "Marketing email", false, 0.66667, 0.96667],
+    ["2025-04-14", "Marketing email", false, 0.61667, 1.1],
+    ["2025-04-15", "Marketing email", false, 1.3, 1.48333],
+    ["2025-04-17", "Marketing email", false, 2.71667, 2.98333],
+    ["2025-04-15", "Video resource", true, 0.3, 1.73333],
+    ["2025-04-29", "Video resource", true, 0.11667, 0.95],
+    ["2025-05-02", "UX article", true, 0.48333, 1.31667],
+    ["2025-05-05", "Marketing email", true, 0.25, 0.48333],
+    ["2025-05-06", "Video resource", true, 0.61667, 1.2],
+    ["2025-05-19", "Marketing email", true, 0.35, 2.03333],
+    ["2025-05-20", "Video resource", true, 0.48333, 1.91667],
+    ["2025-05-23", "UX article", true, 0.2, 0.93333],
+    ["2025-05-27", "Video resource", true, 0.18333, 0.63333],
+] as const;
+
+const URGENT_AXIS_HOURS = 4.5;
+const atHeight = (hours: number) => `${(hours / URGENT_AXIS_HOURS) * 100}%`;
+const day = (date: string) => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / 86_400_000;
+const URGENT_FROM = day("2025-02-24");
+const URGENT_TO = day("2025-06-01");
+const atDay = (date: string) => `${((day(date) - URGENT_FROM) / (URGENT_TO - URGENT_FROM)) * 100}%`;
+// The app built its first urgent email on Apr 15; two manual builds were still finishing.
+const APP_FROM = "2025-04-15";
+
+function duration(hours: number) {
+    const minutes = Math.round(hours * 60);
+    return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} hr${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+}
+
+function median(values: number[]) {
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = sorted.length / 2;
+    return Number.isInteger(middle) ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[Math.floor(middle)];
+}
+
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const shortDate = (date: string) => `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}`;
+
+const URGENT_GROUPS = [false, true].map(withApp => {
+    const emails = URGENT.filter(email => email[2] === withApp);
+    const dates = emails.map(email => email[0]).sort();
+    return {
+        name: withApp ? "With the app" : "Manual",
+        first: dates[0],
+        last: dates[dates.length - 1],
+        built: median(emails.map(email => email[3])),
+        sent: median(emails.map(email => email[4])),
+    };
+});
+
+// Emails on the same day stand side by side, one stem-gap apart (set in CSS per width).
+const URGENT_STEMS = URGENT.map((email, index) => {
+    const sameDay = URGENT.filter(other => other[0] === email[0]);
+    const position = URGENT.slice(0, index).filter(other => other[0] === email[0]).length;
+    return { email, offset: position - (sameDay.length - 1) / 2 };
+});
+
+export function UrgentTurnaroundChart() {
+    const [manual, app] = URGENT_GROUPS;
+    const periods = [
+        { group: manual, from: "2025-02-24", to: APP_FROM },
+        { group: app, from: APP_FROM, to: "2025-06-01" },
+    ];
+    return (
+        <div className="rf-chart" role="img"
+            aria-label={`Urgent emails by date, from content hand-off. Manual, until mid-April: median ${duration(manual.built)} to build and ${duration(manual.sent)} to send. With the app, from April 15: median ${duration(app.built)} to build and ${duration(app.sent)} to send.`}>
+            <div className="rf-chart-head">
+                <span className="rf-chart-title">Urgent emails, hours from content hand-off</span>
+                <div className="rf-legend" aria-hidden>
+                    <span><i className="rf-swatch is-ink" />Building it</span>
+                    <span><i className="rf-swatch is-wait"><i /></i>QA until sent</span>
+                    <span><i className="rf-swatch is-rule" />Median build</span>
+                </div>
+            </div>
+            <div className="rf-timeline">
+                <div className="rf-timeline-periods">
+                    {periods.map(({ group, from, to }) => (
+                        <span key={group.name} className="rf-period" style={{ width: `calc(${atDay(to)} - ${atDay(from)} - 0.3rem)` }}>
+                            {group.name}<b>{duration(group.built)} to build · {duration(group.sent)} to send</b>
+                        </span>
+                    ))}
+                </div>
+                <div className="rf-timeline-axis" aria-hidden>
+                    {[0, 1, 2, 3, 4].map(hours => <span key={hours} style={{ bottom: atHeight(hours) }}>{hours ? `${hours} hr` : "0"}</span>)}
+                </div>
+                <div className="rf-timeline-plot">
+                    {[1, 2, 3, 4].map(hours => <i key={hours} className="rf-timeline-grid" style={{ bottom: atHeight(hours) }} aria-hidden />)}
+                    <i className="rf-timeline-switch" style={{ left: atDay(APP_FROM) }} aria-hidden />
+                    {URGENT_STEMS.map(({ email: [date, kind, , built, sent], offset }, index) => (
+                        <div key={index} className="rf-stem" style={{ left: `calc(${atDay(date)} + ${offset} * var(--rf-stem-gap))`, height: atHeight(sent) }}
+                            title={`${kind}, ${shortDate(date)}: built in ${duration(built)}, sent after ${duration(sent)}`}>
+                            <i className="rf-stem-wait" />
+                            <span className="rf-stem-built" style={{ height: `${(built / sent) * 100}%` }} />
+                        </div>
+                    ))}
+                    {URGENT_GROUPS.map(group => (
+                        <i key={group.name} className="rf-average" aria-hidden
+                            style={{ left: `calc(${atDay(group.first)} - 0.5rem)`, width: `calc(${atDay(group.last)} - ${atDay(group.first)} + 1rem)`, right: "auto", bottom: atHeight(group.built) }} />
+                    ))}
+                </div>
+                <div className="rf-timeline-months" aria-hidden>
+                    {["2025-03-01", "2025-04-01", "2025-05-01"].map(date => (
+                        <span key={date} style={{ left: atDay(date) }}><i />{MONTH_NAMES[Number(date.slice(5, 7)) - 1]}</span>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+/* Flagged issues per 100 emails, by month ------------------------------------------------- */
+
+// From all QA tickets, Jan–Sep 2025: flagged issues per 100 emails reviewed. Pre-approved
+// templates arrived in May; June was the first month made entirely with them.
+const ISSUE_MONTHS = [
+    { month: "Jan", production: 1.1, meaningful: 26.3, nits: 10.8 },
+    { month: "Feb", production: 3.2, meaningful: 35.3, nits: 26.5 },
+    { month: "Mar", production: 0, meaningful: 39.5, nits: 15.8 },
+    { month: "Apr", production: 2.6, meaningful: 31.1, nits: 24.3 },
+    { month: "May", production: 1.2, meaningful: 27.7, nits: 12.1 },
+    { month: "Jun", production: 0, meaningful: 13.6, nits: 6.1 },
+    { month: "Jul", production: 1.5, meaningful: 17.8, nits: 11.7 },
+    { month: "Aug", production: 0, meaningful: 11.4, nits: 8.8 },
+    { month: "Sep", production: 0, meaningful: 16.3, nits: 4.1 },
+];
+const ISSUE_AXIS = 70;
+const perHundred = (value: number) => `${(value / ISSUE_AXIS) * 100}%`;
+const serious = (month: (typeof ISSUE_MONTHS)[number]) => month.production + month.meaningful;
+const average = (months: typeof ISSUE_MONTHS) => months.reduce((total, month) => total + serious(month), 0) / months.length;
+// Before: manual review, Jan–Apr. After: the first four months fully on templates, Jun–Sep.
+const ISSUES_BEFORE = average(ISSUE_MONTHS.slice(0, 4));
+const ISSUES_AFTER = average(ISSUE_MONTHS.slice(5));
+
+export function IssueRateChart() {
+    const before = Math.round(ISSUES_BEFORE);
+    const after = Math.round(ISSUES_AFTER);
+    return (
+        <div className="rf-chart" role="img"
+            aria-label={`Serious issues per 100 emails fell from an average of ${before} under manual review, January to April 2025, to ${after} once every email used the app's templates, June to September.`}>
+            <div className="rf-chart-head">
+                <span className="rf-chart-title">Flagged issues per 100 emails</span>
+                <div className="rf-legend" aria-hidden>
+                    <span><i className="rf-swatch is-ink" />Reached production</span>
+                    <span><i className="rf-swatch"><Hatch /></i>Caught in QA</span>
+                    <span><i className="rf-swatch is-nit"><Dots /></i>No-impact nit</span>
+                </div>
+            </div>
+            <div className="rf-months">
+                <span className="rf-period" style={{ gridColumn: "2 / span 4" }}>Manual<b>avg {before}</b></span>
+                <span className="rf-period" style={{ gridColumn: "6 / span 5" }}>With the app<b>avg {after} · −{Math.round((1 - ISSUES_AFTER / ISSUES_BEFORE) * 100)}%</b></span>
+                <div className="rf-month-axis" aria-hidden>
+                    {[0, 20, 40, 60].map(value => <span key={value} style={{ bottom: perHundred(value) }}>{value}</span>)}
+                </div>
+                <div className="rf-month-grid" aria-hidden>
+                    {[20, 40, 60].map(value => <i key={value} style={{ bottom: perHundred(value) }} />)}
+                </div>
+                {ISSUE_MONTHS.map((month, index) => (
+                    <div key={month.month} className="rf-month" style={{ gridColumn: index + 2 }}
+                        title={`${month.month} 2025, per 100 emails: ${month.meaningful} meaningful issues caught in QA, ${month.production} reached production, ${month.nits} no-impact nits`}>
+                        <span className="rf-month-nits" style={{ height: perHundred(month.nits) }}><Dots /></span>
+                        <span className="rf-month-caught" style={{ height: perHundred(month.meaningful) }}><Hatch /></span>
+                        {month.production > 0 && <span className="rf-month-production" style={{ height: perHundred(month.production) }} />}
+                    </div>
+                ))}
+                {/* Averages of serious issues: manual Jan–Apr, then the full template months Jun–Sep. */}
+                <i className="rf-average" style={{ gridColumn: "2 / span 4", bottom: perHundred(ISSUES_BEFORE) }} aria-hidden />
+                <i className="rf-average" style={{ gridColumn: "7 / span 4", bottom: perHundred(ISSUES_AFTER) }} aria-hidden />
+                {ISSUE_MONTHS.map((month, index) => (
+                    <span key={month.month} className="rf-month-label" style={{ gridColumn: index + 2 }} aria-hidden>{month.month}</span>
+                ))}
+            </div>
         </div>
     );
 }

@@ -1,6 +1,5 @@
 import { CaseImage, CaseVideo } from "@/content/shared/figures";
 import { SegmentedContent } from "@/components/content/segmentedContent";
-import { VideoSync } from "@/components/media/videoSync";
 import { QualityTag } from "@/components/ui/qualityTag";
 import { Table } from "@mantine/core";
 
@@ -12,9 +11,8 @@ function recordings(stage: 1 | 2 | 3) {
         const id = `vid-${page[0]}s${stage}p`;
         return (
             <div className="case-pair case-recordings" key={page}>
-                <CaseVideo src={`${prefix}-page1.mp4`} width={1760} height={2130} id={id + 1} />
-                <CaseVideo src={`${prefix}-page2.mp4`} width={1868} height={1228} id={id + 2} />
-                <VideoSync leaderID={id + 1} followerIDs={[id + 2]} />
+                <CaseVideo src={`${prefix}-page1.mp4`} width={1760} height={2130} id={id + 1}
+                    comparison={{ src: `${prefix}-page2.mp4`, width: 1868, height: 1228, id: id + 2 }} />
             </div>
         );
     };

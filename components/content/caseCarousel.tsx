@@ -10,6 +10,17 @@ export function CaseCarousel({ labels, slides }: { labels: string[]; slides: Rea
     const [active, setActive] = useState(0);
     const [entering, setEntering] = useState<"next" | "previous" | null>(null);
     const activeSlide = useRef<HTMLDivElement>(null);
+    // As many whole "Page N →" repeats (each about 105px with its gap) as fit the strip's
+    // full height; the strip spaces them evenly, so none is cut off at the bottom.
+    const [repeats, setRepeats] = useState(16);
+
+    useEffect(() => {
+        const carousel = ref.current;
+        if (!carousel) return;
+        const observer = new ResizeObserver(() => setRepeats(Math.max(1, Math.floor((carousel.offsetHeight - 48) / 112))));
+        observer.observe(carousel);
+        return () => observer.disconnect();
+    }, []);
 
     // Move focus to the page just shown, so keyboard and screen-reader users continue
     // from its start rather than from a strip that may since have disappeared.
@@ -34,13 +45,13 @@ export function CaseCarousel({ labels, slides }: { labels: string[]; slides: Rea
                     {slide}
                 </div>
             ))}
-            {active > 0 && <EdgeStrip side="left" label={labels[active - 1]} onClick={() => show(active - 1)} />}
-            {active < slides.length - 1 && <EdgeStrip side="right" label={labels[active + 1]} onClick={() => show(active + 1)} />}
+            {active > 0 && <EdgeStrip side="left" label={labels[active - 1]} repeats={repeats} onClick={() => show(active - 1)} />}
+            {active < slides.length - 1 && <EdgeStrip side="right" label={labels[active + 1]} repeats={repeats} onClick={() => show(active + 1)} />}
         </div>
     );
 }
 
-function EdgeStrip({ side, label, onClick }: { side: "left" | "right"; label: string; onClick: () => void }) {
+function EdgeStrip({ side, label, repeats, onClick }: { side: "left" | "right"; label: string; repeats: number; onClick: () => void }) {
     // Drawn rather than typed, so the arrow keeps pointing sideways inside vertical text.
     const arrow = (
         <svg className="case-carousel-arrow" viewBox="0 0 16 16" aria-hidden>
@@ -51,7 +62,7 @@ function EdgeStrip({ side, label, onClick }: { side: "left" | "right"; label: st
         <div className={`case-carousel-edge is-${side}`}>
             <button type="button" onClick={onClick} aria-label={`${side === "right" ? "Next" : "Previous"}: ${label}`}>
                 <span className="case-carousel-marquee" aria-hidden>
-                    {Array.from({ length: 16 }, (_, index) => (
+                    {Array.from({ length: repeats }, (_, index) => (
                         <span key={index}>{side === "right" ? <>{label} {arrow}</> : <>{arrow} {label}</>}</span>
                     ))}
                 </span>

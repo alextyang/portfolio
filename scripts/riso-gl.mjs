@@ -3,7 +3,7 @@
 export function makePlateRenderer({ shader, seed }) {
     const canvas = document.createElement("canvas");
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
-    if (!gl) throw Error("A working WebGL2 context is required to bake the riso plates");
+    if (!gl || gl.isContextLost()) throw Error("A working WebGL2 context is required to bake the riso plates");
     const vertex = "attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }";
     function pass(define) {
         const program = gl.createProgram();
@@ -17,7 +17,7 @@ export function makePlateRenderer({ shader, seed }) {
         gl.bindAttribLocation(program, 0, "p");
         gl.linkProgram(program);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
-        return (width, height) => {
+        return (width, height, tone) => {
             gl.useProgram(program);
             const loc = key => gl.getUniformLocation(program, key);
             gl.uniform4f(loc("uSource"), 0, 0, width, height);
@@ -26,6 +26,7 @@ export function makePlateRenderer({ shader, seed }) {
             gl.uniform2f(loc("uSoftOrigin"), -20, -20);
             gl.uniform1i(loc("uSoft"), 1);
             gl.uniform1f(loc("uSeed"), seed);
+            gl.uniform1f(loc("uTone"), tone);
             return loc;
         };
     }
@@ -45,7 +46,7 @@ export function makePlateRenderer({ shader, seed }) {
     }
     const blur = texture(), source = texture(), fbo = gl.createFramebuffer();
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    return (input, width, height) => {
+    return (input, width, height, tone) => {
         canvas.width = width;
         canvas.height = height;
         const sw = Math.ceil(width / 4) + 10, sh = Math.ceil(height / 4) + 10;
@@ -56,14 +57,14 @@ export function makePlateRenderer({ shader, seed }) {
         gl.bindTexture(gl.TEXTURE_2D, source);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, input);
         gl.viewport(0, 0, sw, sh);
-        soft(width, height);
+        soft(width, height, tone);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, blur);
         gl.activeTexture(gl.TEXTURE0);
         gl.viewport(0, 0, width, height);
-        const loc = ink(width, height);
+        const loc = ink(width, height, tone);
         gl.uniform2f(loc("uSoftRes"), sw * 4, sh * 4);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw Error("Riso plate render failed");

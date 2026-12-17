@@ -138,7 +138,7 @@ FIGURE (Hours saved counter | Developer time returned since April 2025, counting
 
 Urgent requests showed it most clearly—their turnaround wasn't hidden inside a batch. Emails that took hours came back in a fraction of the time, and the team spent the difference revising the message instead of moving it between tools.
 
-FIGURE (Chart of one-off email speed)
+FIGURE (Chart of one-off email speed | Each stem is one urgent email, timed from content hand-off: solid while it was being built, then a line up to when it passed QA and went out. Compiled from QA tickets and Slack history.)
 
 ## Fewer serious QA issues
 
@@ -146,7 +146,7 @@ By the team's QA records, serious issues caught before send fell from 2–5 a da
 
 FIGURE (QA issues tally | A typical week of serious issues caught in QA, within the ranges in the team's records.)
 
-FIGURE (Chart of email error rate)
+FIGURE (Chart of email error rate | Flagged issues per 100 emails reviewed, from all 1.4k QA tickets of 2025. Pre-approved templates arrived in May; June was the first month made entirely with them. No-impact nits changed nothing a reader would notice, like 8 PM versus 8pm.)
 
 ## What we did with the time
 
@@ -158,9 +158,9 @@ FIGURE (Gallery of side projects)
 
 # What made the app last
 
-Partway through, I understood why nobody had built this already. The parser and integrations were half the problem; the other half was changing a process people trusted without taking away the places where they wrote, designed, and checked the work.
+I understood why nobody had built it already. The custom placeholders and integrations were half the problem, and the other half was changing a process people trusted without taking away the places where they wrote, designed, and checked the work.
 
-Google Docs stayed the home for copy, Stripo for design, ActiveCampaign for delivery, Slack for review. The manual workflow stayed too, as a fallback and part of training.
+Google Docs stayed the home for copy, Stripo for design, ActiveCampaign for delivery, Slack for review. The manual workflow stayed too, as a prerequisite to learning the assisted workflow.
 
-Two later developers learned that manual process first, moved to the app, and maintained its templates and configuration without me. That handoff—not the first successful send—is the result I care most about.
+Two later developers learned that manual process first, moved to the app, and then maintained and took complete ownership over it, its templates, and configuration. That handoff is the result I care most about.
 `;

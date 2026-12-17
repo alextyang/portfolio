@@ -34,7 +34,7 @@ const print = "#define PAGE_PRINT\n" + printFragment.replace("#include <colorspa
 `);
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
-export type MediaBox = { rect: DOMRect; radius: number; baked?: HTMLImageElement };
+export type MediaBox = { rect: DOMRect; radius: number; tone?: number; baked?: HTMLImageElement };
 export type Layer = {
     texture: WebGLTexture;
     rect: DOMRect;
@@ -295,6 +295,7 @@ export class PrintGL {
             const r = source.rect;
             gl.uniform4f(uniform("uSource"), r.x * d, r.y * d, r.width * d, r.height * d);
             gl.uniform4f(uniform("uBox"), box.x * d, box.y * d, box.width * d, box.height * d);
+            gl.uniform1f(uniform("uTone"), media.tone ?? 0);
         };
         if (media.baked) {
             // Already covered: one texture read and the same paper stage.
