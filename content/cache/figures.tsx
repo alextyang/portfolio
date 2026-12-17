@@ -2,6 +2,7 @@ import { CaseImage, CaseVideo } from "@/content/shared/figures";
 import { SegmentedContent } from "@/components/content/segmentedContent";
 import { QualityTag } from "@/components/ui/qualityTag";
 import { Table } from "@mantine/core";
+import { InitialFlowChart, PreloadFlowChart, RuntimeFlowChart } from "./flowFigures";
 
 // Reserve both aspect ratios before metadata arrives. The two recordings
 // stay synchronized, whether side by side or stacked on a narrow screen.
@@ -42,15 +43,9 @@ const figures = {
             <figcaption className="case-caption">{caption}</figcaption>
         </>
     ),
-    "Flowchart of Initial Solution": () => (
-        <CaseImage src="/case/cache/initial-flow.png" width={1412} height={316} alt="The browser requests the schedule directly from Airtable" />
-    ),
-    "Flow chart of runtime middleman cache": () => (
-        <CaseImage src="/case/cache/runtime-flow.png" width={1412} height={476} alt="The browser requests data through the runtime cache" />
-    ),
-    "Flowchart of preload solution": () => (
-        <CaseImage src="/case/cache/static-flow.png" width={1932} height={504} alt="The browser checks the local snapshot before requesting cached or live data" />
-    ),
+    "Flowchart of Initial Solution": () => <InitialFlowChart />,
+    "Flow chart of runtime middleman cache": () => <RuntimeFlowChart />,
+    "Flowchart of preload solution": () => <PreloadFlowChart />,
     "Pros Cons chart of initial solutions": () => (
         <>
             <Table data={{

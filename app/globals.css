@@ -198,7 +198,7 @@ code {
 }
 
 /* Text estimates and chart embeds keep the text measure. */
-.case-body > .figure-container:has(.case-image, .case-video, table),
+.case-body > .figure-container:has(.case-image, .case-video, table, .cf-flow),
 .case-columns {
   width: var(--case-width);
   margin-inline: calc((100% - var(--case-width)) / 2);
@@ -1448,5 +1448,281 @@ code {
   .rf-flap-top,
   .rf-flap-bottom {
     animation: none;
+  }
+}
+
+/* Cache request flows (content/cache/flowFigures.tsx), set like the Emails charts: ink frames
+   and nodes, serif step numerals, 2.5px connectors that stay unbroken through the halftone.
+   Solid steps run on every request, outlined steps only on a cache miss. */
+.cf-flow {
+  --cf-pad: 14px;
+  --cf-node: 3.5rem;
+  --cf-check: 4.75rem;
+  --cf-gap: 4.5rem;
+  --cf-system: 18fr;
+  --cf-gutter: 13.5fr;
+  --cf-arrow-gap: 4px;
+  container-type: inline-size;
+  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-weight: 325;
+  color: var(--text-heading);
+}
+
+/* Every system column and gutter keeps the same size from phase to phase, so each
+   diagram grows by exactly the layer it adds. */
+.cf-body {
+  max-width: calc(var(--cf-systems) * 180px + (var(--cf-systems) - 1) * 135px);
+  margin-inline: auto;
+}
+
+.cf-across,
+.cf-down {
+  display: grid;
+  padding-bottom: var(--cf-pad);
+}
+
+.cf-down {
+  display: none;
+}
+
+.cf-frame {
+  margin-bottom: calc(-1 * var(--cf-pad));
+  border: 2px solid var(--text-heading);
+  border-radius: 3px;
+}
+
+.cf-system {
+  align-self: start;
+  padding: 0.7rem var(--cf-pad) 0.85rem;
+  font-family: "Baskervville", serif;
+  font-size: 1.05rem;
+  font-weight: 550;
+  line-height: 1.2;
+}
+
+.cf-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin-inline: var(--cf-pad);
+  padding: 0 0.5rem;
+  border: 2px solid var(--text-heading);
+  border-radius: 4px;
+  background-color: var(--background);
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.cf-node small {
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+
+.cf-node.is-added {
+  background-color: var(--text-heading);
+  color: var(--background);
+}
+
+.cf-arrow {
+  display: block;
+  flex: none;
+  color: var(--text-heading);
+}
+
+/* Zero intrinsic length, so an arrow never sizes its grid track; it fills the track instead. */
+.cf-arrow.is-x {
+  width: 0;
+  min-width: 100%;
+  height: 14px;
+}
+
+.cf-arrow.is-y {
+  width: 14px;
+  height: 0;
+  min-height: 100%;
+}
+
+/* Arrows reach across the frame's inset to stop just short of each node. */
+.cf-pair {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  margin-inline: calc(var(--cf-arrow-gap) - var(--cf-pad));
+}
+
+.cf-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding-inline: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.cf-label.is-above {
+  align-self: end;
+  padding-bottom: 0.55rem;
+}
+
+.cf-label.is-below {
+  align-self: start;
+  padding-top: 0.55rem;
+}
+
+.cf-step {
+  flex: none;
+  min-width: 1.55rem;
+  padding: 0 0.25rem;
+  border: 2px solid var(--text-heading);
+  border-radius: 3px;
+  background-color: var(--text-heading);
+  color: var(--background);
+  text-align: center;
+  font-family: "Baskervville", serif;
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
+  line-height: 1.2;
+}
+
+.cf-step.is-miss {
+  background-color: var(--background);
+  color: var(--text-heading);
+}
+
+/* The check between a node and its cache: a double-headed arrow with its steps. */
+.cf-check {
+  display: flex;
+  gap: 0.7rem;
+  margin-inline: var(--cf-pad);
+  padding: var(--cf-arrow-gap) 0 var(--cf-arrow-gap) 0.75rem;
+}
+
+.cf-check-steps {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.35rem;
+  padding-block: 0.5rem;
+}
+
+.cf-check-steps .cf-label {
+  padding-inline: 0;
+}
+
+.cf-check-steps.is-fast .cf-label {
+  font-weight: 600;
+}
+
+.cf-swatch {
+  display: inline-block;
+  width: 1.6rem;
+  height: 0.65rem;
+  color: var(--text-heading);
+}
+
+.cf-direction {
+  flex: none;
+  align-self: center;
+  width: 0.55rem;
+  height: 0.8rem;
+}
+
+/* Narrow: systems stack, each with its node and cache side by side. Requests between
+   systems run down a rail at the left of the node column, labelled to its right. */
+.cf-down {
+  --cf-rail: calc(var(--cf-pad) + 2.85rem);
+}
+
+.cf-down .cf-system {
+  padding-left: var(--cf-rail);
+}
+
+.cf-down.is-cached .cf-node.is-app {
+  margin-right: 0;
+}
+
+.cf-down .cf-node.is-cache {
+  margin-left: 0;
+}
+
+.cf-down .cf-check {
+  align-items: center;
+  margin: 0;
+  padding: 0 var(--cf-arrow-gap);
+}
+
+.cf-down .cf-check-steps {
+  align-self: end;
+  padding: 0.7rem var(--cf-pad) 0.6rem 0.35rem;
+}
+
+/* The snapshot arrow leaves this system's cache upward, through its heading row. */
+.cf-down .cf-check-steps.is-crossed {
+  padding-right: 2.5rem;
+}
+
+.cf-down .cf-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: calc(var(--cf-pad) + 0.6rem) var(--cf-pad) 0.85rem var(--cf-rail);
+}
+
+.cf-down .cf-labels .cf-label {
+  padding-inline: 0;
+}
+
+.cf-down .cf-labels.is-crossed {
+  padding-right: 2.75rem;
+}
+
+.cf-down .cf-label.is-cache {
+  align-self: flex-end;
+  margin-top: 0.35rem;
+}
+
+.cf-down .cf-pair {
+  flex-direction: row;
+  justify-self: start;
+  margin: var(--cf-arrow-gap) 0 var(--cf-arrow-gap) calc(var(--cf-pad) + 0.6rem);
+}
+
+.cf-down .cf-pair.is-cache {
+  justify-self: end;
+  margin-left: 0;
+  margin-right: calc(var(--cf-pad) + 0.6rem);
+}
+
+@container (max-width: 679px) {
+  .cf-across {
+    display: none;
+  }
+
+  .cf-down {
+    display: grid;
+  }
+
+  .cf-body {
+    max-width: 30rem;
+  }
+}
+
+@container (max-width: 919px) {
+  .cf-flow.is-wide .cf-across {
+    display: none;
+  }
+
+  .cf-flow.is-wide .cf-down {
+    display: grid;
+  }
+
+  .cf-flow.is-wide .cf-body {
+    max-width: 30rem;
   }
 }
