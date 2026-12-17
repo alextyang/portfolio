@@ -5,7 +5,7 @@
   --background: #ffffff;
   --foreground: #171717;
 
-  --page-width: 650px;
+  --page-width: min(650px, var(--measure, 100%));
   --page-x-margin: 30px;
   --page-top: 125px;
 
@@ -54,7 +54,7 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: "Baskervville", serif;
+  font-family: var(--serif), serif;
   /* Baskervville defaults to old-style figures; use full-height lining numbers. */
   font-variant-numeric: lining-nums;
   font-optical-sizing: auto;
@@ -76,7 +76,7 @@ p {
 
 
 .sans {
-  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-family: var(--sans), sans-serif;
   font-weight: 225;
 }
 
@@ -156,17 +156,18 @@ h3 {
 }
 
 td {
-  font-family: "Atkinson Hyperlegible Next", sans-serif !important;
+  font-family: var(--sans), sans-serif !important;
   font-weight: 225;
 }
 
 th {
-  font-family: "Atkinson Hyperlegible Next", sans-serif !important;
+  font-family: var(--sans), sans-serif !important;
   font-weight: 475;
   white-space: nowrap;
 }
 
 code {
+  font-family: var(--mono), monospace;
   display: inline-block;
   font-size: 0.85rem;
   background-color: #f9f4ee;
@@ -180,11 +181,15 @@ code {
   /* The halftone breaks even a fully inked 1px rule into dashes. */
   --case-line-width: 2px;
   --case-line: var(--case-line-width) solid var(--text-light-large);
-  --case-radius: clamp(9px, 1.2vw, 14px);
-  --case-available: calc(100vw - 2 * var(--page-x-margin));
+  --case-radius: 14px;
+  --case-available: var(--figure-width);
   --case-width: min(1100px, var(--case-available));
-  --case-gap: clamp(1rem, 2vw, 1.75rem);
-  border-top: var(--case-line);
+  --case-gap: var(--grid-gap);
+}
+
+.case-rule {
+  height: 2px;
+  background: var(--text-light-large);
 }
 
 .case-body h1 {
@@ -269,7 +274,7 @@ code {
   height: 44px;
   margin-top: 0.125rem;
   color: var(--text-light-large);
-  font: 325 0.875rem/1 "Atkinson Hyperlegible Next", sans-serif;
+  font: 325 0.875rem/1 var(--sans), sans-serif;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -371,14 +376,14 @@ code {
 }
 
 .case-portrait {
-  max-width: var(--page-width);
+  max-width: var(--media-measure);
   margin-inline: auto;
 }
 
 .case-caption {
   max-width: var(--page-width);
   margin: 0.75rem auto 0;
-  font: 325 0.875rem/1.4 "Atkinson Hyperlegible Next", sans-serif;
+  font: 325 0.875rem/1.4 var(--sans), sans-serif;
   color: var(--text-light-large);
 }
 
@@ -435,7 +440,7 @@ code {
 /* A real border between cells survives the mirror; no background gradient.
    The two tracks and SplitHeading are retained even at phone width. */
 .case-columns {
-  --half-gap: clamp(1.25rem, 2.5vw, 2.5rem);
+  --half-gap: var(--column-pad);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: 2.25rem;
@@ -501,7 +506,6 @@ code {
 
 @media (max-width: 859px) {
   .case-body {
-    --case-available: calc(100vw - 2rem);
     --case-radius: 9px;
   }
 
@@ -642,7 +646,7 @@ code {
   white-space: nowrap;
   writing-mode: vertical-rl;
   padding: 1.5rem 0;
-  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-family: var(--sans), sans-serif;
   font-size: 0.8rem;
   font-weight: 400;
   letter-spacing: 0.04em;
@@ -716,7 +720,7 @@ code {
 .rf-chart,
 .rf-tallies,
 .rf-ledger-wrap {
-  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-family: var(--sans), sans-serif;
   font-weight: 325;
   color: var(--text-heading);
 }
@@ -771,7 +775,7 @@ code {
 }
 
 .rf-process-name {
-  font-family: "Baskervville", serif;
+  font-family: var(--serif), serif;
   font-size: 1.15rem;
   font-weight: 550;
 }
@@ -917,7 +921,7 @@ code {
   width: 3rem;
   height: 4.4rem;
   perspective: 18rem;
-  font-family: "Baskervville", serif;
+  font-family: var(--serif), serif;
   font-size: 3.1rem;
   font-weight: 500;
   color: var(--background);
@@ -986,7 +990,7 @@ code {
 }
 
 .rf-flip-colon {
-  font-family: "Baskervville", serif;
+  font-family: var(--serif), serif;
   font-size: 2.6rem;
   line-height: 4.4rem;
   font-weight: 500;
@@ -994,7 +998,7 @@ code {
 }
 
 .rf-flip-label {
-  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-family: var(--sans), sans-serif;
   font-size: 0.7rem;
   font-weight: 400;
   letter-spacing: 0.14em;
@@ -1026,7 +1030,7 @@ code {
 }
 
 .rf-tally-name {
-  font-family: "Baskervville", serif;
+  font-family: var(--serif), serif;
   font-size: 1.05rem;
   font-weight: 550;
 }
@@ -1089,7 +1093,7 @@ code {
 }
 
 .rf-ledger-count {
-  font-family: "Baskervville", serif;
+  font-family: var(--serif), serif;
   font-size: 3rem;
   line-height: 1;
   font-weight: 500;
@@ -1122,7 +1126,7 @@ code {
 }
 
 .rf-chart-title {
-  font-family: "Baskervville", serif;
+  font-family: var(--serif), serif;
   font-size: 1.05rem;
   font-style: italic;
 }
@@ -1463,7 +1467,7 @@ code {
   --cf-gutter: 13.5fr;
   --cf-arrow-gap: 4px;
   container-type: inline-size;
-  font-family: "Atkinson Hyperlegible Next", sans-serif;
+  font-family: var(--sans), sans-serif;
   font-weight: 325;
   color: var(--text-heading);
 }
@@ -1494,7 +1498,7 @@ code {
 .cf-system {
   align-self: start;
   padding: 0.7rem var(--cf-pad) 0.85rem;
-  font-family: "Baskervville", serif;
+  font-family: var(--serif), serif;
   font-size: 1.05rem;
   font-weight: 550;
   line-height: 1.2;
@@ -1583,7 +1587,7 @@ code {
   background-color: var(--text-heading);
   color: var(--background);
   text-align: center;
-  font-family: "Baskervville", serif;
+  font-family: var(--serif), serif;
   font-size: 0.85rem;
   font-weight: 600;
   font-variant-numeric: lining-nums;

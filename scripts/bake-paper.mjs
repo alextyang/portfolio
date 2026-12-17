@@ -84,3 +84,5 @@ try {
 } finally {
     await browser.close();
 }
+
+await import("./paper-tile.mjs");

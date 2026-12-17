@@ -72,12 +72,12 @@ export default async function Page({
                             <path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M9 14l-4 -4l4 -4" /><path d="M5 10h11a4 4 0 1 1 0 8h-1" />
                         </svg>
                     </div>
-                    <h2 className="opacity-40 inline-block group-hover:opacity-40 transition-opacity">Alexander Yang</h2>
+                    <h2 data-ink={c.slug + "-author"} className="opacity-40 inline-block group-hover:opacity-40 transition-opacity">Alexander Yang</h2>
                 </Link>
 
-                <h1 className="mt-2">{c.title}</h1>
-                <h2 className="mt-2 font-normal!">{c.subtitle}</h2>
-                <div className="mt-4.5! mb-7.5! grid grid-cols-2 opacity-60">
+                <h1 data-ink={c.slug + "-title"} className="mt-2">{c.title}</h1>
+                <h2 data-ink={c.slug + "-subtitle"} className="mt-2 font-normal!">{c.subtitle}</h2>
+                <div data-ink={c.slug + "-details"} className="mt-4.5! mb-7.5! grid grid-cols-2 opacity-60">
                     <p className=" sans small m-0!">{c.fieldDescription}</p>
                     <p className=" sans small m-0!">{c.affiliationDescription}</p>
                 </div>
@@ -105,10 +105,10 @@ export default async function Page({
                                 <path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M9 14l-4 -4l4 -4" /><path d="M5 10h11a4 4 0 1 1 0 8h-1" />
                             </svg>
                         </div>
-                        <h2 className="opacity-85 inline-block group-hover:opacity-100 transition-opacity">Return</h2>
+                        <h2 data-ink={c.slug + "-return"} className="opacity-85 inline-block group-hover:opacity-100 transition-opacity">Return</h2>
                     </Link>
                     <Link href="/">
-                        <h2 className="opacity-25 inline-block group-hover:opacity-40 transition-opacity">Alexander Yang</h2>
+                        <h2 data-ink={c.slug + "-footer"} className="opacity-25 inline-block group-hover:opacity-40 transition-opacity">Alexander Yang</h2>
                     </Link>
                 </div>
 

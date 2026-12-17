@@ -1,4 +1,7 @@
+import localFont from "next/font/local";
 import { Suspense } from "react";
+import { PRINT_ATOM_BASE } from "@/components/print/atomBase.mjs";
+import manifest from "@/components/print/atoms.json";
 import { SitePrintOverlay } from "@/components/print/PagePrintOverlay";
 import type { Metadata, Viewport } from "next";
 
@@ -6,8 +9,47 @@ import { createTheme, mantineHtmlProps, MantineProvider } from "@mantine/core";
 import '@mantine/core/styles.css';
 
 import "./globals.css";
+import "@/components/print/widths.css";
+import "@/components/print/atoms.css";
 import "@/components/print/print.css";
 
+
+const baskervville = localFont({
+  variable: "--serif",
+  adjustFontFallback: false,
+  preload: true,
+  src: [
+    { path: "./fonts/baskervville-normal.woff2", weight: "400 700", style: "normal" },
+    { path: "./fonts/baskervville-italic.woff2", weight: "400 700", style: "italic" },
+  ],
+});
+const atkinson = localFont({
+  variable: "--sans",
+  adjustFontFallback: false,
+  preload: true,
+  src: [
+    { path: "./fonts/atkinson-hyperlegible-next-normal.woff2", weight: "200 800", style: "normal" },
+    { path: "./fonts/atkinson-hyperlegible-next-italic.woff2", weight: "200 800", style: "italic" },
+  ],
+});
+const mono = localFont({
+  variable: "--mono",
+  adjustFontFallback: false,
+  preload: false,
+  src: [
+    { path: "./fonts/roboto-mono-normal.woff2", weight: "100 700", style: "normal" },
+    { path: "./fonts/roboto-mono-italic.woff2", weight: "100 700", style: "italic" },
+  ],
+});
+const lining = localFont({
+  variable: "--lining",
+  adjustFontFallback: false,
+  preload: true,
+  src: [
+    { path: "./fonts/lining-normal.ttf", weight: "400 700", style: "normal" },
+    { path: "./fonts/lining-italic.ttf", weight: "400 700", style: "italic" },
+  ],
+});
 
 const theme = createTheme({ defaultRadius: 0 });
 
@@ -50,24 +92,33 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+// An unstaged host must not make every browser issue dozens of 404s.
+// Probe one tiny real WebP server-side; cache successful checks in Next.
+// Stage the complete set before enabling. A single stale file still falls
+// back to DOM proof independently via img.decode().
+async function inkAvailable() {
+  if (!process.env.PRINT_ATOM_BASE) return false;
+  try {
+    const canary = manifest.atoms.name[0][4];
+    const response = await fetch(PRINT_ATOM_BASE + "/" + canary, {
+      next: { revalidate: 300 }, signal: AbortSignal.timeout(800),
+    });
+    return response.ok && response.headers.get("content-type")?.startsWith("image/webp");
+  } catch {
+    return false;
+  }
+}
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    // Print is always on, so render the flag with the page. React owns this
-    // element: if hydration fails and it re-renders the root, it strips any
-    // attribute a script added. Only the engine's startup fallback removes it.
-    <html lang="en" data-print="1" {...mantineHtmlProps}>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" />
-        <link href="https://fonts.googleapis.com/css2?family=Baskervville:ital,wght@0,400..700;1,400..700&family=Atkinson+Hyperlegible+Next:ital,wght@0,200..800;1,200..800&display=swap" rel="stylesheet" />
-      </head>
-      <body
-        className={`antialiased`}
-      >
+    <html lang="en" data-print="1" data-atoms={await inkAvailable() ? "" : undefined}
+      className={`${baskervville.variable} ${atkinson.variable} ${mono.variable} ${lining.variable}`}
+      {...mantineHtmlProps}>
+      <body className="antialiased">
         <Suspense fallback={null}><SitePrintOverlay /></Suspense>
         <MantineProvider theme={theme}>
           {children}

@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { nativeAtoms } from "./nativeAtoms";
 import { inkTables } from "./inkTables";
 import { setPrintMode, usePagePrintMode } from "./printMode";
 
@@ -10,6 +11,8 @@ const early = typeof document !== "undefined" && document.documentElement.hasAtt
     ? load() : null;
 
 export function SitePrintOverlay() {
+    // Atom decoding is independent of WebGL, including after startup failure.
+    useLayoutEffect(nativeAtoms, []);
     const enabled = usePagePrintMode();
     const router = useRouter();
     const path = usePathname();

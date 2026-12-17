@@ -34,7 +34,7 @@ export default function HomePageClient({
     const [subPage, setSubPage] = useState<SubPage | null>(() => normalizeSubPage(initialSubPageParam));
     const isAboutSubPage = subPage === "about";
     const renderer = usePagePrintRenderer();
-    // Single gate for the native movie, transparent bands, tint and intro.
+    // Single gate for the native movie and fixed panel tint.
     const preprinted = renderer === "software";
 
     useEffect(() => {
@@ -70,9 +70,9 @@ export default function HomePageClient({
     };
 
     return (
-        <div className={`relative flex flex-col min-h-screen overflow-x-clip items-center justify-start px-(--page-x-margin) ${isVideoMode ? "pt-0 sm:pt-(--page-top)" : "pt-(--page-top)"}`}>
+        <div data-home-page="" className={`relative flex flex-col min-h-screen overflow-x-clip items-center justify-start px-(--page-x-margin) ${isVideoMode ? "pt-0 sm:pt-(--page-top)" : "pt-(--page-top)"}`}>
             <PagePrintOverlay />
-            {renderer === null ? null : preprinted ? (
+            {process.env.NEXT_PUBLIC_BAKE_PRINT === "1" || renderer === null ? null : preprinted ? (
                 <PrintedHomeVideo visible={isVideoMode} />
             ) : (
                 <BackgroundVideoLoop
@@ -95,13 +95,13 @@ export default function HomePageClient({
                     />
                 </div>
                 <div id="landing-header-container" className="relative w-full bg-white/0">
-                    <LandingHeader printed={preprinted && isVideoMode} subPage={subPage} onSubPageChange={updateSubPage} />
+                    <LandingHeader subPage={subPage} onSubPageChange={updateSubPage} />
                 </div>
 
                 <main className="relative w-full mt-5 px-4 md:px-0">
                     <PosterGlyphCanvasHost>
-                        <p className="sans small mt-20! mb-0! flex items-center overflow-hidden"><span className="shrink-0 opacity-60">Developer @ Center Centre&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t-2 border-black" /></p>
-                        <p>
+                        <p data-ink="centre" className="sans small mt-20! mb-0! flex items-center overflow-hidden"><span className="shrink-0 opacity-60">Developer @ Center Centre&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t-2 border-black" /></p>
+                        <p data-ink="work">
                             I made the systems behind the business easier for the team to use and adapt as its needs changed.
                         </p>
 

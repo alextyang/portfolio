@@ -1,67 +1,49 @@
 import { NativeMedia } from "./nativeMedia";
 import { MediaColour } from "./mediaColour";
-import { PrintedIntro } from "./printedIntro";
-import { PageMirror, selectionRects } from "./pageMirror";
-import { intersect, pad, place, PrintBands, type Stats } from "./printBands";
+import { PageMirror } from "./pageMirror";
+import { printAtom } from "./atomPrinter";
+import { intersect, pad, place, type Stats } from "./printBands";
 import type { Layer, MediaBox, PrintGL } from "./printGL";
-import { clientRect, positionRect, VideoPlane, type Position } from "./videoPlane";
+import { positionRect, VideoPlane, type Position } from "./videoPlane";
 
-type Floating = { texture?: WebGLTexture; rect: DOMRect; dirty: boolean; mode: Position; z: number };
 type Region = { rect: DOMRect; fixed: boolean; video?: MediaBox };
-
-const changed = (a: DOMRect, b: DOMRect) =>
-    a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
 
 export class PrintLayers {
     private readonly mirror: PageMirror;
-    private readonly bands: PrintBands;
-    private readonly intro?: PrintedIntro;
     private readonly live: HTMLCanvasElement[] = [];
     private readonly visibility: IntersectionObserver;
-    private readonly floating = new Map<Element, Floating>();
     private readonly software = document.documentElement.dataset.printGl === "software";
     private readonly posters = new Map<HTMLVideoElement, { canvas: HTMLCanvasElement; src: string; time: number }>();
     private readonly videos = new Map<HTMLVideoElement, VideoPlane>();
     private readonly bounds = new WeakMap<Element, DOMRect>();
-    private readonly targets = new Set<Element>();
-    private owners = new WeakMap<Element, Element>();
-    private selected: DOMRect[] = [];
+    private readonly stills = new Map<HTMLImageElement, HTMLCanvasElement | null>();
+    private readonly dirty = new Set<HTMLImageElement>();
+    private white?: WebGLTexture;
     private rescan = true;
     private colour?: MediaColour;
     private readonly native?: NativeMedia;
-    private readonly foreground = !!document.querySelector('[data-print-movie="visible"]');
-    private followsViewport = false;
+    private readonly pending = new Set<HTMLElement>();
+    private disposed = false;
 
-    constructor(
-        private gpu: PrintGL, private wake: () => void, private host: HTMLElement,
-        width: number, private height: number, private dpr: number,
-    ) {
-        if (gpu.atlas && dpr === 2) {
-            this.native = new NativeMedia(host, gpu.atlas, wake);
-        }
+    constructor(private gpu: PrintGL, private wake: () => void, private host: HTMLElement, private dpr: number) {
+        if (gpu.atlas && dpr === 2) this.native = new NativeMedia(host, wake);
         this.mirror = new PageMirror(this.invalidate, this.native);
-        if (this.foreground) this.intro = new PrintedIntro(host, gpu, this.mirror, dpr);
-        this.bands = new PrintBands(host, this.mirror, gpu, width, height, dpr, this.foreground);
-        // Off-screen video stops requesting decoder callbacks. Wake once on
-        // entry/exit instead of polling every video on every scroll event.
-        this.visibility = new IntersectionObserver(wake);
+        this.visibility = new IntersectionObserver(changes => {
+            for (const { target, isIntersecting } of changes) {
+                if (target instanceof HTMLImageElement && isIntersecting) this.dirty.add(target);
+            }
+            this.wake();
+        }, { rootMargin: "100% 0px" });
     }
 
     scroll() {
         this.colour?.scroll();
-        if (this.followsViewport) this.wake();
-    }
-
-    warm(stats: Stats, until: number, direction = 0) {
-        const work = this.bands.warm(stats, until, direction);
-        // Unpublished strips are not inputs to the live composite.
-        if (work === "published" && this.live.length) this.wake();
-        return !!work;
+        if (this.videos.size) this.wake();
     }
 
     invalidate = (element: Element) => {
         if (!element.isConnected || this.host.contains(element)) return;
-        this.targets.add(element);
+        if (element instanceof HTMLImageElement && element.hasAttribute("data-print-figure")) this.dirty.add(element);
         this.wake();
     };
 
@@ -70,96 +52,62 @@ export class PrintLayers {
         this.wake();
     };
 
-    selection = () => {
-        const next = selectionRects().map(r => new DOMRect(r.x + scrollX, r.y + scrollY, r.width, r.height));
-        for (const rect of [...this.selected, ...next]) this.bands.damage(pad(rect, 2));
-        for (const layer of this.floating.values()) layer.dirty = true;
-        this.selected = next;
-        this.wake();
-    };
-
-    private measure(element: Element, force: boolean) {
-        const owner = this.owners.get(element);
-        const layer = owner && this.floating.get(owner);
-        if (layer) {
-            if (force) layer.dirty = true;
-            return;
-        }
-        const old = this.bounds.get(element);
-        const rect = positionRect(element, "document");
-        // display:none elements have a zero client rect. Adding scrollY to
-        // that rect on a lazy-load rescan must not damage the viewport edge.
-        if (!rect.width && !rect.height) {
-            if (old) this.bands.damage(pad(old, 5));
-            this.bounds.delete(element);
-            return;
-        }
-        // PageMirror reports nested changes on the embedding frame. Its
-        // contents are clipped to the box; damage adds the filter halo and
-        // intersects it with each cached band. Moves still need both boxes.
-        if (force && element instanceof HTMLIFrameElement && old && !changed(old, rect)) {
-            this.bands.damage(rect);
-            return;
-        }
-        if (old && !force && old.x === rect.x && old.y === rect.y && old.width === rect.width &&
-            old.height > this.height && rect.height > this.height && old.height !== rect.height) {
-            // A lazy image can lengthen the entire article. Its children are
-            // measured separately; don't upload every band of an unchanged wrapper.
-            const edge = Math.min(old.bottom, rect.bottom);
-            this.bands.damage(pad(new DOMRect(rect.x, edge, rect.width, Math.abs(old.height - rect.height)), 8));
-            this.bounds.set(element, rect);
-        } else if (force || !old || changed(old, rect)) {
-            const inset = element.hasAttribute("data-print-src") ? 26 : 5;
-            if (old) this.bands.damage(pad(old, inset));
-            this.bands.damage(pad(rect, inset));
-            this.bounds.set(element, rect);
+    // Print only a failed geometry check, never its parent or neighbours.
+    // The source remains visible until every SVG and the final ink decode.
+    private async mismatch(el: HTMLElement) {
+        if (this.software || this.pending.has(el) || !el.isConnected) return;
+        this.pending.add(el);
+        const { width, height } = el.getBoundingClientRect();
+        const content = el.textContent;
+        try {
+            let ink = printAtom(el, this.mirror, this.gpu);
+            if (await this.mirror.imagesReady()) {
+                if (this.disposed || !el.isConnected) return;
+                ink = printAtom(el, this.mirror, this.gpu);
+            }
+            const img = new Image();
+            img.src = ink.toDataURL();
+            await img.decode();
+            const now = el.getBoundingClientRect();
+            if (!this.disposed && el.isConnected && el.hasAttribute("data-ink-mismatch") &&
+                el.textContent === content && now.width === width && now.height === height) {
+                el.style.setProperty("--live-ink", "url(" + img.src + ")");
+                el.dataset.inkReady = "live";
+            }
+        } catch { /* Proof is a complete fallback, even on context loss. */ }
+        finally {
+            this.pending.delete(el);
+            if (!this.disposed && el.isConnected && el.textContent !== content) this.wake();
         }
     }
 
-    // Index positioning on layout changes, never on a scroll. Keep ordinary
-    // page content in document space. Lift portal tooltips above moving media.
     private inspect() {
-        this.mirror.syncFrames(document.body);
-        this.bands.bottom = document.documentElement.scrollHeight;
-        // Include the intro's overflow clip and the whole line that reflows
-        // with the rotating phrase, not just each animated word.
-        // Only the native movie uses separate static word surfaces.
-        const intro = !this.foreground && document.querySelector('[data-slot="writing-text"]')?.closest("p")?.parentElement;
-        const roots = this.mirror.separate;
-        roots.clear();
-        this.owners = new WeakMap();
-        for (const element of document.body.querySelectorAll("*")) {
-            if (this.host.contains(element) || element.matches("script, style, source, canvas, noscript, [data-print-colour], [data-print-colour] *")) continue;
-            if (element.closest("[data-print-movie]")) continue;
-            const style = getComputedStyle(element);
-            const parent = element.parentElement && this.owners.get(element.parentElement);
-            if (parent) this.owners.set(element, parent);
-            else if (element === intro || style.position === "fixed" || style.position === "sticky" || element.getAttribute("role") === "tooltip") {
-                const mode = style.position === "fixed" || style.position === "sticky" ? style.position : "document";
-                const box = positionRect(element, mode);
-                if (box.width && box.height) {
-                    roots.add(element);
-                    this.visibility.observe(element);
-                    this.owners.set(element, element);
-                    const prior = this.floating.get(element);
-                    const z = parseInt(style.zIndex) || 0;
-                    if (!prior || changed(prior.rect, box) || prior.mode !== mode) {
-                        if (prior?.texture) this.gpu.release(prior.texture);
-                        this.floating.set(element, { rect: box, dirty: true, mode, z });
-                    } else prior.z = z;
+        for (const el of document.querySelectorAll<HTMLImageElement | HTMLVideoElement>(
+            ".case-image img[data-print-figure], .case-video video, [data-home-page] video")) {
+            const rect = positionRect(el, "document");
+            const old = this.bounds.get(el);
+            if (rect.width && rect.height) this.bounds.set(el, rect);
+            else this.bounds.delete(el);
+            if (el instanceof HTMLVideoElement) {
+                if (!this.videos.has(el)) {
+                    this.visibility.observe(el);
+                    this.videos.set(el, new VideoPlane(el, this.gpu, this.wake));
                 }
-            }
-            this.measure(element, false);
-            if (element instanceof HTMLVideoElement && !this.videos.has(element)) {
-                this.visibility.observe(element);
-                this.videos.set(element, new VideoPlane(element, this.gpu, this.wake));
+            } else {
+                if (!this.stills.has(el)) {
+                    this.stills.set(el, null);
+                    this.visibility.observe(el);
+                }
+                if (!old || old.width !== rect.width || old.height !== rect.height ||
+                    old.x !== rect.x || old.y !== rect.y) this.dirty.add(el);
             }
         }
-        for (const [root, layer] of this.floating) {
-            if (!roots.has(root)) {
-                if (layer.texture) this.gpu.release(layer.texture);
-                this.visibility.unobserve(root);
-                this.floating.delete(root);
+        for (const [source, canvas] of this.stills) {
+            if (!source.isConnected || !this.bounds.has(source)) {
+                this.visibility.unobserve(source);
+                canvas?.remove();
+                this.stills.delete(source);
+                this.dirty.delete(source);
             }
         }
         for (const [source, video] of this.videos) {
@@ -176,95 +124,54 @@ export class PrintLayers {
         this.rescan = false;
     }
 
-    private repaint(layer: Floating, root: Element, stats: Stats) {
-        if (!layer.dirty && layer.texture) return layer.texture;
-        const t = performance.now(), dpr = this.dpr;
-        if (!layer.texture) {
-            layer.texture = this.gpu.texture();
-            this.gpu.allocate(layer.texture, Math.ceil(layer.rect.width * dpr), Math.ceil(layer.rect.height * dpr));
+    // The original sharp pass remains for unmatched media and inspector
+    // crops, but a matched plate never needs a WebGL output or page band.
+    private still(source: HTMLImageElement, stats: Stats) {
+        const rect = this.bounds.get(source);
+        if (!rect || rect.bottom < scrollY - innerHeight || rect.top > scrollY + 2 * innerHeight) return;
+        const d = this.dpr, figures: MediaBox[] = [];
+        const image = this.mirror.paint({
+            left: rect.x - scrollX, top: rect.y - scrollY, width: rect.width, height: rect.height, dpr: d,
+        }, source, figures);
+        const old = this.stills.get(source);
+        if (!figures.length) return;
+        if (figures[0].native) {
+            old?.remove();
+            this.stills.set(source, null);
+            return;
         }
-        const client = clientRect(root, layer.rect, layer.mode);
-        const canvas = this.mirror.paint({
-            left: client.left, top: client.top,
-            width: Math.ceil(layer.rect.width * dpr) / dpr,
-            height: Math.ceil(layer.rect.height * dpr) / dpr, dpr,
-        }, root);
-        stats.bytesUploaded += this.gpu.patch(layer.texture, 0, 0, canvas);
-        stats.tilesPainted++;
-        stats.mirrorMs += performance.now() - t;
-        layer.dirty = false;
-        return layer.texture;
+        const canvas = old ?? document.createElement("canvas");
+        canvas.dataset.printStill = "";
+        canvas.style.borderRadius = getComputedStyle(source).borderTopLeftRadius;
+        place(canvas, rect, d);
+        const texture = this.gpu.texture();
+        try {
+            this.gpu.allocate(texture, image.width, image.height);
+            stats.bytesUploaded += this.gpu.patch(texture, 0, 0, image);
+            this.gpu.draw([{ texture, rect }], rect, d, canvas, { figures });
+            stats.livePrinted++;
+            if (!old) this.host.append(canvas);
+            this.stills.set(source, canvas);
+        } finally {
+            this.gpu.release(texture);
+        }
     }
 
-    render(stats: Stats, animations: Set<Element>, entering: boolean) {
-        for (const element of animations) this.targets.add(element);
-        const indexing = this.rescan || this.targets.size;
-        if (indexing) {
-            const t = performance.now();
-            if (this.rescan) this.inspect();
-            for (const target of this.targets) {
-                if (!target.isConnected) continue;
-                if (target === document.body) {
-                    this.bands.damage(new DOMRect(0, 0, innerWidth, this.bands.bottom));
-                } else {
-                    const layer = this.floating.get(target);
-                    if (layer) {
-                        const box = positionRect(target, layer.mode);
-                        if (box.width && box.height && changed(layer.rect, box)) {
-                            if (layer.texture) this.gpu.release(layer.texture);
-                            layer.texture = undefined;
-                            layer.rect = box;
-                        }
-                    }
-                    this.measure(target, true);
-                }
+    render(stats: Stats) {
+        const measuring = this.rescan;
+        if (measuring) this.inspect();
+        for (const source of this.dirty) this.still(source, stats);
+        this.dirty.clear();
+        if (!this.software) {
+            for (const el of document.querySelectorAll<HTMLElement>("[data-ink-mismatch]:not([data-ink-ready])")) {
+                void this.mismatch(el);
             }
-            this.targets.clear();
-            this.intro?.sync(stats);
-            for (const [source, video] of this.videos) {
-                const owner = this.owners.get(source);
-                const layer = owner && this.floating.get(owner);
-                video.measure(layer?.mode ?? "document", layer?.z ?? 0);
-            }
-            stats.mirrorMs += performance.now() - t;
         }
-
-        this.bands.render(stats, entering);
-        if (this.floating.size || this.videos.size || this.live.length) return this.renderLive(stats);
-        return false;
-    }
-
-    snapshot(ctx: CanvasRenderingContext2D, x: number, y: number) {
-        ctx.save();
-        ctx.scale(this.dpr, this.dpr);
-        ctx.translate(-x, -y);
-        this.native?.snapshot(ctx, y);
-        const paper = getComputedStyle(document.documentElement).getPropertyValue("--print-paper");
-        for (const video of this.videos.keys()) {
-            const box = this.bounds.get(video);
-            if (!box || box.bottom <= y || box.top >= y + innerHeight || video.readyState < 2 ||
-                !video.matches(".case-video video")) continue;
-            const style = getComputedStyle(video);
-            if (!Number(style.opacity)) continue;
-            const layer = document.createElement("canvas");
-            layer.width = Math.max(1, Math.ceil(box.width * this.dpr));
-            layer.height = Math.max(1, Math.ceil(box.height * this.dpr));
-            const lc = layer.getContext("2d")!;
-            lc.fillStyle = "white";
-            lc.fillRect(0, 0, layer.width, layer.height);
-            lc.drawImage(video, 0, 0, layer.width, layer.height);
-            lc.globalCompositeOperation = "multiply";
-            lc.fillStyle = paper;
-            lc.fillRect(0, 0, layer.width, layer.height);
-            ctx.save();
-            ctx.globalAlpha = Number(style.opacity);
-            ctx.beginPath();
-            ctx.roundRect(box.x, box.y, box.width, box.height, parseFloat(style.borderTopLeftRadius) || 0);
-            ctx.clip();
-            ctx.drawImage(layer, box.x, box.y, box.width, box.height);
-            ctx.restore();
+        for (const [source, video] of this.videos) {
+            const home = !source.matches(".case-video video");
+            if (home || measuring) video.measure(home ? "fixed" : "document", home ? -20 : 0);
         }
-        ctx.restore();
+        if (this.videos.size || this.live.length) this.renderLive(stats);
     }
 
     private dropPoster(source: HTMLVideoElement) {
@@ -305,10 +212,6 @@ export class PrintLayers {
         stats.livePrinted++;
     }
 
-    // The panel's backdrop-filter, which the DOM mirror cannot paint: blur the
-    // video behind it, at the radius the stylesheet asks for, with the panel's
-    // rounded corners, clipping and current opacity. The panel's own tint is
-    // still printed from the mirror above this layer.
     private frost(behind: (Layer & { z: number })[], stats: Stats) {
         const t = performance.now();
         const element = document.querySelector("[data-print-glass]");
@@ -359,7 +262,8 @@ export class PrintLayers {
             const right = Math.ceil(rect.right * d), bottom = Math.ceil(rect.bottom * d);
             const region = new DOMRect(x / d, y / d, (right - x) / d, (bottom - y) / d);
             // The two crossfading videos occupy one output rectangle.
-            if (regions.some(r => !changed(r.rect, region))) return;
+            if (regions.some(({rect: a}) => a.x === region.x && a.y === region.y &&
+                a.width === region.width && a.height === region.height)) return;
             if (video && mode === "fixed" && box.left <= 0 && box.top <= 0 &&
                 box.right >= viewport.right && box.bottom >= viewport.bottom) {
                 fullVideo = regions.length;
@@ -371,14 +275,6 @@ export class PrintLayers {
                 } : undefined,
             });
         };
-        for (const [root, layer] of this.floating) {
-            const rect = clientRect(root, layer.rect, layer.mode);
-            if (!intersect(rect, viewport)) continue;
-            // The About player has a white full-screen backing even when
-            // paused/hidden. It is already the composite pass clear colour.
-            if (layer.z < 0 && root.querySelector("video") && getComputedStyle(root).backgroundColor === "rgb(255, 255, 255)") continue;
-            add({ rect, texture: this.repaint(layer, root, stats) }, layer.z, layer.mode);
-        }
         const behind: (Layer & { z: number })[] = [];
         for (const [source, video] of this.videos) {
             const bounds = this.bounds.get(source);
@@ -394,20 +290,29 @@ export class PrintLayers {
             this.dropPoster(source);
             const layer = video.draw(stats);
             if (!layer) continue;
-            const owner = this.owners.get(source);
-            const mode = owner && this.floating.get(owner)?.mode;
-            add(layer, video.z, mode ?? "document", source);
-            if (!source.matches(".case-video video")) behind.push(inputs[inputs.length - 1]);
+            const mode = source.matches(".case-video video") ? "document" : "fixed";
+            add(layer, video.z, mode, source);
+            if (mode === "fixed") behind.push(inputs[inputs.length - 1]);
         }
         const glass = fullVideo >= 0 && behind.length ? this.frost(behind, stats) : undefined;
-        if (glass) inputs.push(glass);
-        this.followsViewport = regions.some(r => r.fixed);
-        if (regions.length) {
-            // Preserve translucent backgrounds, negative-z video and portal
-            // ordering. Each output includes intersecting planes only.
-            inputs.unshift(...this.bands.sources().map(layer => ({ ...layer, z: 0 })));
-            inputs.sort((a, b) => a.z - b.z);
+        if (glass) {
+            inputs.push(glass);
+            // White tint belongs inside the print pass, after the blur but
+            // before the screen. A one-pixel source replaces the old bands.
+            if (!this.white) {
+                const white = document.createElement("canvas");
+                white.width = white.height = 1;
+                const ctx = white.getContext("2d")!;
+                ctx.fillStyle = "white";
+                ctx.fillRect(0, 0, 1, 1);
+                this.white = this.gpu.texture();
+                this.gpu.allocate(this.white, 1, 1);
+                this.gpu.patch(this.white, 0, 0, white);
+            }
+            inputs.push({ ...glass, texture: this.white, opacity: glass.opacity * 0.8, z: glass.z + 0.1 });
         }
+        inputs.sort((a, b) => a.z - b.z);
+        this.host.toggleAttribute("data-video-ready", fullVideo >= 0);
         // Each live output is an opaque print of ALL intersecting inputs.
         // A later fixed viewport print completely covers earlier canvases.
         // Keep their animated inputs above, but avoid printing twice and
@@ -433,13 +338,14 @@ export class PrintLayers {
     }
 
     dispose() {
+        this.disposed = true;
         this.colour?.dispose();
         this.visibility.disconnect();
         this.native?.dispose();
-        this.intro?.dispose();
-        this.bands.dispose();
-        for (const layer of this.floating.values()) if (layer.texture) this.gpu.release(layer.texture);
+        this.host.removeAttribute("data-video-ready");
+        if (this.white) this.gpu.release(this.white);
         for (const canvas of this.live) canvas.remove();
+        for (const canvas of this.stills.values()) canvas?.remove();
         for (const { canvas } of this.posters.values()) canvas.remove();
         for (const video of this.videos.values()) video.dispose();
         this.mirror.dispose();

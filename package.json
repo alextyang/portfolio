@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "bake:print": "node scripts/bake-print.mjs",
     "bake:video": "node scripts/bake-video.mjs",
     "bake:riso": "node --experimental-strip-types scripts/bake-riso.mjs",
     "bake:case-video": "node --experimental-strip-types scripts/bake-case-video.mjs",

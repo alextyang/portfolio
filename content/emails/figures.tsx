@@ -1,3 +1,4 @@
+import { inkKey } from "@/components/print/inkKey";
 import { CaseImage, CaseVideo } from "@/content/shared/figures";
 import { SegmentedContent } from "@/components/content/segmentedContent";
 import { ActiveWorkChart, FreedTimeLedger, HoursSavedClock, IssueRateChart, QaTallyChart, UrgentTurnaroundChart } from "./resultsFigures";
@@ -8,7 +9,7 @@ function captioned(media: React.ReactNode) {
         return (
             <>
                 {media}
-                <figcaption className="case-caption">{caption}</figcaption>
+                <figcaption data-ink={inkKey(caption)} className="case-caption">{caption}</figcaption>
             </>
         );
     };
@@ -24,7 +25,7 @@ const figures = {
                 <CaseImage src="/case/emails/calendar-sot-sheet-win.png" width={1944} height={1798} alt="Course session calendar spreadsheet" />
                 <CaseImage src="/case/emails/email-scheduling-checklist.png" width={2085} height={2419} alt="Email scheduling rules and checklist" />
             </div>
-            <figcaption className="case-caption">
+            <figcaption data-ink={inkKey(caption)} className="case-caption">
                 <span className="hidden lg:block">{caption}</span>
                 <span className="lg:hidden">{mobileCaption || caption}</span>
             </figcaption>
@@ -64,11 +65,11 @@ const figures = {
         <SegmentedContent labels={["Template-ized Design", "Variable System Documentation"]} segments={[
             <div key="dynamic-template-simple">
                 <CaseImage src="/case/emails/dynamic-template-simple.png" width={1290} height={2244} alt="Stripo design with template variables" />
-                <p className="case-caption">{caption.split("_")[0]}</p>
+                <p data-ink={inkKey(caption + "-0")} className="case-caption">{caption.split("_")[0]}</p>
             </div>,
             <div key="eta-variables-doc">
                 <CaseImage src="/case/emails/eta-variables-doc.png" width={1847} height={5359} alt="Variable system reference" />
-                <p className="case-caption">{caption.split("_")[1]}</p>
+                <p data-ink={inkKey(caption + "-1")} className="case-caption">{caption.split("_")[1]}</p>
             </div>,
         ]} />
     ),
@@ -76,18 +77,18 @@ const figures = {
         <SegmentedContent labels={["Transactional Template", "Marketing Template"]} segments={[
             <div key="dynamic-template-transactional">
                 <CaseImage src="/case/emails/dynamic-template-transactional.png" width={931} height={1659} alt="Transactional email template" />
-                <p className="case-caption">{caption.split("_")[0]}</p>
+                <p data-ink={inkKey(caption + "-0")} className="case-caption">{caption.split("_")[0]}</p>
             </div>,
             <div key="dynamic-template-marketing">
                 <CaseImage src="/case/emails/dynamic-template-marketing.png" width={1900} height={650} alt="Marketing email template" />
-                <p className="case-caption">{caption.split("_")[1]}</p>
+                <p data-ink={inkKey(caption + "-1")} className="case-caption">{caption.split("_")[1]}</p>
             </div>,
         ]} />
     ),
     "Transformation documentation": (caption: string) => (
         <>
             <CaseImage src="/case/emails/eta-transformation-doc.png" width={1588} height={2419} alt="Template transformation reference" />
-            <figcaption className="case-caption">{caption.split("_")[0]}</figcaption>
+            <figcaption data-ink={inkKey(caption + "-0")} className="case-caption">{caption.split("_")[0]}</figcaption>
         </>
     ),
     "Variable fill demonstration": captioned(
@@ -97,11 +98,11 @@ const figures = {
         <SegmentedContent labels={["Settings Config", "Settings Documentation"]} segments={[
             <div key="eta-value-config">
                 <CaseImage src="/case/emails/eta-value-config.png" width={2292} height={1464} alt="Program settings configuration code" dark />
-                <p className="case-caption">{caption.split("_")[0]}</p>
+                <p data-ink={inkKey(caption + "-0")} className="case-caption">{caption.split("_")[0]}</p>
             </div>,
             <div key="eta-value-config-docs">
                 <CaseImage src="/case/emails/eta-value-config-docs.png" width={1663} height={3598} alt="Program settings documentation" />
-                <p className="case-caption">{caption.split("_")[1]}</p>
+                <p data-ink={inkKey(caption + "-1")} className="case-caption">{caption.split("_")[1]}</p>
             </div>,
         ]} />
     ),
@@ -150,35 +151,35 @@ const figures = {
                 <div className="case-stack">
                     <figure>
                         <CaseImage src="/case/emails/eta-demo-edit-popup.png" width={1560} height={520} alt="Warning about conflicting local and exported versions" />
-                        <figcaption className="case-caption">A warning system to prevent local & exported versions from conflicting.</figcaption>
+                        <figcaption data-ink="caption-warning" className="case-caption">A warning system to prevent local & exported versions from conflicting.</figcaption>
                     </figure>
                     <figure>
                         <CaseVideo src="/case/emails/eta-demo-publisher.mp4" width={1326} height={1106} />
-                        <figcaption className="case-caption">Features of the publishing process: undo, smart links, and polling.</figcaption>
+                        <figcaption data-ink="caption-of" className="case-caption">Features of the publishing process: undo, smart links, and polling.</figcaption>
                     </figure>
                 </div>
                 <figure>
                     <CaseVideo src="/case/emails/eta-demo-dynamic-form.mp4" width={884} height={1944} />
-                    <figcaption className="case-caption">Dynamically-generated template form.</figcaption>
+                    <figcaption data-ink="caption-template" className="case-caption">Dynamically-generated template form.</figcaption>
                 </figure>
             </div>
             <figure>
                 <CaseVideo src="/case/emails/eta-demo-html-editor.mp4" width={3260} height={2052} />
-                <figcaption className="case-caption">Built-in HTML editor for one-time adjustments to template styles or layout.</figcaption>
+                <figcaption data-ink="caption-html" className="case-caption">Built-in HTML editor for one-time adjustments to template styles or layout.</figcaption>
             </figure>
             <div className="case-pair case-tool-secondary">
                 <figure>
                     <CaseVideo src="/case/emails/eta-demo-email-saves.mp4" width={598} height={1138} />
-                    <figcaption className="case-caption">In-progress emails in sidebar.</figcaption>
+                    <figcaption data-ink="caption-emails" className="case-caption">In-progress emails in sidebar.</figcaption>
                 </figure>
                 <div className="case-stack">
                     <figure>
                         <CaseVideo src="/case/emails/eta-demo-email-card.mp4" width={1298} height={760} />
-                        <figcaption className="case-caption">Quick-access card for manual fallbacks during publishing.</figcaption>
+                        <figcaption data-ink="caption-card" className="case-caption">Quick-access card for manual fallbacks during publishing.</figcaption>
                     </figure>
                     <figure>
                         <CaseVideo src="/case/emails/eta-demo-schedule-entry.mp4" width={1198} height={250} />
-                        <figcaption className="case-caption">Email-session entry in schedule, with calendar and participant notes integration.</figcaption>
+                        <figcaption data-ink="caption-entry" className="case-caption">Email-session entry in schedule, with calendar and participant notes integration.</figcaption>
                     </figure>
                 </div>
             </div>
@@ -188,19 +189,19 @@ const figures = {
         <div className="case-pair">
             <figure>
                 <CaseVideo src="/case/emails/backlog-bundle-navigation.mp4" width={2484} height={2142} />
-                <figcaption className="case-caption">A bundled-course product, launched with a brand-new data driven website and navigation design.</figcaption>
+                <figcaption data-ink="caption-bundledcourse" className="case-caption">A bundled-course product, launched with a brand-new data driven website and navigation design.</figcaption>
             </figure>
             <figure>
                 <CaseImage src="/case/emails/backlog-redesign.png" width={2482} height={2240} alt="Leadership course landing page" />
-                <figcaption className="case-caption">A re-designed landing page with new branding for our flagship 16-week leadership course.</figcaption>
+                <figcaption data-ink="caption-redesigned" className="case-caption">A re-designed landing page with new branding for our flagship 16-week leadership course.</figcaption>
             </figure>
             <figure>
                 <CaseImage src="/case/emails/backlog-footer.png" width={2066} height={1768} alt="Center Centre program navigation in the site footer" />
-                <figcaption className="case-caption">An new universal footer, providing a newly succinct map of Center Centre programs.</figcaption>
+                <figcaption data-ink="caption-new" className="case-caption">An new universal footer, providing a newly succinct map of Center Centre programs.</figcaption>
             </figure>
             <figure>
                 <CaseVideo src="/case/emails/backlog-speaking.mp4" width={2138} height={1392} />
-                <figcaption className="case-caption">Call to actions on a new website that explores corporate-oriented services in detail, a key profit driver.</figcaption>
+                <figcaption data-ink="caption-to" className="case-caption">Call to actions on a new website that explores corporate-oriented services in detail, a key profit driver.</figcaption>
             </figure>
         </div>
     ),

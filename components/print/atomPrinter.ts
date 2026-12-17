@@ -1,0 +1,26 @@
+import type { PageMirror } from "./pageMirror";
+import type { PrintGL } from "./printGL";
+
+// The source includes whitespace around the box for outside list markers,
+// rules, descenders and the reconstruction kernel. Coordinates are local:
+// moving an article down the page must not change a single byte of its ink.
+export function printAtom(el: HTMLElement, mirror: PageMirror, gpu: PrintGL) {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const gutter = el.matches("ul,ol") ? 28 : 4;
+    const w = Math.round((width + gutter + 4) * 2);
+    const h = Math.round((height + 8) * 2);
+    const rect = new DOMRect(0, 0, w / 2, h / 2);
+    const src = mirror.paint({ left: left - gutter, top: top - 4, width: w / 2, height: h / 2, dpr: 2 }, el);
+    const texture = gpu.texture();
+    const ink = document.createElement("canvas");
+    ink.width = w;
+    ink.height = h;
+    try {
+        gpu.allocate(texture, w, h);
+        gpu.patch(texture, 0, 0, src);
+        gpu.draw([{ texture, rect }], rect, 2, ink, { atom: true });
+        return ink;
+    } finally {
+        gpu.release(texture);
+    }
+}

@@ -1,6 +1,7 @@
 export const plateFragment = /* glsl */ `
     precision highp float;
     uniform sampler2D uMirror;
+    uniform bool uAtom;
     uniform vec2 uGrid;
     uniform vec2 uGridOrigin;
 
@@ -75,6 +76,12 @@ export const plateFragment = /* glsl */ `
         // Only an all-white texel is bare paper. R keeps the original screen;
         // A thins the old 78% paper screen and random specks by a quarter.
         float white = step(1.0, mn);
+        // Blank grain belongs to the shared tile, never to the transparent
+        // margin of a block. Keep neighbouring taps for edge reconstruction.
+        if (uAtom && white > 0.5) {
+            gl_FragColor = vec4(0.0, 0.0, 1.0, 0.0);
+            return;
+        }
         vec2 grain = vec2(1.0, mix(1.0, 0.78 * 0.75, white));
         vec2 ink = step(vec2(threshold), (d + jitter) * grain);
         if (d < 0.08) {

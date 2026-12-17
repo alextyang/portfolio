@@ -67,6 +67,9 @@ export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: 
                 pan(box, detail, dx * box.clientWidth / 2, dy * box.clientHeight / 2);
             }}
         >
+            <noscript>
+                <Image src={src} width={width} height={height} alt={alt} unoptimized />
+            </noscript>
             <Image src={print ? spacer : src} data-figure-src={src} width={width} height={height} alt={alt} unoptimized draggable={false}
                 data-print-figure={dark ? "reverse" : "paper"}
                 style={detail ? { objectFit: "none", objectPosition: `${detail.x * 100}% ${detail.y * 100}%` } : undefined} />

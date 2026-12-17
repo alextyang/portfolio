@@ -1,50 +1,34 @@
-/* Never depend on the GPU to hide the source document. Keep the source
-   hit-testable, including when the print context is being restored. */
-html[data-print] {
-  /* The printed paper as seen, not the shader's base colour (238, 239, 243):
-     the halftone speckle darkens blank paper to a mean of about
-     rgb(236.6, 237.7, 242.3) at any pixel ratio. Every edge the print does not
-     reach (overscroll, Safari's tinted toolbars) must match that mean. Keep
-     in step with themeColor in app/layout.tsx. */
+/* First paint, scrolling and overscroll share a real document background.
+   This is the decoded gain plane of paper.webp, not a second noise field. */
+html {
   --print-paper: rgb(237, 238, 242);
-  /* Mobile toolbars float over the page and resize it as they collapse, so
-     the cover reaches this far past the layout viewport on both ends. */
-  --print-bleed: 240px;
-  background: var(--print-paper);
+  --media-paper: url("./paper-tile.webp");
+  --proof: rgb(45 56 138);
+  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px repeat scroll;
 }
 
-html[data-print] body > :not([data-page-print-overlay], [data-case-page]) {
-  isolation: isolate;
-}
-
-/* Size the overlay from the real document, not its tiles. In particular,
-   a partially filled final band must never increase the page's scrollHeight. */
-html[data-print] body {
+html body {
   position: relative;
-  background: var(--print-paper);
+  background: transparent;
 }
+
+html:not([data-bake-ink]) body {
+  --foreground: var(--proof);
+  --text-copy: var(--proof);
+  --text-heading: var(--proof);
+  --text-light: rgb(45 56 138 / 66%);
+  --text-light-large: rgb(45 56 138 / 76%);
+  --border-color: rgb(45 56 138 / 18%);
+  --underline-color-inline: rgb(45 56 138 / 52%);
+  --background: var(--print-paper);
+}
+
+[data-bake-ink] .case-carousel-slide.is-inactive { display: block }
+[data-video-entry]:not([data-entered]) { height: 28px }
 
 [data-page-print-overlay] {
   inset: 0;
-}
-
-html[data-print]::after,
-[data-page-print-overlay] {
   pointer-events: none;
-}
-
-/* Taller than the viewport on purpose: iOS Safari draws the page under its
-   translucent toolbars and sizes fixed boxes late while they collapse, so an
-   exact inset: 0 leaves a strip of raw page there. */
-html[data-print]::after {
-  content: "";
-  position: fixed;
-  inset: calc(-1 * var(--print-bleed)) 0;
-  z-index: 2147483645;
-  background: var(--print-paper);
-}
-
-[data-page-print-overlay] {
   position: absolute;
   z-index: 2147483647;
   overflow: clip;
@@ -88,18 +72,18 @@ html[data-print]::after {
   display: none;
 }
 
-[data-page-print-overlay] [data-print-intro],
 [data-page-print-overlay] [data-print-live] {
   z-index: 1;
 }
 
-/* Keep the last good print above the replacement, even if a transient
-   render error hides the in-progress canvases. */
-[data-page-print-overlay] [data-print-snapshot] {
-  z-index: 3;
-  background: var(--print-paper);
-  visibility: visible;
-}
+/* The GL output is the background of the homepage, never a cover over
+   the DOM. When ready it already contains the panel blur and white tint. */
+body:has([data-home-page]) [data-page-print-overlay] { z-index: 0 }
+#page-content-container { z-index: 1 }
+[data-video-ready] ~ [data-home-page] [data-print-glass] { visibility: hidden }
+html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%) }
+[data-home-page]:has([data-print-glass].opacity-0) > .fixed,
+[data-print-movie="hidden"] { visibility: hidden }
 
 /* Keep the native player outside the source document's stacking context. */
 [data-print-movie] {
@@ -107,7 +91,7 @@ html[data-print]::after {
   overflow: hidden;
   position: fixed;
   inset: 0;
-  z-index: 2147483646;
+  z-index: 0;
 }
 [data-print-movie] > div {
   position: absolute;
@@ -130,11 +114,11 @@ html[data-print]::after {
    over blue ink turns the panel too dark. Print the frosted tint itself.
    Software GL has no blur, so the tint is opaque: no movie shows through. */
 [data-print-foreground] [data-print-glass][data-print-glass] {
-  background-color: rgb(222 222 222);
+  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
   backdrop-filter: none;
 }
 
-/* The keyline is in the ordinary print beneath this rounded interior.
+/* The native keyline surrounds this rounded interior.
    A single repeat always spans 512 page raster cells, even at DPR 3. */
 [data-print-plate] {
   position: absolute;
@@ -186,13 +170,55 @@ html[data-print]::after {
 /* The case page follows the overlay in document order. Keep it out of a
    stacking context so the original videos alone can paint above the print.
    MediaColour animates only opacity. The screen remains the tap target. */
-html[data-print] [data-case-page] .case-video video {
+html[data-print-gl] [data-case-page] .case-video video {
   position: relative;
   z-index: 2147483647;
   opacity: 0;
   filter: url(#case-print-paper);
 }
 
-html[data-print] body:has([data-print-snapshot]) .case-video video {
-  z-index: auto;
+html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }
+
+/* Exactly one print per semantic block. Preserve all original line boxes,
+   list markers, links, copy and native selection. The backing extends past
+   the border box by the kernel gutter used by printAtom(). */
+[data-ink] {
+  position: relative;
+  --ink-left: -4px;
+  --ink-top: -4px;
+}
+:is(ul,ol)[data-ink] { --ink-left: -28px }
+.case-body h1[data-ink] { --ink-top: -6px }
+[data-ink="resume"], [data-ink="contact"] { --ink-top: -5px }
+
+[data-ink-ready]::before {
+  content: "";
+  position: absolute;
+  inset: var(--ink-top) -4px -4px var(--ink-left);
+  pointer-events: none;
+  background: var(--live-ink, var(--ink-image)) 0 0 / 100% 100% no-repeat;
+}
+[data-ink-ready], [data-ink-ready] * {
+  color: transparent !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+  text-decoration-color: transparent !important;
+  -webkit-text-fill-color: transparent;
+}
+[data-ink-ready] :is(svg,img) { opacity: 0 !important }
+[data-ink-ready] :is(svg,img) * { opacity: 0 !important }
+[data-ink-ready] :is(a,.cursor-pointer):hover { background-color: rgb(45 56 138 / 12%) !important }
+::selection { background-color: rgb(45 56 138 / 24%) }
+
+/* A disabled script cannot observe a failed image. Composite over proof
+   rather than ever leaving a link preview or a missing file blank. */
+@media (scripting: none) {
+  html[data-atoms] [data-ink]::before {
+    content: "";
+    position: absolute;
+    inset: var(--ink-top) -4px -4px var(--ink-left);
+    background: var(--ink-image) 0 0 / 100% 100% no-repeat;
+    pointer-events: none;
+  }
+  .case-image img[data-print-figure] { display: none }
 }

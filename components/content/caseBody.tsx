@@ -1,3 +1,5 @@
+import type { Root } from "hast";
+import { inkKey } from "../print/inkKey";
 import { Fragment } from "react";
 import { CaseStudy } from "@/content/cases";
 import { Tooltip } from "@mantine/core";
@@ -34,17 +36,27 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
 
     const figures = await import(`@/content/${slug}/figures.tsx`).then((mod) => mod.default as { [key: string]: (caption?: string, mobileCaption?: string) => React.ReactNode });
 
+    // Only mark direct flow blocks. Nested paragraphs and list items
+    // print with their enclosing list, including its outside markers.
+    const keys = () => (root: Root) => {
+        for (const node of root.children) {
+            if (node.type !== "element" || !/^(p|h[1-6]|[ou]l|hr|blockquote|pre)$/.test(node.tagName)) continue;
+            const content = JSON.stringify(node, (key, value) => key === "position" ? undefined : value);
+            node.properties["data-ink"] = slug + "-" + inkKey(content);
+        }
+    };
+
     // Column cells render `## Title - detail` headings with SplitHeading.
     const renderFlow = (text: string, columns = false) => {
         const components: Components = {
             abbr: ({ children, title }) => <SafeTooltip title={title ?? ''}>{children}</SafeTooltip>,
-            ...(columns && { h2: ({ children }) => <SplitHeading>{children}</SplitHeading> }),
+            ...(columns && { h2: ({ children, node }) => <SplitHeading ink={String(node?.properties["data-ink"])}>{children}</SplitHeading> }),
         };
         return <>
             {
                 text.split("FIGURE").map((section, index) => {
                     if (index === 0) return <Markdown key={index}
-                        rehypePlugins={[rehypeRaw]}
+                        rehypePlugins={[rehypeRaw, keys]}
                         components={components}
                     >{section}</Markdown>;
 
@@ -57,18 +69,18 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
                         console.log(`[WARNING] Figure "${figureName}" not found in figures.tsx for case study "${slug}".`);
 
                         return <Markdown key={index}
-                            rehypePlugins={[rehypeRaw]}
+                            rehypePlugins={[rehypeRaw, keys]}
                             components={components}
                         >{section.substring(section.indexOf(")") + 1)}</Markdown>;
                     }
 
                     return (
                         <Fragment key={index}>
-                            <figure className="figure-container">
+                            <figure className="figure-container" data-ink={figureName.startsWith("Pros Cons chart") ? inkKey(figureName) : undefined}>
                                 {figures[figureName](figureCaption, figureMobileCaption)}
                             </figure>
                             <Markdown
-                                rehypePlugins={[rehypeRaw]}
+                                rehypePlugins={[rehypeRaw, keys]}
                                 components={components}
                             >
                                 {section.substring(section.indexOf(")") + 1)}
@@ -82,6 +94,7 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
 
     return (
         <div className="case-body">
+            <div className="case-rule" data-ink="case-rule" aria-hidden />
             {splitRegions(content).map((region, index) => {
                 if (region.kind === "columns") return <div key={index} className="case-columns">
                     {splitAtHeadings(region.text, /^#{1,6} /gm).map((cell, cellIndex) => (

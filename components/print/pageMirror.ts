@@ -1,4 +1,4 @@
-import { LINING_FAMILY } from "./liningDigits";
+import { liningFamily } from "./liningDigits";
 import { figureFilter, figureTone } from "./riso";
 import sizes from "./risoSizes.json";
 import type { NativeMedia } from "./nativeMedia";
@@ -54,8 +54,8 @@ let textColorContext: CanvasRenderingContext2D | null = null;
 
 // Canvas text ignores font-variant-numeric; put the lining-figure Baskervville digits first.
 function canvasFamily(style: CSSStyleDeclaration) {
-    return style.fontFamily.includes("Baskervville") && style.fontVariantNumeric.includes("lining-nums")
-        ? `"${LINING_FAMILY}", ${style.fontFamily}` : style.fontFamily;
+    return /baskervville/i.test(style.fontFamily) && style.fontVariantNumeric.includes("lining-nums")
+        ? `${liningFamily()}, ${style.fontFamily}` : style.fontFamily;
 }
 
 function textInk(color: string, opacity: number) {
@@ -130,8 +130,10 @@ export class PageMirror {
         ctx.clearRect(0, 0, width, height);
         ctx.setTransform(viewport.dpr, 0, 0, viewport.dpr,
             -viewport.left * viewport.dpr, -viewport.top * viewport.dpr);
-        this.selections = selectionRects(root.ownerDocument);
-        this.paintElement(root, 1);
+        this.selections = root.hasAttribute("data-ink") ? [] : selectionRects(root.ownerDocument);
+        // A root atom's opacity is applied by the compositor, exactly once.
+        const alpha = root.hasAttribute("data-ink") ? Number(this.style(root).opacity) : 1;
+        this.paintElement(root, alpha ? 1 / alpha : 1);
         return this.canvas;
     }
 
@@ -190,6 +192,12 @@ export class PageMirror {
         }
         ctx.restore();
         ctx.restore();
+    }
+
+    async imagesReady() {
+        const pending = Array.from(this.pending.keys(), key => this.images.get(key)!.decode());
+        await Promise.all(pending);
+        return pending.length > 0;
     }
 
     private image(src: string, owner: Element) {
@@ -295,11 +303,11 @@ export class PageMirror {
         if (media) {
             const rect = new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height);
             const radius = number(style.borderTopLeftRadius);
-            media.push({
-                rect, radius, baked,
-                native: baked && figure ? this.native?.still(figure, baked, rect, radius) : false,
-                tone: baked || filtersApply() ? 0 : figureTone(tone),
-            });
+            const native = baked && figure ? this.native?.still(figure, baked, rect, radius) : false;
+            media.push({ rect, radius, baked, native, tone: baked || filtersApply() ? 0 : figureTone(tone) });
+            // The CSS keyline already surrounds this frame. Never reconstruct
+            // the multi-megapixel perimeter just to discard its canvas.
+            if (native) return;
         }
         if (baked && tone && plate) {
             this.paintMedia(this.rim(image, w, h, plate.wide), w, h, box, style, false, tone);

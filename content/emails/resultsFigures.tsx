@@ -88,7 +88,7 @@ function ProcessRow({ process }: { process: (typeof PROCESSES)[number] }) {
 export function ActiveWorkChart() {
     const [manual, app] = PROCESSES;
     return (
-        <div className="rf-chart">
+        <div data-ink="emails-active" className="rf-chart">
             <div className="rf-legend" aria-hidden>
                 <span><i className="rf-swatch is-ink" />Hands-on work</span>
                 <span><i className="rf-swatch"><Hatch /></i>Review</span>
@@ -223,7 +223,7 @@ function Tally({ count, seed }: { count: number; seed: number }) {
 
 export function QaTallyChart() {
     return (
-        <div className="rf-tallies">
+        <div data-ink="emails-tallies" className="rf-tallies">
             <div className="rf-tally-row is-head" aria-hidden>
                 <span />
                 {DAYS.map(day => <span key={day} className="rf-tally-day">{day}</span>)}
@@ -251,7 +251,7 @@ const FREED = [
 
 export function FreedTimeLedger() {
     return (
-        <div className="rf-ledger-wrap">
+        <div data-ink="emails-ledger" className="rf-ledger-wrap">
             <div className="rf-ledger">
                 {FREED.map(([count, label]) => (
                     <div key={label} className="rf-ledger-entry">
@@ -350,7 +350,7 @@ export function UrgentTurnaroundChart() {
         { group: app, from: APP_FROM, to: "2025-06-01" },
     ];
     return (
-        <div className="rf-chart" role="img"
+        <div data-ink="emails-turnaround" className="rf-chart" role="img"
             aria-label={`Urgent emails by date, from content hand-off. Manual, until mid-April: median ${duration(manual.built)} to build and ${duration(manual.sent)} to send. With the app, from April 15: median ${duration(app.built)} to build and ${duration(app.sent)} to send.`}>
             <div className="rf-chart-head">
                 <span className="rf-chart-title">Urgent emails, hours from content hand-off</span>
@@ -423,7 +423,7 @@ export function IssueRateChart() {
     const before = Math.round(ISSUES_BEFORE);
     const after = Math.round(ISSUES_AFTER);
     return (
-        <div className="rf-chart" role="img"
+        <div data-ink="emails-issues" className="rf-chart" role="img"
             aria-label={`Serious issues per 100 emails fell from an average of ${before} under manual review, January to April 2025, to ${after} once every email used the app's templates, June to September.`}>
             <div className="rf-chart-head">
                 <span className="rf-chart-title">Flagged issues per 100 emails</span>

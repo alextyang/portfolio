@@ -46,8 +46,8 @@ export default function PrintedHomeVideo(props: Omit<ComponentProps<typeof Backg
         };
     }, [w, h, scale]);
 
-    // Body-level sibling: above the paper that hides the source DOM, below
-    // the transparent print canvases. No video frames pass through WebGL.
+    // Body-level sibling below the native foreground. No video frames
+    // pass through WebGL.
     return createPortal(
         <div ref={layer} data-print-movie={props.visible ? "visible" : "hidden"} aria-hidden="true"
             style={{ "--movie-width": w + "px", "--movie-height": h + "px", "--movie-scale": scale / 2 } as CSSProperties}>

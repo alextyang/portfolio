@@ -47,7 +47,19 @@ const blurFragment = /* glsl */ `
         gl_FragColor = sum / total;
     }
 `;
-const print = "#define PAGE_PRINT\nuniform bool uForeground;\nuniform lowp sampler2D uMask;\n" + printFragment.replace("#include <colorspace_fragment>", `
+const print = "#define PAGE_PRINT\nuniform bool uAtom;\nuniform bool uForeground;\nuniform lowp sampler2D uMask;\n" + printFragment.replace("#include <colorspace_fragment>", `
+    // Same reconstructed dots, film and pinholes, without paper. Space
+    // the 16 palette entries by optical opacity, not linear-light density.
+    // Convert the selected ink back to premultiplied sRGB over mean paper.
+    if (uAtom) {
+        float a = floor(15.0 * (1.0 - exp(-1.72 * layers)) / 0.89 + 0.5) / 15.0;
+        a = clamp(a, 0.0, 1.0);
+        float level = -log(1.0 - 0.89 * a) / 1.72;
+        vec3 base = 1.055 * pow(uPaper, vec3(1.0/2.4)) - 0.055;
+        vec3 rgb = 1.055 * pow(uPaper * pow(uInk, vec3(level)), vec3(1.0/2.4)) - 0.055;
+        gl_FragColor = vec4(clamp(rgb - (1.0 - a) * base, vec3(0.0), vec3(a)), a);
+        return;
+    }
     vec3 c = gl_FragColor.rgb;
     gl_FragColor.rgb = mix(12.92 * c, 1.055 * pow(c, vec3(1.0/2.4)) - 0.055,
                            step(vec3(0.0031308), c));
@@ -354,8 +366,8 @@ export class PrintGL {
     // to the band or dirty box. Six extra texels cover the unsharp mask,
     // reconstruction and warp on each side of every crop.
     draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement | null,
-        { x = 0, y = 0, figures, video, foreground = false }: {
-            x?: number; y?: number; foreground?: boolean; figures?: MediaBox[]; video?: MediaBox;
+        { x = 0, y = 0, figures, video, foreground = false, atom = false }: {
+            x?: number; y?: number; foreground?: boolean; atom?: boolean; figures?: MediaBox[]; video?: MediaBox;
         } = {}) {
         const { gl } = this;
         const [compose, screen, paper] = this.passes;
@@ -389,6 +401,7 @@ export class PrintGL {
         gl.useProgram(screen.handle);
         gl.bindTexture(gl.TEXTURE_2D, this.mirror);
         gl.uniform4f(screen.uniform("uRect"), 0, 0, 1, 1);
+        gl.uniform1i(screen.uniform("uAtom"), Number(atom));
         gl.uniform2f(screen.uniform("uGrid"), gw, gh);
         gl.uniform2f(screen.uniform("uGridOrigin"), ox, oy);
         // The plate also needs its grid margin and the reconstruction kernel.
@@ -402,6 +415,7 @@ export class PrintGL {
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.useProgram(paper.handle);
         gl.bindTexture(gl.TEXTURE_2D, this.plate);
+        gl.uniform1i(paper.uniform("uAtom"), Number(atom));
         gl.uniform1i(paper.uniform("uForeground"), Number(foreground));
         if (foreground) {
             gl.activeTexture(gl.TEXTURE2);
@@ -412,7 +426,10 @@ export class PrintGL {
         gl.uniform4fv(paper.uniform("uRect"), crop);
         gl.uniform2f(paper.uniform("uGrid"), gw, gh);
         gl.uniform2f(paper.uniform("uGridOrigin"), ox, oy);
+        if (atom) gl.disable(gl.DITHER);
         this.edges(width, height, edge, still, rect.x, rect.y, dpr, true);
+
+        if (atom) gl.enable(gl.DITHER);
 
         // Native and unmatched stills use the toned band. Live outputs
         // keep sampling the 1:1 composite, including the video crop.
@@ -423,8 +440,8 @@ export class PrintGL {
         // GPU canvas-to-canvas copy, before the WebGL drawing buffer is
         // discarded. No readPixels, encoding or async bitmap lifetime/races.
         if (canvas) {
-            const target = canvas.getContext("2d", { alpha: foreground })!;
-            if (foreground) target.clearRect(x, y, width, height);
+            const target = canvas.getContext("2d", { alpha: foreground || atom })!;
+            if (foreground || atom) target.clearRect(x, y, width, height);
             target.drawImage(gl.canvas, x, y);
         }
         return uploaded;

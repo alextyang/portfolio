@@ -1,14 +1,20 @@
 # Portfolio state
 
 - Production is https://alexya.ng, deployed by Vercel from `main` and fronted by Cloudflare.
-- Print mode (the blue riso full-page print overlay) is the only mode: always on for every visitor and page, with no
-  `?print` query or stored preference. If the print engine cannot start (no WebGL, shader failure, failed import) it drops
-  `data-print` and the normal unprinted page shows; a transient `webglcontextlost` that restores does not.
-- Ordinary poster clicks use the client router so the root print survives. On navigation a single fixed snapshot
-  holds the previous viewport while the engine reprints at the restored scroll position. Video mode swaps on the
-  first composite containing the live movie (hardware GL) or the first playable native frame
-  (software GL), not the end of the fade. A second navigation reuses the snapshot; a 2.5 s safety
-  timeout releases it if printing or playback stalls. The underlying paper cover stays in place throughout.
+- Phase 3 (T-04): real blue DOM proof on document-locked paper from SSR; no paper cover,
+  bleed, navigation snapshot, static band renderer or band cache. Ordinary poster clicks still use
+  client navigation. WebGL is for moving media, uncovered media sizes and isolated geometry misses.
+  Failure to start GL drops `data-print`; the native atoms and proof do not depend on that flag.
+- `npm run bake:print` builds production in bake mode. Run `npm run build` afterwards for the visitor
+  build. Generated `components/print/{widths.css,atoms.css,atoms.json}` and the local faces in
+  `app/fonts/` belong together. Re-bake after type, copy, layout, chart or shader changes.
+  Phone prose floors the viewport to 8px steps from 320 to 440, minus 96px. From 746 up it is 650px.
+  Extra layout keys handle intermediate widths and the stepped figure/plate tracks.
+- **Not staged.** Leave `PRINT_ATOM_BASE` unset for proof-only builds. Set it at both build and serve
+  time to a staged directory (intended `https://assets.alexya.ng/print`). Only copy the files named by
+  `out/print-atoms/stage.json`. The server probes a real WebP before activating the index. The current
+  candidate is a Chrome Metal bake (4,047 unique WebPs, 31,750,490 bytes). WebKit GPU qualification and
+  the frame-time budget remain open. See [measurements, exact paths and rollout](docs/reports/site-prerender-phase3-atoms.md).
 - Video mode is the homepage default (`/`, `/?p=video`, and legacy `?p=about`); Resume and Contact
   retain their own panels without video. Below 640px, a `100svh - 56px` spacer precedes the clipped
   frosted panel. New visits and client navigation home enter with 28px of video above the panel;
@@ -16,20 +22,19 @@
   entries retain browser scroll restoration. The Center Centre heading uses a full-ink 2px rule so halftone printing keeps it continuous.
   The glass wrapper clips only on mobile; desktop overflow stays visible for the print mirror.
   The home player waits for the engine's renderer check and successful shader link before mounting.
-  The same check controls print-on-scroll and sets `data-print-gl` on the root:
+  The same check chooses the player and sets `data-print-gl` on the root:
   - Hardware GL (including Chrome Metal and WebKit on the reference Mac) prints the grey
     `https://assets.alexya.ng/about/about-loop-print-900p.mp4` live, with the animated intro,
     moving image behind frosted glass and the same small paper atlas as the case pages.
   - The home panel's frost differs by path. Hardware GL prints the video blurred under the panel
     (`PrintLayers.frost`, `PrintGL.backdrop`): the stylesheet's `backdrop-filter` radius (16px) read from the
     computed style, the panel's rounded corners, mobile clipping and current opacity, inserted between the video and the
-    bands. The video crop is composed into a target at 4 CSS px per texel and blurred by two 25-tap passes, so cost
-    follows panel area, not viewport pixels. The panel's 80% white still prints from the mirror. Software GL prints an
-    opaque grey tint (no movie shows through, no blur). The unprinted fallback has no `backdrop-filter` and is 90% white.
+    native foreground. The video crop is composed into a target at 4 CSS px per texel and blurred by two 25-tap passes, so cost
+    follows panel area, not viewport pixels. A one-pixel white layer prints the 80% panel tint. Software GL uses an
+    opaque paper tile (no movie shows through, no blur). The unprinted fallback has no `backdrop-filter` and is 90% white.
   - Software GL (SwiftShader, llvmpipe, WARP, Basic Render or software renderer strings) plays native AVC
-    from `https://assets.alexya.ng/about/home-print-<width>x<height>-h264.mp4` beneath transparent
-    static bands. The frost is a fixed tint. Rotating words have small cached canvases; the movie
-    never drives a live print. At mount, choose the first covering 2× raster: 780x1688, 860x1880,
+    from `https://assets.alexya.ng/about/home-print-<width>x<height>-h264.mp4` beneath native
+    ink. The frost is a fixed tint. The rotating words use the DOM; the movie never drives a live print. At mount, choose the first covering 2× raster: 780x1688, 860x1880,
     2880x1800 or 3840x2400. Centre on whole device pixels and only re-crop on resize. Larger views use
     the last print at an integer multiple: the full 5120x3200 bake exceeded twice the source bytes and
     WebKit rejected the 5K AVC decode test. Four phone and two desktop chapter starts have clean AVC
@@ -45,30 +50,22 @@
   The 13 original clips remain on that asset host unused. A frosted panel extends 64px (md and up)
   past the content. Posters are printed like the rest of the page (blue halftone) but in video mode from
   `poster-keyed.png` (white keyed to transparent with the poster shader's white rule, un-premultiplied
-  colour), so the printed panel shows through. In the no-WebGL fallback posters are plain images
+  colour), so the printed panel shows through. The proof uses the same source images
   (`poster.png`, or `poster-keyed.png` in video mode); the poster WebGL scene is no longer mounted. Regenerate a case's keyed PNG if its `poster.png` changes.
   Only the two homepage cases (`emails`, `cache`) have one.
 - Printed paper colour: the shader's base paper is rgb(238, 239, 243), but the halftone speckle makes blank paper average
   rgb(236.6, 237.7, 242.3) (production build, 1440×900, Chrome and WebKit at DPR 1 and 2, equal weight per
-  capture; sampled the blank left margin at x=24..188, y=80..860 CSS px on /case/emails). The html background, the paper cover
-  (`--print-paper`) and Next's `themeColor` (`#edeef2`, all schemes, since the page is paper in dark mode too) use that
-  mean so Safari's tab bar, status area and overscroll match. The cover reaches `--print-bleed` (240px) past the viewport
-  top and bottom, and the print window reaches `REACH` (240px) past it, so iOS toolbars that float over the page and resize
-  it show paper, not raw content. On touch (`pointer: coarse`) browsers a toolbar-sized innerHeight change no longer
-  discards the printed bands. Checked at rest on the iOS 27 simulator (floating toolbar, no raw content under it); scrolling, toolbar collapse and rubber-band are not yet verified there or on a real iPhone, because the simulator's device service cannot start on this Mac.
-- During scrolling, hardware GL fills visible gaps first, then the 240px reach, in adaptive strips ordered by
-  travel direction; detected software GL waits for idle, as does the wider cache margin on every renderer.
-- The main print uses one halftone cell per raster pixel. At the usual 2× raster (`RASTER` in `printBands.ts`),
-  that's 0.5 CSS px per cell, independent of display DPR. The mirror, plate and crop share a document-pixel grid
-  across bands, idle strips and partial repaints. The 17.6° tint screen still repeats every 1.875 CSS px (3.75 cells).
-  Paper grain keeps its original 1.5-raster-pixel units on the page and in riso media, at 75% amplitude. Bare paper
-  also has a quarter less ground and speckle, with softer ink to compensate for sampling every speck at its centre.
-  Only screens whose visible bands exceed the 640 MiB budget lower the raster. The 192 MiB cache limits the
-  idle margin by band count; at 1440px, each band still takes 22.8 MiB. Baked riso ink and widths are unchanged.
+  capture; sampled the blank left margin at x=24..188, y=80..860 CSS px on /case/emails). The html
+  background, `--print-paper` and Next's `themeColor` use #edeef2 so Safari chrome matches. Native
+  document painting means there is no finite GL reach at viewport edges. Rubber-band scrolling and
+  toolbar collapse still need a real iPhone check.
+- At 2× each cell is 0.5 CSS px independent of DPR. Text's 17.6° tint screen repeats every
+  1.875 CSS px (3.75 cells); its phase is local to each atom and the paper remains document-locked.
+  The raster budget in `printBands.ts` now bounds only large live composites.
 - `npm run bake:paper` exports the page shader’s position-only gain and film to
   `components/print/paper.webp` (73,508 bytes, two periodic 512² planes, 256 CSS px per repeat).
   The live page and sharp media sample this atlas in document space; the native compositor
-  uses its decoded gain, not a second noise source. If it fails to decode, keep procedural paper
+  uses its decoded gain (the companion `paper-tile.webp`), not a second noise source. If it fails to decode, keep procedural paper
   and the GL plate reader. The fingerprinted `/_next/static/media/` path is already allowed
   by the Cloudflare rule. Existing hosted home-video encodes have not been replaced.
 - As of 2026-11-20 the Cloudflare cache rule "Portfolio: cache static site at Cloudflare before
@@ -84,14 +81,14 @@
   (`components/print/riso.ts`): a 0.42 ink threshold and a 5-raster-pixel 45° screen, with no halo.
   Paper/reverse tone comes from the mirror's canvas filter, or from the riso shader where the browser
   ignores canvas filters (WebKit). Extended gutters and document-locked sampling keep the screen and
-  grain continuous across bands and live frames; outlines and text keep the ordinary plate.
+  grain continuous across live frames; the screenshot outline is a native keyline.
   Run `npm run bake:riso` after changing a screenshot, its tone, widths or the ink shader
   (Node 22.13+; install the matching headless WebKit with `npx playwright-core install webkit`).
   Both bake passes apply the live shader's paper/reverse tone to the unfiltered source.
   Commit the lossless ink plates and compact source perimeters next to the originals along with
   `components/print/risoSizes.json`. Each matching rounded 2× width uses its plate at 1:1 instead of
   loading the original for ink. A native image multiplies its ink into the shared paper inside
-  the rounded clip. The rim preserves ordinary printed keyline sampling. Width, tone, dimensions
+  the rounded clip. The edge file is still checked; native frames skip rim reconstruction. Width, tone, dimensions
   and both files must match. Unmatched widths, missing plates and native-size inspection stay
   live; no-WebGL shows the original.
 - The centred case screenshot or video (a comparison pair together) fades to its original colour

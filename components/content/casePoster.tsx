@@ -2,12 +2,9 @@
 
 import { CaseStudy } from "@/content/cases";
 import Image from "next/image";
-import { usePagePrintMode } from "../print/printMode";
 
-
-// In video mode the page print draws the pre-keyed poster (white already
-// transparent, so the printed panel shows through). It sits next to the
-// source, as poster-keyed.png. Without print mode (the no-WebGL fallback) the same plain files are used.
+// The proof image and its baked ink use the same keyed original, so
+// the frosted panel can show through even before the ink decodes.
 const keyedPosterUrl = (imageUrl: string) => imageUrl.replace(/\.png$/, "-keyed.png");
 
 export function CasePoster({
@@ -21,7 +18,6 @@ export function CasePoster({
     disabled?: boolean;
     titleSuffix?: string;
 }) {
-    const pagePrintMode = usePagePrintMode();
     const imageUrl = `/case/${caseStudy.slug}/${caseStudy.coverImageFilename}`;
 
     return (
@@ -32,14 +28,12 @@ export function CasePoster({
             aria-disabled={disabled}
             tabIndex={disabled ? -1 : undefined}
         >
-            <div data-print-poster className="relative z-[2] w-full aspect-[300/525] mb-4">
+            <div data-ink={caseStudy.slug + (isVideoMode ? "-keyed" : "-poster")} data-print-poster className="relative z-[2] w-full aspect-[300/525] mb-4">
                 <div className="absolute inset-0">
-                    {pagePrintMode !== null && (
-                        <Image src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl} alt="" width={300} height={525} unoptimized className="h-full w-full" />
-                    )}
+                    <Image src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl} alt="" width={300} height={525} unoptimized className="h-full w-full" />
                 </div>
             </div>
-            <div className="relative z-[2]">
+            <div data-ink={caseStudy.slug + "-caption"} className="relative z-[2]">
                 <h3 className="">{caseStudy.previewTitle}{titleSuffix && <span aria-hidden="true"> {titleSuffix}</span>}</h3>
                 <p className="opacity-60 sans small mt-1! mb-1!">
                     {caseStudy.previewSubtitle}

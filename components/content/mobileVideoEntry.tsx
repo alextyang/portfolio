@@ -6,7 +6,11 @@ export default function MobileVideoEntry({ enabled }: { enabled: boolean }) {
     const spacerRef = useRef<HTMLDivElement>(null);
 
     useLayoutEffect(() => {
-        if (!enabled || !window.matchMedia("(max-width: 639px)").matches) return;
+        if (!enabled || !spacerRef.current) return;
+        // SSR reserves only the 28px resting inset. Expand the scrollable
+        // movie and enter it in the same layout turn, before the next paint.
+        spacerRef.current.dataset.entered = "";
+        if (!window.matchMedia("(max-width: 639px)").matches) return;
         // Read the URL too: the header may still be synchronising its initial state.
         const subPage = new URLSearchParams(window.location.search).get("p");
         if (subPage === "resume" || subPage === "contact") return;
@@ -26,5 +30,5 @@ export default function MobileVideoEntry({ enabled }: { enabled: boolean }) {
         return () => window.cancelAnimationFrame(frame);
     }, [enabled]);
 
-    return enabled ? <div ref={spacerRef} aria-hidden="true" className="h-[calc(100svh-56px)] w-full shrink-0 sm:hidden" /> : null;
+    return enabled ? <div ref={spacerRef} data-video-entry="" aria-hidden="true" className="h-[calc(100svh-56px)] w-full shrink-0 sm:hidden" /> : null;
 }

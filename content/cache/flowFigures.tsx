@@ -1,3 +1,4 @@
+import { inkKey } from "@/components/print/inkKey";
 import { Fragment, type CSSProperties } from "react";
 
 /* Request-flow diagrams for the cache case study, set like the Emails results charts:
@@ -254,7 +255,7 @@ function FlowChart({ flow }: { flow: Flow }) {
     const miss = flow.links.flat().some(step => step.miss);
     const added = flow.systems.some(system => system.app.added || system.cache?.added);
     return (
-        <div className={flow.systems.length > 3 ? "cf-flow is-wide" : "cf-flow"} role="img" aria-label={flow.summary}>
+        <div data-ink={inkKey(flow.title)} className={flow.systems.length > 3 ? "cf-flow is-wide" : "cf-flow"} role="img" aria-label={flow.summary}>
             <div className="cf-body" style={{ "--cf-systems": flow.systems.length } as CSSProperties}>
                 <div className="rf-chart-head">
                     <span className="rf-chart-title">{flow.title}</span>

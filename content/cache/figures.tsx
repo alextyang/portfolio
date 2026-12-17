@@ -1,3 +1,4 @@
+import { inkKey } from "@/components/print/inkKey";
 import { CaseImage, CaseVideo } from "@/content/shared/figures";
 import { SegmentedContent } from "@/components/content/segmentedContent";
 import { QualityTag } from "@/components/ui/qualityTag";
@@ -21,7 +22,7 @@ function recordings(stage: 1 | 2 | 3) {
         return (
             <>
                 <SegmentedContent labels={["Landing page", "Cohort-specific pages"]} segments={[pair("home"), pair("cohort")]} />
-                <figcaption className="case-caption">{caption}</figcaption>
+                <figcaption data-ink={inkKey(caption)} className="case-caption">{caption}</figcaption>
             </>
         );
     };
@@ -31,7 +32,7 @@ const figures = {
     "Image of Cohort Selector": (caption: string) => (
         <>
             <CaseImage src="/case/cache/metrics-homepage.png" width={2422} height={1740} alt="Upcoming cohort dates and enrollment links on the course homepage" />
-            <figcaption className="case-caption">{caption}</figcaption>
+            <figcaption data-ink={inkKey(caption)} className="case-caption">{caption}</figcaption>
         </>
     ),
     "Videos of initial loading time - home & cohort pages": recordings(1),
@@ -40,7 +41,7 @@ const figures = {
     "Videos of aggregated schedules on one page": (caption: string) => (
         <>
             <CaseVideo src="/case/cache/combined-schedules.mp4" width={1800} height={2184} />
-            <figcaption className="case-caption">{caption}</figcaption>
+            <figcaption data-ink={inkKey(caption)} className="case-caption">{caption}</figcaption>
         </>
     ),
     "Flowchart of Initial Solution": () => <InitialFlowChart />,
