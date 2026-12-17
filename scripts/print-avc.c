@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <x264.h>
+#include "case-yuv.h"
 
 static int encode(x264_t *encoder, x264_picture_t *input) {
     x264_picture_t result;
@@ -67,7 +68,8 @@ int main(int argc, char **argv) {
     if (argc < 8) return 1;
     const int width = atoi(argv[1]), height = atoi(argv[2]), qp = atoi(argv[3]);
     const int frames = atoi(argv[4]), num = atoi(argv[5]), den = atoi(argv[6]);
-    FILE *masks = fopen(argv[7], "rb");
+    int raster = argc == 9 && (!strcmp(argv[8],"grey") || !strcmp(argv[8],"rgb"));
+    FILE *masks = fopen(argv[7], raster ? "wb" : "rb");
     if (!masks || width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
         (width | height) & 1 || qp < 1 || qp > 51 || frames < 1 || num < 1 || den < 1) return 1;
 
@@ -106,16 +108,23 @@ int main(int argc, char **argv) {
     x264_picture_t pic;
     if (x264_picture_alloc(&pic, X264_CSP_I420, width, height)) return 1;
     const size_t blocks = (size_t)((width + 15) / 16) * ((height + 15) / 16);
-    int key = 8;
+    CaseInk ink = {0};
+    if (raster && !prepare(&ink, width, height, !strcmp(argv[8],"grey"))) return 1;
+    int key = raster ? argc : 8;
     for (int i = 0; i < frames; i++) {
-        for (int p = 0; p < 3; p++) {
-            size_t size = (size_t)pic.img.i_stride[p] * (height >> (p != 0));
-            if (fread(pic.img.plane[p], 1, size, stdin) != size) return 1;
-        }
         // Keep flags alive across frame threading; x264 owns this allocation.
         pic.prop.mb_info = malloc(blocks);
         pic.prop.mb_info_free = free;
-        if (!pic.prop.mb_info || fread(pic.prop.mb_info, 1, blocks, masks) != blocks) return 1;
+        if (!pic.prop.mb_info) return 1;
+        if (raster) {
+            if (!case_frame(&ink, width, height, !i, &pic, masks)) return 1;
+        } else {
+            for (int p = 0; p < 3; p++) {
+                size_t size = (size_t)pic.img.i_stride[p] * (height >> (p != 0));
+                if (fread(pic.img.plane[p], 1, size, stdin) != size) return 1;
+            }
+            if (fread(pic.prop.mb_info, 1, blocks, masks) != blocks) return 1;
+        }
         pic.i_pts = i;
         pic.i_type = X264_TYPE_AUTO;
         if (key < argc && atoi(argv[key]) == i) {
@@ -130,7 +139,12 @@ int main(int argc, char **argv) {
     }
     // Read through EOF so the producer can close its pipe normally
     // even when all expected bytes arrived in its final write.
-    if (fgetc(stdin) != EOF || ferror(stdin) || fgetc(masks) != EOF || ferror(masks)) return 1;
+    if (fgetc(stdin) != EOF || ferror(stdin)) return 1;
+    if (raster) {
+        free(ink.frame);
+        free(ink.prior);
+        if (fflush(masks)) return 1;
+    } else if (fgetc(masks) != EOF || ferror(masks)) return 1;
     while (x264_encoder_delayed_frames(encoder))
         if (!encode(encoder, NULL)) return 1;
     x264_encoder_close(encoder);

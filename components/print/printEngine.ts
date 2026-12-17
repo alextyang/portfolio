@@ -3,6 +3,15 @@ import { setPrintMode, setPrintRenderer } from "./printMode";
 import { place, rasterScale, REACH, SCROLL_BUDGET } from "./printBands";
 import { getGL, PrintGL } from "./printGL";
 import { PrintLayers } from "./printLayers";
+import paper from "./paper.webp";
+
+// Next fingerprints the import under /_next/static/media, already allowed
+// by the edge rule. Missing or corrupt paper must not prevent startup.
+const atlas = new Image();
+atlas.src = paper.src;
+const decoded = atlas.decode().then(() =>
+    atlas.naturalWidth === 512 && atlas.naturalHeight === 1024 ? atlas : undefined
+).catch(() => undefined);
 
 const counters = () => ({ mirrorMs: 0, tilesPainted: 0, bytesUploaded: 0, bandsPrinted: 0, livePrinted: 0 });
 const debug = () => new URLSearchParams(location.search).get("stats") === "1";
@@ -17,7 +26,7 @@ const sameHeight = (a: number, b: number) =>
 // Copy the published 2D outputs in stacking order. The DOM may already
 // have shrunk (clamping scrollY), so use the last displayed scroll offset,
 // not client rects from the incoming document. No GPU readback or encoding.
-function snapshotPrint(host: HTMLElement, x: number, y: number, dpr: number) {
+function snapshotPrint(host: HTMLElement, x: number, y: number, dpr: number, layers?: PrintLayers) {
     const copy = document.createElement("canvas");
     copy.dataset.printSnapshot = "";
     place(copy, new DOMRect(0, 0, innerWidth, innerHeight), dpr, true);
@@ -36,6 +45,7 @@ function snapshotPrint(host: HTMLElement, x: number, y: number, dpr: number) {
             if (top < copy.height && top + source.height > 0) ctx.drawImage(source, left, top);
         }
     }
+    layers?.snapshot(ctx, x, y);
     // Stills fade on the compositor, outside the published print canvases.
     for (const image of host.querySelectorAll<HTMLImageElement | HTMLCanvasElement>("[data-print-colour]")) {
         const style = image.style;
@@ -85,7 +95,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         // An interrupted transition keeps the original, never a partial print.
         if (!snapshot && host.style.visibility === "visible") {
             try {
-                snapshot = snapshotPrint(host, viewX, viewY, dpr);
+                snapshot = snapshotPrint(host, viewX, viewY, dpr, layers);
             } catch (error) {
                 console.warn("Could not copy the previous print.", error);
             }
@@ -152,6 +162,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         setPrintMode(false);
     }
 
+    let tile: HTMLImageElement | undefined;
     function compile() {
         if (!gl) return startupFailure("No WebGL context");
         try {
@@ -159,7 +170,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
             const info = gl.getExtension("WEBGL_debug_renderer_info");
             const renderer = gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
             printOnScroll = !/swiftshader|llvmpipe|warp|basic render|software/i.test(renderer);
-            gpu = new PrintGL(gl);
+            gpu = new PrintGL(gl, tile);
             wake();
         } catch (error) {
             startupFailure(error);
@@ -233,7 +244,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         for (const animation of document.getAnimations()) {
             const effect = animation.effect;
             if (animation.playState === "running" && effect instanceof KeyframeEffect && effect.target instanceof Element &&
-                !host.contains(effect.target) && !effect.target.closest("[data-print-movie]")) {
+                !host.contains(effect.target) && !effect.target.closest("[data-print-movie], .case-video video")) {
                 animated.add(effect.target);
                 previous.add(effect.target);
             }
@@ -390,7 +401,16 @@ export function startPrint(canvas: HTMLCanvasElement) {
     const deadline = window.setTimeout(ready, 1500);
     // The canvas-only lining digits load from memory, so wait for them as well.
     void Promise.all([addLiningDigits(), document.fonts.ready]).then(ready);
-    compile();
+    if (!gl) compile();
+    else {
+        const timeout = window.setTimeout(() => { if (!signal.aborted && !lost && !stopped && !gpu) compile(); }, 1500);
+        void decoded.then(image => {
+            clearTimeout(timeout);
+            if (signal.aborted || lost || gpu || stopped) return;
+            tile = image;
+            compile();
+        });
+    }
 
     return {
         navigate,

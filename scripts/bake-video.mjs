@@ -7,7 +7,7 @@ import { createWriteStream, existsSync } from "node:fs";
 import { mkdir, readFile, rename, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { pipeline } from "node:stream/promises";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { parseArgs } from "node:util";
 import { webkit } from "playwright-core";
 import ts from "typescript";
@@ -72,19 +72,22 @@ for (const path of ["media/printFragment", "print/plate", "print/riso", "print/p
     `));
 }
 
-async function render({ width, height, sw, sh, frames, sample, codec, fps, bitrate, packetFrames }) {
+async function render({ paper, width, height, sw, sh, frames, sample, codec, fps, bitrate, packetFrames }) {
     const gl = document.createElement("canvas").getContext("webgl2", {
         alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false,
     });
     if (!gl) throw Error("WebKit WebGL 2 unavailable");
-    const gpu = new window.PrintGL(gl);
+    const atlas = new Image();
+    atlas.src = "data:image/webp;base64," + paper;
+    await atlas.decode();
+    const gpu = new window.PrintGL(gl, atlas);
     while (!gpu.ready()) await new Promise(r => setTimeout(r, 10));
     const texture = gpu.texture();
     const rect = new DOMRect(0, 0, width / 2, height / 2);
     const ratio = (width / height) / (sw / sh);
     const w = Math.min(1, ratio), h = Math.min(1, 1 / ratio);
     const layers = [{ rect, texture, crop: [(1 - w) / 2, (1 - h) / 2, w, h] }];
-    const draw = () => gpu.draw(layers, rect, 2, null, { fullVideo: true });
+    const draw = () => gpu.draw(layers, rect, 2, null);
     // Measure *before* lossy capture: one bit of information per aligned
     // AVC macroblock. Compare the final printed pixels, not just source
     // luma: the shader's sampling footprint crosses the block boundary.
@@ -191,14 +194,6 @@ async function render({ width, height, sw, sh, frames, sample, codec, fps, bitra
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, sw, sh, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, src);
         draw();
-        // Compile and populate the viewport cache before emitting frame zero.
-        if (!i) {
-            for (let j = 0; !gpu.grain && j < 500 && !gpu.grainDisabled; ++j) {
-                await new Promise(r => setTimeout(r, 10));
-                draw();
-            }
-            if (!gpu.grain) console.warn("No float target; using the identical uncached paper pass.");
-        }
         if (sample) {
             gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
             await send(pixels);
@@ -311,7 +306,9 @@ async function bake(browser, width, height) {
     const exits = Promise.all(children.map(child => once(child, "exit")));
     const began = Date.now();
     let sent = 0, decoded = 0;
-    const data = decoder.stdout[Symbol.asyncIterator]();
+    // A tiny --samples input can finish before WebKit's first GET. Drain
+    // the child immediately into a bounded stream so exit cannot discard it.
+    const data = decoder.stdout.pipe(new PassThrough())[Symbol.asyncIterator]();
     let pending = Buffer.alloc(0);
     const server = createServer(async (req, res) => {
         if (req.headers.host !== "127.0.0.1:" + server.address().port ||
@@ -385,6 +382,7 @@ async function bake(browser, width, height) {
             \`);
         `);
         await page.evaluate(render, {
+            paper: (await readFile("components/print/paper.webp")).toString("base64"),
             width, height, sw: meta.width, sh: meta.height, frames: count,
             codec, sample, fps: fpsNum / fpsDen, bitrate, packetFrames,
         });

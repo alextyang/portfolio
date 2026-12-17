@@ -1,6 +1,7 @@
 import { LINING_FAMILY } from "./liningDigits";
 import { figureFilter, figureTone } from "./riso";
 import sizes from "./risoSizes.json";
+import type { NativeMedia } from "./nativeMedia";
 import type { MediaBox } from "./printGL";
 
 // WebKit accepts ctx.filter but draws unfiltered. Test once by drawing.
@@ -97,7 +98,7 @@ export class PageMirror {
     private styles = new WeakMap<Element, CSSStyleDeclaration>();
     readonly separate = new Set<Element>();
 
-    constructor(private readonly invalidate: (element: Element) => void) {
+    constructor(private readonly invalidate: (element: Element) => void, private readonly native?: NativeMedia) {
         if (!this.ctx) throw new Error("Page print needs a 2D canvas");
     }
 
@@ -292,9 +293,11 @@ export class PageMirror {
             figure?.complete && figure.naturalWidth ? figure : this.image(source, element);
         if (!image) return;
         if (media) {
+            const rect = new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height);
+            const radius = number(style.borderTopLeftRadius);
             media.push({
-                rect: new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height),
-                radius: number(style.borderTopLeftRadius), baked,
+                rect, radius, baked,
+                native: baked && figure ? this.native?.still(figure, baked, rect, radius) : false,
                 tone: baked || filtersApply() ? 0 : figureTone(tone),
             });
         }

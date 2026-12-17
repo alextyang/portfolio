@@ -1,17 +1,14 @@
 import { positionRect } from "./videoPlane";
 
 const DURATION = 600;
-// Linear x(t), smoothstep y(t). The shader uniform and compositor use
-// exactly the same ease, including when reversing a partially complete fade.
+// Linear x(t), smoothstep y(t), including when reversing a partial fade.
 const EASE = "cubic-bezier(0.333333, 0, 0.666667, 1)";
 
 type Source = HTMLImageElement | HTMLVideoElement;
 type Unit = { top: number; bottom: number; sources: Source[] };
 type Plane = {
     src?: string;
-    surface?: HTMLImageElement | HTMLCanvasElement;
-    time?: number;
-    effect?: KeyframeEffect;
+    surface?: Source;
 };
 type Active = {
     unit: Unit;
@@ -20,12 +17,12 @@ type Active = {
     leaving: boolean;
 };
 
-const playing = (source: Source) => source instanceof HTMLVideoElement && !source.paused;
+const original = (source: Source) => source instanceof HTMLVideoElement ? source.src : source.dataset.figureSrc;
 
 // Stills need neither a second print nor a second GPU upload on each tick.
 // Composite the decoded, unfiltered original over the cached ink. Match the
 // mirror's *content* box and radius, leaving its printed keyline uncovered.
-function placeImage(image: HTMLImageElement | HTMLCanvasElement, source: Source) {
+function placeImage(image: Source, source: Source) {
     const box = positionRect(source, "document");
     const style = getComputedStyle(source);
     const inset = parseFloat(style.borderLeftWidth);
@@ -42,7 +39,7 @@ export class MediaColour {
     private chosen?: Unit;
     private active?: Active;
 
-    constructor(private host: HTMLElement, private wake: () => void, private dpr: number) {
+    constructor(private host: HTMLElement) {
         this.reduced.addEventListener("change", this.scroll);
     }
 
@@ -67,7 +64,7 @@ export class MediaColour {
         if (active) {
             const same = this.units.find(u => u.sources.length === active.unit.sources.length &&
                 u.sources.every((s, i) => s === active.unit.sources[i] &&
-                    active.planes.get(s)?.src === s.dataset.figureSrc));
+                    active.planes.get(s)?.src === original(s)));
             if (!same) this.clear();
             else {
                 active.unit = same;
@@ -104,7 +101,6 @@ export class MediaColour {
                 if (active.leaving !== out) {
                     active.leaving = out;
                     for (const animation of active.animations) animation.reverse();
-                    if (active.unit.sources.some(playing)) this.wake();
                 }
                 if (this.reduced.matches && clock?.playState === "running") {
                     for (const animation of active.animations) animation.finish();
@@ -117,7 +113,7 @@ export class MediaColour {
 
     private place(active: Active) {
         for (const [source, { surface }] of active.planes) {
-            if (surface) placeImage(surface, source);
+            if (surface instanceof HTMLImageElement) placeImage(surface, source);
         }
     }
 
@@ -127,9 +123,14 @@ export class MediaColour {
         this.active = active;
         const loading: Promise<void>[] = [];
         for (const source of unit.sources) {
-            const plane: Plane = { src: source.dataset.figureSrc };
+            const plane: Plane = { src: original(source) };
             planes.set(source, plane);
-            if (source instanceof HTMLVideoElement) continue;
+            if (source instanceof HTMLVideoElement) {
+                // The real element is already at the right document position.
+                // Lift only its opacity; no second colour decoder or drift.
+                plane.surface = source;
+                continue;
+            }
             const image = new Image();
             image.dataset.printColour = "";
             image.crossOrigin = "anonymous";
@@ -141,13 +142,11 @@ export class MediaColour {
         const begin = () => {
             if (this.active !== active) return; // scrolled away during decode
             this.place(active);
-            // Playing video uses the same timeline without a DOM target.
-            // Its decoder samples the eased progress in the existing ink pass.
             for (const plane of planes.values()) {
-                if (plane.surface) this.host.append(plane.surface);
-                plane.effect = new KeyframeEffect(plane.surface ?? null, [{ opacity: 0 }, { opacity: 1 }],
+                if (plane.surface instanceof HTMLImageElement) this.host.append(plane.surface);
+                const effect = new KeyframeEffect(plane.surface ?? null, [{ opacity: 0 }, { opacity: 1 }],
                     { duration: DURATION, easing: EASE, fill: "both" });
-                const animation = new Animation(plane.effect, document.timeline);
+                const animation = new Animation(effect, document.timeline);
                 active.animations.push(animation);
                 animation.play();
                 if (this.reduced.matches) animation.finish();
@@ -158,52 +157,11 @@ export class MediaColour {
                 if (active.leaving) {
                     this.clear();
                     this.scroll();
-                } else if (active.unit.sources.some(playing)) this.wake();
+                }
             };
-            if (unit.sources.some(s => s instanceof HTMLVideoElement)) this.wake();
         };
         if (!loading.length) begin();
         else void Promise.all(loading).then(begin);
-    }
-
-    amount(video: HTMLVideoElement) {
-        const active = this.active;
-        const plane = active?.planes.get(video);
-        if (!active || !plane?.effect) return 0;
-        const effect = plane.effect;
-
-        // No decoder ticks while paused. Freeze the untoned frame once and
-        // let the compositor fade it like a still, rather than reprinting a
-        // multi-megapixel live region on every rAF. Refresh after a seek.
-        if (video.paused && !video.seeking) {
-            if (plane.time !== video.currentTime) {
-                const canvas = plane.surface instanceof HTMLCanvasElement ? plane.surface : document.createElement("canvas");
-                if (!plane.surface) {
-                    const box = video.getBoundingClientRect();
-                    canvas.width = Math.min(video.videoWidth, Math.ceil(box.width * this.dpr));
-                    canvas.height = Math.min(video.videoHeight, Math.ceil(box.height * this.dpr));
-                    canvas.dataset.printColour = "";
-                    placeImage(canvas, video);
-                }
-                canvas.getContext("2d")!.drawImage(video, 0, 0, canvas.width, canvas.height);
-                plane.time = video.currentTime;
-                if (!plane.surface) {
-                    plane.surface = canvas;
-                    this.host.append(canvas);
-                    effect.target = canvas;
-                }
-            }
-            return 0;
-        }
-        if (plane.surface) {
-            effect.target = null;
-            plane.surface.remove();
-            plane.surface = undefined;
-            plane.time = undefined;
-        }
-        // Avoid a computed timing/style flush for each decoder frame.
-        const t = Math.min(1, Math.max(0, Number(active.animations[0].currentTime) / DURATION));
-        return t * t * (3 - 2 * t);
     }
 
     private clear() {
@@ -211,8 +169,9 @@ export class MediaColour {
         if (!active) return;
         this.active = undefined;
         for (const animation of active.animations) animation.cancel();
-        for (const { surface } of active.planes.values()) surface?.remove();
-        if (active.unit.sources.some(playing)) this.wake();
+        for (const { surface } of active.planes.values()) {
+            if (surface instanceof HTMLImageElement) surface.remove();
+        }
     }
 
     dispose() {

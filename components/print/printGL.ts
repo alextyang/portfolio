@@ -38,7 +38,7 @@ const print = "#define PAGE_PRINT\nuniform bool uForeground;\nuniform lowp sampl
 `);
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
-export type MediaBox = { rect: DOMRect; radius: number; tone?: number; baked?: HTMLImageElement; colour?: number };
+export type MediaBox = { rect: DOMRect; radius: number; tone?: number; baked?: HTMLImageElement; native?: boolean };
 export type Layer = {
     texture: WebGLTexture;
     rect: DOMRect;
@@ -70,6 +70,18 @@ function program(gl: GL, fragment: string) {
 
 type Pass = ReturnType<typeof program>;
 
+// Top half: expanded paper gain. Bottom half: expanded base film.
+// Use floor/fract rather than viewport UVs, including on negative gutters.
+const sharedPaper = /* glsl */ `
+    #define SHARED_PAPER
+    uniform highp sampler2D uAtlas;
+    highp vec2 paperFactors(highp vec2 p) {
+        highp vec2 uv = fract((floor(p) + 0.5) / 512.0) * vec2(1.0, 0.5);
+        highp vec2 f = vec2(texture2D(uAtlas, uv).r, texture2D(uAtlas, uv + vec2(0.0, 0.5)).r);
+        return 1.0 + (f - 0.5) / vec2(8.0, 3.0);
+    }
+`;
+
 export function getGL(canvas: HTMLCanvasElement) {
     const options = { alpha: true, antialias: false, depth: false, stencil: false };
     for (const name of ["webgl2", "webgl"] as const) {
@@ -90,18 +102,13 @@ export class PrintGL {
     private readonly plate;
     private readonly textures = new Set<WebGLTexture>();
     private coverage?: { texture: WebGLTexture; image: HTMLImageElement };
-    private colour = 0;
     private gridWidth = 0;
     private gridHeight = 0;
-    private grainPasses?: [Pass, Pass];
-    private grainDisabled = false;
-    private lastView = "";
-    private grain?: { texture: WebGLTexture; width: number; height: number; view: string };
-
-    constructor(private readonly gl: GL) {
+    constructor(private readonly gl: GL, readonly atlas?: HTMLImageElement) {
         this.parallel = gl.getExtension("KHR_parallel_shader_compile");
         // Issue all compile/link requests before querying *any* link status.
-        this.passes = [composite, plateFragment, print, risoFragment, "#define RISO_READ\n" + risoFragment]
+        const paper = atlas ? sharedPaper : "";
+        this.passes = [composite, plateFragment, paper + print, paper + risoFragment, paper + "#define RISO_READ\n" + risoFragment]
             .map(source => program(gl, source));
         gl.flush();
         this.quad = gl.createBuffer();
@@ -114,6 +121,12 @@ export class PrintGL {
         this.fbo = gl.createFramebuffer();
         this.mirror = this.texture();
         this.plate = this.texture(gl.NEAREST);
+        if (atlas) {
+            gl.activeTexture(gl.TEXTURE1);
+            this.texture(gl.NEAREST);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
+            gl.activeTexture(gl.TEXTURE0);
+        }
     }
 
     ready() {
@@ -139,77 +152,7 @@ export class PrintGL {
         gl.uniform3fv(uniform("uPaper"), paper);
         gl.uniform3fv(uniform("uInk"), [45, 56, 138].map((x, i) => linear(x) / paper[i]));
         gl.uniform1f(uniform("uSeed"), PAPER_SEED);
-    }
-
-    dropGrain() {
-        if (this.grain) this.release(this.grain.texture);
-        this.grain = undefined;
-        this.lastView = "";
-    }
-
-    // Cache only the two position-dependent factors, never a video frame.
-    // Keep the live RG32F target under 40 MiB. Only the offline 5K bake
-    // (no output canvas) can use the larger allocation.
-    private livePaper(rect: number[], ox: number, oy: number, offline: boolean) {
-        const { gl, parallel, gridWidth: gw, gridHeight: gh } = this;
-        const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
-        if (this.grainDisabled || !("RG32F" in gl) || width * height * 8 > (offline ? 160 : 40) * 1024 * 1024) return;
-        // Paper is locked to the raster origin, even in a cropped viewport.
-        // Wait for a repeated view, so moving the viewport needs no prepass.
-        const view = [width, height, gw, gh, ox, oy, ...rect].join(",");
-        if (this.lastView !== view) {
-            this.lastView = view;
-            return;
-        }
-        if (!this.grainPasses) {
-            if (!gl.getExtension("EXT_color_buffer_float")) {
-                this.grainDisabled = true;
-                return;
-            }
-            this.grainPasses = [
-                program(gl, "#define WRITE_GRAIN\n" + print),
-                program(gl, "#define READ_GRAIN\n" + print),
-            ];
-            gl.flush();
-        }
-        const [write, read] = this.grainPasses;
-        if (this.grain?.view === view) return read;
-        // A scroll changes phase and origin but not usually target size.
-        // Refill the existing storage instead of allocating it on each stop.
-        if (!this.grain || this.grain.width !== width || this.grain.height !== height) {
-            if (parallel && this.grainPasses.some(p => !gl.getProgramParameter(p.handle, parallel.COMPLETION_STATUS_KHR))) return;
-            if (this.grainPasses.some(p => !gl.getProgramParameter(p.handle, gl.LINK_STATUS))) {
-                this.grainDisabled = true;
-                return;
-            }
-            if (this.grain) this.release(this.grain.texture);
-            const texture = this.texture(gl.NEAREST);
-            this.grain = { texture, width, height, view: "" };
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, width, height, 0, gl.RG, gl.FLOAT, null);
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-                this.dropGrain();
-                this.grainDisabled = true;
-                return;
-            }
-            this.initPaper(read);
-            gl.uniform2f(read.uniform("uResolution"), width, height);
-            gl.uniform1i(read.uniform("uGrain"), 1);
-            gl.activeTexture(gl.TEXTURE1);
-            gl.bindTexture(gl.TEXTURE_2D, texture);
-            gl.activeTexture(gl.TEXTURE0);
-        } else {
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.grain.texture, 0);
-        }
-        gl.viewport(0, 0, width, height);
-        gl.useProgram(write.handle);
-        gl.uniform4fv(write.uniform("uRect"), rect);
-        gl.uniform2f(write.uniform("uGrid"), gw, gh);
-        gl.uniform2f(write.uniform("uGridOrigin"), ox, oy);
-        gl.uniform1f(write.uniform("uSeed"), PAPER_SEED);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        this.grain.view = view;
-        return read;
+        if (this.atlas) gl.uniform1i(uniform("uAtlas"), 1);
     }
 
     texture(filter: number = this.gl.LINEAR) {
@@ -298,12 +241,6 @@ export class PrintGL {
             gl.uniform4f(uniform("uSource"), r.x * d, r.y * d, r.width * d, r.height * d);
             gl.uniform4f(uniform("uBox"), box.x * d, box.y * d, box.width * d, box.height * d);
             gl.uniform1f(uniform("uTone"), media.tone ?? 0);
-            // Shared live program: change it once per distinct amount, and
-            // restore zero before a live still uses the same pass.
-            if (!media.baked && this.colour !== (media.colour ?? 0)) {
-                this.colour = media.colour ?? 0;
-                gl.uniform1f(uniform("uColour"), this.colour);
-            }
         };
         if (media.baked) {
             // Already covered: one texture read and the same paper stage.
@@ -336,11 +273,11 @@ export class PrintGL {
     // to the band or dirty box. Six extra texels cover the unsharp mask,
     // reconstruction and warp on each side of every crop.
     draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement | null,
-        { x = 0, y = 0, fullVideo, figures, video, foreground = false }: {
-            x?: number; y?: number; fullVideo?: boolean; foreground?: boolean; figures?: MediaBox[]; video?: MediaBox;
+        { x = 0, y = 0, figures, video, foreground = false }: {
+            x?: number; y?: number; foreground?: boolean; figures?: MediaBox[]; video?: MediaBox;
         } = {}) {
         const { gl } = this;
-        const [compose, screen, normalPaper] = this.passes;
+        const [compose, screen, paper] = this.passes;
         const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
         const margin = 6;
         const ox = Math.round(rect.x * dpr) - margin, oy = Math.round(rect.y * dpr) - margin;
@@ -389,7 +326,6 @@ export class PrintGL {
 
         // Crop in the final viewport, not by clamping the kernel at a seam.
         const crop = [-margin / width, -margin / height, gw / width, gh / height];
-        const paper = (fullVideo && this.livePaper(crop, ox, oy, canvas === null)) || normalPaper;
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.useProgram(paper.handle);
@@ -409,7 +345,7 @@ export class PrintGL {
         // Native and unmatched stills use the toned band. Live outputs
         // keep sampling the 1:1 composite, including the video crop.
         let uploaded = 0;
-        for (const figure of figures ?? []) uploaded += this.riso(layers[0], figure, rect, dpr);
+        for (const figure of figures ?? []) if (!figure.native) uploaded += this.riso(layers[0], figure, rect, dpr);
         if (video) this.riso({ texture: this.mirror, rect: new DOMRect(left, top, w, h) }, video, rect, dpr);
 
         // GPU canvas-to-canvas copy, before the WebGL drawing buffer is
@@ -424,7 +360,6 @@ export class PrintGL {
 
     dispose() {
         for (const { handle } of this.passes) this.gl.deleteProgram(handle);
-        for (const { handle } of this.grainPasses ?? []) this.gl.deleteProgram(handle);
         this.gl.deleteFramebuffer(this.fbo);
         this.gl.deleteBuffer(this.quad);
         for (const texture of this.textures) this.release(texture);

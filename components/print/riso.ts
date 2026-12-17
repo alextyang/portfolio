@@ -17,7 +17,6 @@ uniform vec4 uSource;      // origin and size of source in document raster px
 uniform vec2 uOutput;      // document x at left, y at bottom of this draw
 uniform vec4 uBox;         // rounded content box (not the keyline)
 uniform float uRadius;
-uniform float uColour;     // untoned video only; zero for every still and bake
 const float uThresh = 0.42;
 const float uPitch = 5.0;
 uniform float uSeed;
@@ -84,10 +83,6 @@ void main() {
 
     // 1. Solid ink. Radius-one unsharp mask, then a steep, ragged threshold.
     vec3 original = source(p);
-    if (uColour >= 1.0) {
-        gl_FragColor = vec4(original, 1.0);
-        return;
-    }
     float d = density(original);
     float near = 0.25 * (density(source(p + vec2(-1.0, -1.0))) + density(source(p + vec2(1.0, -1.0)))
                        + density(source(p + vec2(-1.0, 1.0))) + density(source(p + vec2(1.0, 1.0))));
@@ -136,14 +131,15 @@ void main() {
     gl_FragColor = vec4(vec3(1.0 - coverage / 1.04), 1.0);
 #else
     // The site's paper and ink.
+#ifdef SHARED_PAPER
+    float gain = paperFactors(p).r;
+#else
     vec2 g = p / 1.5 + uSeed * 31.7;
     float gain = paperGrain(g, floor(p / 0.5), fbm(g * 0.07));
+#endif
     vec3 col = uPaper * mix(1.0, gain, 0.75) * pow(uInk, vec3(coverage));
     gl_FragColor = vec4(mix(12.92 * col, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055,
                             step(vec3(0.0031308), col)), 1.0);
-#ifndef RISO_READ
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, original, uColour);
-#endif
 #endif
 }
 `;

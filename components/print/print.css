@@ -13,7 +13,7 @@ html[data-print] {
   background: var(--print-paper);
 }
 
-html[data-print] body > :not([data-page-print-overlay]) {
+html[data-print] body > :not([data-page-print-overlay], [data-case-page]) {
   isolation: isolate;
 }
 
@@ -114,4 +114,66 @@ html[data-print]::after {
 [data-print-foreground] [data-print-glass] {
   background-color: rgb(190 190 190 / 95%);
   backdrop-filter: none;
+}
+
+/* The keyline is in the ordinary print beneath this rounded interior.
+   A single repeat always spans 512 page raster cells, even at DPR 3. */
+[data-print-plate] {
+  position: absolute;
+  z-index: 1;
+  isolation: isolate;
+  overflow: hidden;
+  background-image: var(--media-paper);
+  background-size: 256px 256px;
+}
+
+[data-print-plate] > img,
+[data-print-plate] > div {
+  max-width: none;
+  mix-blend-mode: multiply;
+}
+
+[data-print-plate] > img {
+  filter: url(#case-print-ink);
+  transform-origin: 0 0;
+  transform: scale(0.5);
+}
+
+[data-print-plate] > div {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  background: white;
+}
+
+[data-print-plate] video {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  max-height: none;
+  object-fit: none;
+  transform-origin: 0 0;
+  transform: scale(0.5);
+}
+
+[data-print-plate] > div:not([data-rgb])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(48 60 145);
+  mix-blend-mode: screen;
+}
+
+/* The case page follows the overlay in document order. Keep it out of a
+   stacking context so the original videos alone can paint above the print.
+   MediaColour animates only opacity. The screen remains the tap target. */
+html[data-print] [data-case-page] .case-video video {
+  position: relative;
+  z-index: 2147483647;
+  opacity: 0;
+}
+
+html[data-print] body:has([data-print-snapshot]) .case-video video {
+  z-index: auto;
 }

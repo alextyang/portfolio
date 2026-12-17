@@ -63,7 +63,7 @@ export default async function Page({
         redirect("/");
 
     return (
-        <div className="flex min-h-screen items-start justify-center px-(--page-x-margin) pt-(--page-top) ">
+        <div data-case-page className="flex min-h-screen items-start justify-center px-(--page-x-margin) pt-(--page-top) ">
             <main className="max-w-(--page-width) w-full ">
 
                 <Link href="/" className="inline-block group">

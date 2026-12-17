@@ -1,3 +1,4 @@
+import { NativeMedia } from "./nativeMedia";
 import { MediaColour } from "./mediaColour";
 import { PrintedIntro } from "./printedIntro";
 import { PageMirror, selectionRects } from "./pageMirror";
@@ -18,6 +19,8 @@ export class PrintLayers {
     private readonly live: HTMLCanvasElement[] = [];
     private readonly visibility: IntersectionObserver;
     private readonly floating = new Map<Element, Floating>();
+    private readonly software = document.documentElement.dataset.printGl === "software";
+    private readonly posters = new Map<HTMLVideoElement, { canvas: HTMLCanvasElement; src: string; time: number }>();
     private readonly videos = new Map<HTMLVideoElement, VideoPlane>();
     private readonly bounds = new WeakMap<Element, DOMRect>();
     private readonly targets = new Set<Element>();
@@ -25,6 +28,7 @@ export class PrintLayers {
     private selected: DOMRect[] = [];
     private rescan = true;
     private colour?: MediaColour;
+    private readonly native?: NativeMedia;
     private readonly foreground = !!document.querySelector('[data-print-movie="visible"]');
     private followsViewport = false;
 
@@ -32,7 +36,10 @@ export class PrintLayers {
         private gpu: PrintGL, private wake: () => void, private host: HTMLElement,
         width: number, private height: number, private dpr: number,
     ) {
-        this.mirror = new PageMirror(this.invalidate);
+        if (gpu.atlas && dpr === 2) {
+            this.native = new NativeMedia(host, gpu.atlas, wake);
+        }
+        this.mirror = new PageMirror(this.invalidate, this.native);
         if (this.foreground) this.intro = new PrintedIntro(host, gpu, this.mirror, dpr);
         this.bands = new PrintBands(host, this.mirror, gpu, width, height, dpr, this.foreground);
         // Off-screen video stops requesting decoder callbacks. Wake once on
@@ -122,7 +129,7 @@ export class PrintLayers {
         roots.clear();
         this.owners = new WeakMap();
         for (const element of document.body.querySelectorAll("*")) {
-            if (element.matches("script, style, source, canvas, noscript, [data-page-print-overlay], [data-print-colour]")) continue;
+            if (this.host.contains(element) || element.matches("script, style, source, canvas, noscript")) continue;
             if (element.closest("[data-print-movie]")) continue;
             const style = getComputedStyle(element);
             const parent = element.parentElement && this.owners.get(element.parentElement);
@@ -157,12 +164,14 @@ export class PrintLayers {
         }
         for (const [source, video] of this.videos) {
             if (!source.isConnected) {
+                this.dropPoster(source);
                 this.visibility.unobserve(source);
                 video.dispose();
                 this.videos.delete(source);
             }
         }
-        if (!this.colour && document.querySelector(".case-body")) this.colour = new MediaColour(this.host, this.wake, this.dpr);
+        if (!this.colour && document.querySelector(".case-body")) this.colour = new MediaColour(this.host);
+        this.native?.index(this.bounds);
         this.colour?.index(this.bounds);
         this.rescan = false;
     }
@@ -225,6 +234,66 @@ export class PrintLayers {
         return false;
     }
 
+    snapshot(ctx: CanvasRenderingContext2D, x: number, y: number) {
+        ctx.save();
+        ctx.scale(this.dpr, this.dpr);
+        ctx.translate(-x, -y);
+        this.native?.snapshot(ctx, y);
+        for (const video of this.videos.keys()) {
+            const box = this.bounds.get(video);
+            if (!box || box.bottom <= y || box.top >= y + innerHeight || video.readyState < 2 ||
+                !video.matches(".case-video video")) continue;
+            const style = getComputedStyle(video);
+            if (!Number(style.opacity)) continue;
+            ctx.save();
+            ctx.globalAlpha = Number(style.opacity);
+            ctx.beginPath();
+            ctx.roundRect(box.x, box.y, box.width, box.height, parseFloat(style.borderTopLeftRadius) || 0);
+            ctx.clip();
+            ctx.drawImage(video, box.x, box.y, box.width, box.height);
+            ctx.restore();
+        }
+        ctx.restore();
+    }
+
+    private dropPoster(source: HTMLVideoElement) {
+        this.posters.get(source)?.canvas.remove();
+        this.posters.delete(source);
+    }
+
+    // Until the hosted print decodes (or for an unsupported size), keep
+    // one sharp frame on software GL. Reuse the same path when hardware
+    // playback is paused: scrolling over the frame or repainting controls
+    // must not reprint it. A paused seek refreshes it once.
+    private poster(source: HTMLVideoElement, plane: VideoPlane, stats: Stats, rect?: DOMRect) {
+        if (!rect || rect.bottom <= scrollY || rect.top >= scrollY + innerHeight) {
+            this.dropPoster(source);
+            return;
+        }
+        const current = this.posters.get(source);
+        if (current && current.src === source.currentSrc &&
+            (!source.paused || source.seeking || current.time === source.currentTime) &&
+            current.canvas.width === Math.round(rect.width * this.dpr) &&
+            current.canvas.height === Math.round(rect.height * this.dpr)) {
+            place(current.canvas, rect, this.dpr);
+            return;
+        }
+        this.dropPoster(source);
+        const layer = plane.draw(stats, true);
+        if (!layer) return;
+        const canvas = document.createElement("canvas");
+        canvas.dataset.printLive = "poster";
+        canvas.style.borderRadius = (layer.radius ?? 0) + "px";
+        place(canvas, rect, this.dpr);
+        this.gpu.draw([{ ...layer, rect }], rect, this.dpr, canvas, {
+            video: { rect, radius: layer.radius ?? 0 },
+        });
+        plane.suspend();
+        this.host.append(canvas);
+        this.posters.set(source, { canvas, src: source.currentSrc, time: source.currentTime });
+        stats.livePrinted++;
+    }
+
     private renderLive(stats: Stats) {
         const d = this.dpr;
         const regions: Region[] = [];
@@ -248,7 +317,7 @@ export class PrintLayers {
             regions.push({
                 fixed, rect: region,
                 video: video?.matches(".case-video video") ? {
-                    rect, radius: layer.radius ?? 0, colour: this.colour?.amount(video),
+                    rect, radius: layer.radius ?? 0,
                 } : undefined,
             });
         };
@@ -261,6 +330,17 @@ export class PrintLayers {
             add({ rect, texture: this.repaint(layer, root, stats) }, layer.z, layer.mode);
         }
         for (const [source, video] of this.videos) {
+            const bounds = this.bounds.get(source);
+            if (this.native?.movie(source, bounds)) {
+                this.dropPoster(source);
+                video.suspend();
+                continue;
+            }
+            if ((this.software || source.paused) && source.matches(".case-video video")) {
+                this.poster(source, video, stats, bounds);
+                continue;
+            }
+            this.dropPoster(source);
             const layer = video.draw(stats);
             if (!layer) continue;
             const owner = this.owners.get(source);
@@ -278,7 +358,6 @@ export class PrintLayers {
         // A later fixed viewport print completely covers earlier canvases.
         // Keep their animated inputs above, but avoid printing twice and
         // resizing the drawing buffer and both targets twice per video frame.
-        if (fullVideo < 0) this.gpu.dropGrain();
         let count = 0;
         for (let i = Math.max(0, fullVideo); i < regions.length; i++) {
             const { fixed, rect, video } = regions[i];
@@ -291,7 +370,7 @@ export class PrintLayers {
             const position = fixed ? new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height) : rect;
             place(canvas, position, d, fixed);
             const sample = pad(rect, 12 / d);
-            this.gpu.draw(inputs.filter(input => intersect(input.rect, sample)), rect, d, canvas, { fullVideo: i === fullVideo, video });
+            this.gpu.draw(inputs.filter(input => intersect(input.rect, sample)), rect, d, canvas, { video });
             stats.livePrinted++;
             count++;
         }
@@ -302,11 +381,12 @@ export class PrintLayers {
     dispose() {
         this.colour?.dispose();
         this.visibility.disconnect();
-        this.gpu.dropGrain();
+        this.native?.dispose();
         this.intro?.dispose();
         this.bands.dispose();
         for (const layer of this.floating.values()) if (layer.texture) this.gpu.release(layer.texture);
         for (const canvas of this.live) canvas.remove();
+        for (const { canvas } of this.posters.values()) canvas.remove();
         for (const video of this.videos.values()) video.dispose();
         this.mirror.dispose();
     }

@@ -77,19 +77,16 @@ export const printFragment = /* glsl */ `
     }
 
     #ifdef WRITE_GRAIN
-    // Only for a repeating live viewport. These factors are independent of
-    // the plate, unlike dot gain, ink transfer and the final colour.
+    // Offline only. Expand both narrow ranges before eight-bit capture.
     void main() {
         vec2 g = gridPosition();
         vec2 documentG = g + uGridOrigin;
         vec2 s = documentG * PAPER_SCALE + uSeed * 31.7;
         float mottle = fbm(s * 0.07);
-        gl_FragColor = vec4(paperGrain(s, floor(documentG * TOOTH_SCALE), mottle), baseFilm(s, mottle), 0.0, 1.0);
+        vec2 factors = vec2(paperGrain(s, floor(documentG * TOOTH_SCALE), mottle), baseFilm(s, mottle));
+        gl_FragColor = vec4(0.5 + (factors - 1.0) * vec2(8.0, 3.0), 0.0, 1.0);
     }
     #else
-    #ifdef READ_GRAIN
-    uniform highp sampler2D uGrain;
-    #endif
 
     vec4 plateAt(vec2 cell) {
         return texture2D(uPlate, (cell + 0.5) / uGrid);
@@ -154,8 +151,8 @@ export const printFragment = /* glsl */ `
             ink = smoothstep(thr - 0.2, thr + 0.2, field + edge);
         }
 
-        #ifdef READ_GRAIN
-        vec2 grain = texture2D(uGrain, gl_FragCoord.xy / uResolution).rg;
+        #ifdef SHARED_PAPER
+        vec2 grain = paperFactors(documentG);
         #else
         // Paper also uses mottle, even where no ink transfers.
         float mottle = fbm(s * 0.07);
@@ -163,7 +160,7 @@ export const printFragment = /* glsl */ `
         float film = 1.0;
         if (ink > 0.0) {
             // Film and pinholes only multiply ink, so zero ink needs neither.
-            #ifdef READ_GRAIN
+            #ifdef SHARED_PAPER
             film = grain.g;
             #else
             film = baseFilm(s, mottle);
@@ -189,7 +186,7 @@ export const printFragment = /* glsl */ `
         float layers = ink * film + haze * (1.0 - ink);
 
         // Paper: cool off-white, fibres and tooth.
-        #ifdef READ_GRAIN
+        #ifdef SHARED_PAPER
         float textureGain = grain.r;
         #else
         float textureGain = paperGrain(s, toothCell, mottle);
@@ -197,7 +194,7 @@ export const printFragment = /* glsl */ `
         #ifdef PAGE_PRINT
         textureGain = mix(1.0, textureGain, 0.75);
         #endif
-        // Apply the current plate's mask after the live grain cache.
+        // Apply the current plate's mask after the shared texture lookup.
         if (barePaper) textureGain = mix(textureGain, 1.0, 0.22);
         vec3 paper = uPaper * textureGain;
 

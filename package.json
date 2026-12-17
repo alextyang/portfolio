@@ -8,7 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "bake:video": "node scripts/bake-video.mjs",
-    "bake:riso": "node --experimental-strip-types scripts/bake-riso.mjs"
+    "bake:riso": "node --experimental-strip-types scripts/bake-riso.mjs",
+    "bake:case-video": "node --experimental-strip-types scripts/bake-case-video.mjs",
+    "bake:paper": "node --experimental-strip-types scripts/bake-paper.mjs",
+    "bake:case-manifest": "node scripts/case-manifest.mjs"
   },
   "dependencies": {
     "@mantine/core": "^8.3.13",

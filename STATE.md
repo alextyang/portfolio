@@ -19,7 +19,7 @@
   The same check controls print-on-scroll and sets `data-print-gl` on the root:
   - Hardware GL (including Chrome Metal and WebKit on the reference Mac) prints the grey
     `https://assets.alexya.ng/about/about-loop-print-900p.mp4` live, with the animated intro,
-    moving image behind frosted glass and a 40 MiB limit for cached paper grain.
+    moving image behind frosted glass and the same small paper atlas as the case pages.
   - Software GL (SwiftShader, llvmpipe, WARP, Basic Render or software renderer strings) plays native AVC
     from `https://assets.alexya.ng/about/home-print-<width>x<height>-h264.mp4` beneath transparent
     static bands. The frost is a fixed tint. Rotating words have small cached canvases; the movie
@@ -59,6 +59,12 @@
   also has a quarter less ground and speckle, with softer ink to compensate for sampling every speck at its centre.
   Only screens whose visible bands exceed the 640 MiB budget lower the raster. The 192 MiB cache limits the
   idle margin by band count; at 1440px, each band still takes 22.8 MiB. Baked riso ink and widths are unchanged.
+- `npm run bake:paper` exports the page shader’s position-only gain and film to
+  `components/print/paper.webp` (73,508 bytes, two periodic 512² planes, 256 CSS px per repeat).
+  The live page and sharp media sample this atlas in document space; the native compositor
+  uses its decoded gain, not a second noise source. If it fails to decode, keep procedural paper
+  and the GL plate reader. The fingerprinted `/_next/static/media/` path is already allowed
+  by the Cloudflare rule. Existing hosted home-video encodes have not been replaced.
 - As of 2026-11-20 the Cloudflare cache rule "Portfolio: cache static site at Cloudflare before
   Vercel" was disabled. Restore it by enabling that rule under Cache Rules; the edge mitigation
   script describes the enabled configuration and re-enables the rule if reapplied.
@@ -78,11 +84,20 @@
   Both bake passes apply the live shader's paper/reverse tone to the unfiltered source.
   Commit the lossless ink plates and compact source perimeters next to the originals along with
   `components/print/risoSizes.json`. Each matching rounded 2× width uses its plate at 1:1 instead of
-  loading the original for ink. The perimeter preserves ordinary keyline sampling. Ink stays fixed to the
-  image while colour and paper grain follow the document. Unmatched widths, missing plates and
-  native-size inspection stay live; no-WebGL shows the original. Videos stay live because H.264
-  disturbed stationary dots and grew the desktop assistant clip at CRF 18.
+  loading the original for ink. A native image multiplies its ink into the shared paper inside
+  the rounded clip. The rim preserves ordinary printed keyline sampling. Width, tone, dimensions
+  and both files must match. Unmatched widths, missing plates and native-size inspection stay
+  live; no-WebGL shows the original.
 - The centred case screenshot or video (a comparison pair together) fades to its original colour
   over 600 ms and back to ink before the next one lights up. Reduced motion switches immediately;
-  native-size inspection stays printed.
+  native-size inspection stays printed. The compositor animates opacity only, on a decoded colour
+  image or on the original video itself. The fade never requests a GL pass.
+- Case motion: hardware GL retains the live sharp pass. Software GL uses verified 30 fps AVC
+  plates only at matched widths. The original drives controls, sync and colour. Until the print is
+  playable (including a 404 or wrong size), show a sharp poster, refreshed on paused seek. No
+  WebGL keeps normal colour playback. The policy switch is `NativeMedia.preprinted`.
+  Rebuild with `npm run bake:case-video -- --all --retry`, then `npm run bake:case-manifest`.
+  Stage **only** the files named in ignored `out/case-video/stage.json` at the listed SHA-256
+  URLs with byte ranges. These new files are **not staged**. The browser manifest is
+  `components/print/caseVideoSizes.json`; see [results and limits](docs/reports/site-prerender-phase2-media.md).
 - Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart.

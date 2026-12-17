@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { inkTables } from "./inkTables";
 import { setPrintMode, usePagePrintMode } from "./printMode";
 
 const load = () => import("./printEngine");
@@ -59,6 +60,17 @@ export function SitePrintOverlay() {
 
     return enabled ? (
         <div data-page-print-overlay aria-hidden="true">
+            <svg width="0" height="0" style={{ position: "absolute" }}>
+                <defs>
+                    <filter id="case-print-ink" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+                        <feComponentTransfer>
+                            <feFuncR type="table" tableValues={inkTables[0]} />
+                            <feFuncG type="table" tableValues={inkTables[1]} />
+                            <feFuncB type="table" tableValues={inkTables[2]} />
+                        </feComponentTransfer>
+                    </filter>
+                </defs>
+            </svg>
             <canvas ref={canvas} data-print-renderer hidden />
         </div>
     ) : null;

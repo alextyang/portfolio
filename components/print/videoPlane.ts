@@ -44,11 +44,14 @@ export class VideoPlane {
         this.cover = style.objectFit === "cover";
         this.opacity = style.visibility === "visible" ? 1 : 0;
         for (let node: Element | null = this.element; node; node = node.parentElement) {
-            this.opacity *= Number(getComputedStyle(node).opacity);
+            // The source's own opacity is the colour crossfade, not ink.
+            if (node !== this.element || !node.matches(".case-video video")) {
+                this.opacity *= Number(getComputedStyle(node).opacity);
+            }
         }
     }
 
-    private stopFrames() {
+    suspend() {
         if (this.callback) this.decoder?.cancelVideoFrameCallback(this.callback);
         this.callback = 0;
         if (this.decoder !== this.element) this.decoder?.pause();
@@ -96,15 +99,16 @@ export class VideoPlane {
         this.wake();
     };
 
-    draw(stats: { bytesUploaded: number }) {
+    draw(stats: { bytesUploaded: number }, poster = false) {
         const rect = clientRect(this.element, this.rect, this.mode);
         if (this.opacity <= 0 || !rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight) {
-            this.stopFrames();
+            this.suspend();
             return;
         }
         const decoder = this.source();
         if (!decoder) return;
-        if (typeof decoder.requestVideoFrameCallback === "function") {
+        if (poster) this.fresh = true;
+        else if (typeof decoder.requestVideoFrameCallback === "function") {
             if (!this.callback) this.callback = decoder.requestVideoFrameCallback(() => {
                 this.callback = 0;
                 this.onFrame();
@@ -118,7 +122,7 @@ export class VideoPlane {
             } catch {
                 // Unsupported formats and opaque responses simply leave paper.
                 this.failed = true;
-                this.stopFrames();
+                this.suspend();
                 return;
             }
             this.fresh = false;
@@ -135,7 +139,7 @@ export class VideoPlane {
     }
 
     dispose() {
-        this.stopFrames();
+        this.suspend();
         if (this.decoder && this.decoder !== this.element) {
             this.decoder.onloadeddata = this.decoder.onseeked = null;
             this.decoder.removeAttribute("src");
