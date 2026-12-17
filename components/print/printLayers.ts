@@ -122,7 +122,7 @@ export class PrintLayers {
         roots.clear();
         this.owners = new WeakMap();
         for (const element of document.body.querySelectorAll("*")) {
-            if (element.matches("script, style, source, canvas, noscript, [data-page-print-overlay], [data-print-colour]")) continue;
+            if (element.matches("script, style, source, canvas, noscript, [data-page-print-overlay], [data-print-colour], [data-print-colour] *")) continue;
             if (element.closest("[data-print-movie]")) continue;
             const style = getComputedStyle(element);
             const parent = element.parentElement && this.owners.get(element.parentElement);

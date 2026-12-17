@@ -48,6 +48,18 @@ float paperGrain(vec2 s, vec2 toothCell, float mottle) {
     return 1.0 + (fibre - 0.5) * 0.05 + (tooth - 0.5) * 0.035 + (mottle - 0.5) * 0.03;
 }
 
+// The site's paper at a document pixel (linear), grain included.
+vec3 paperAt(vec2 p) {
+    vec2 g = p / 1.5 + uSeed * 31.7;
+    return uPaper * mix(1.0, paperGrain(g, floor(p / 0.5), fbm(g * 0.07)), 0.75);
+}
+vec3 encode(vec3 c) {
+    return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+vec3 decode(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
 vec3 source(vec2 p) {
     // Match the preview's white backing; never spread the frame into the image.
     vec2 v = p - uBox.xy;
@@ -85,7 +97,7 @@ void main() {
     // 1. Solid ink. Radius-one unsharp mask, then a steep, ragged threshold.
     vec3 original = source(p);
     if (uColour >= 1.0) {
-        gl_FragColor = vec4(original, 1.0);
+        gl_FragColor = vec4(encode(paperAt(p) * decode(original)), 1.0);
         return;
     }
     float d = density(original);
@@ -136,13 +148,10 @@ void main() {
     gl_FragColor = vec4(vec3(1.0 - coverage / 1.04), 1.0);
 #else
     // The site's paper and ink.
-    vec2 g = p / 1.5 + uSeed * 31.7;
-    float gain = paperGrain(g, floor(p / 0.5), fbm(g * 0.07));
-    vec3 col = uPaper * mix(1.0, gain, 0.75) * pow(uInk, vec3(coverage));
-    gl_FragColor = vec4(mix(12.92 * col, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055,
-                            step(vec3(0.0031308), col)), 1.0);
+    vec3 paper = paperAt(p);
+    gl_FragColor = vec4(encode(paper * pow(uInk, vec3(coverage))), 1.0);
 #ifndef RISO_READ
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, original, uColour);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, encode(paper * decode(original)), uColour);
 #endif
 #endif
 }

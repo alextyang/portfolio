@@ -9,7 +9,8 @@ type Source = HTMLImageElement | HTMLVideoElement;
 type Unit = { top: number; bottom: number; sources: Source[] };
 type Plane = {
     src?: string;
-    surface?: HTMLImageElement | HTMLCanvasElement;
+    surface?: HTMLElement;       // wrapper that fades; isolates the paper multiply
+    canvas?: HTMLCanvasElement;  // frozen video frame inside the wrapper
     time?: number;
     effect?: KeyframeEffect;
 };
@@ -25,7 +26,17 @@ const playing = (source: Source) => source instanceof HTMLVideoElement && !sourc
 // Stills need neither a second print nor a second GPU upload on each tick.
 // Composite the decoded, unfiltered original over the cached ink. Match the
 // mirror's *content* box and radius, leaving its printed keyline uncovered.
-function placeImage(image: HTMLImageElement | HTMLCanvasElement, source: Source) {
+// The wrapper isolates its group: print.css multiplies the paper colour over the
+// original inside it, so white shows the print's white, and the compositor
+// fades the whole group with one opacity.
+function wrap(child: HTMLImageElement | HTMLCanvasElement) {
+    const surface = document.createElement("div");
+    surface.dataset.printColour = "";
+    surface.append(child);
+    return surface;
+}
+
+function placeImage(image: HTMLElement, source: Source) {
     const box = positionRect(source, "document");
     const style = getComputedStyle(source);
     const inset = parseFloat(style.borderLeftWidth);
@@ -131,10 +142,9 @@ export class MediaColour {
             planes.set(source, plane);
             if (source instanceof HTMLVideoElement) continue;
             const image = new Image();
-            image.dataset.printColour = "";
             image.crossOrigin = "anonymous";
             image.src = source.dataset.figureSrc!;
-            plane.surface = image;
+            plane.surface = wrap(image);
             // A missing original must not prevent its companion from fading.
             loading.push(image.decode().catch(() => { plane.surface = undefined; }));
         }
@@ -177,28 +187,26 @@ export class MediaColour {
         // multi-megapixel live region on every rAF. Refresh after a seek.
         if (video.paused && !video.seeking) {
             if (plane.time !== video.currentTime) {
-                const canvas = plane.surface instanceof HTMLCanvasElement ? plane.surface : document.createElement("canvas");
-                if (!plane.surface) {
+                const canvas = plane.canvas ?? document.createElement("canvas");
+                if (!plane.canvas) {
                     const box = video.getBoundingClientRect();
                     canvas.width = Math.min(video.videoWidth, Math.ceil(box.width * this.dpr));
                     canvas.height = Math.min(video.videoHeight, Math.ceil(box.height * this.dpr));
-                    canvas.dataset.printColour = "";
-                    placeImage(canvas, video);
+                    plane.canvas = canvas;
+                    plane.surface = wrap(canvas);
+                    placeImage(plane.surface, video);
+                    this.host.append(plane.surface);
+                    effect.target = plane.surface;
                 }
                 canvas.getContext("2d")!.drawImage(video, 0, 0, canvas.width, canvas.height);
                 plane.time = video.currentTime;
-                if (!plane.surface) {
-                    plane.surface = canvas;
-                    this.host.append(canvas);
-                    effect.target = canvas;
-                }
             }
             return 0;
         }
         if (plane.surface) {
             effect.target = null;
             plane.surface.remove();
-            plane.surface = undefined;
+            plane.surface = plane.canvas = undefined;
             plane.time = undefined;
         }
         // Avoid a computed timing/style flush for each decoder frame.

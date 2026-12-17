@@ -61,9 +61,27 @@ html[data-print]::after {
 [data-page-print-overlay] [data-print-colour] {
   position: absolute;
   max-width: none;
-  background: white;
+  overflow: hidden;
+  isolation: isolate;
   pointer-events: none;
   z-index: 2;
+}
+
+/* Colour printed on this paper: original pixels times the paper colour, so
+   white (or transparent, over the white backing) shows exactly the print's white. */
+[data-page-print-overlay] [data-print-colour] > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: white;
+}
+
+[data-page-print-overlay] [data-print-colour]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--print-paper);
+  mix-blend-mode: multiply;
 }
 
 [data-page-print-overlay] [data-print-renderer] {

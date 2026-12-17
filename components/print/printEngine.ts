@@ -37,16 +37,29 @@ function snapshotPrint(host: HTMLElement, x: number, y: number, dpr: number) {
         }
     }
     // Stills fade on the compositor, outside the published print canvases.
-    for (const image of host.querySelectorAll<HTMLImageElement | HTMLCanvasElement>("[data-print-colour]")) {
-        const style = image.style;
+    for (const surface of host.querySelectorAll<HTMLElement>("[data-print-colour]")) {
+        const style = surface.style;
+        const child = surface.firstElementChild as HTMLImageElement | HTMLCanvasElement | null;
         const left = (parseFloat(style.left) - x) * dpr, top = (parseFloat(style.top) - y) * dpr;
         const w = parseFloat(style.width) * dpr, h = parseFloat(style.height) * dpr;
+        if (!child || !(w > 0) || !(h > 0)) continue;
+        // Original x paper in its own layer, as the compositor group does.
+        const layer = document.createElement("canvas");
+        layer.width = Math.ceil(w);
+        layer.height = Math.ceil(h);
+        const lc = layer.getContext("2d")!;
+        lc.fillStyle = "white";
+        lc.fillRect(0, 0, layer.width, layer.height);
+        lc.drawImage(child, 0, 0, w, h);
+        lc.globalCompositeOperation = "multiply";
+        lc.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--print-paper");
+        lc.fillRect(0, 0, layer.width, layer.height);
         ctx.save();
-        ctx.globalAlpha = Number(getComputedStyle(image).opacity);
+        ctx.globalAlpha = Number(getComputedStyle(surface).opacity);
         ctx.beginPath();
         ctx.roundRect(left, top, w, h, parseFloat(style.borderRadius) * dpr);
         ctx.clip();
-        ctx.drawImage(image, left, top, w, h);
+        ctx.drawImage(layer, left, top, w, h);
         ctx.restore();
     }
     host.append(copy);

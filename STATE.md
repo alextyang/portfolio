@@ -84,5 +84,8 @@
   disturbed stationary dots and grew the desktop assistant clip at CRF 18.
 - The centred case screenshot or video (a comparison pair together) fades to its original colour
   over 600 ms and back to ink before the next one lights up. Reduced motion switches immediately;
-  native-size inspection stays printed.
+  native-size inspection stays printed. The colour is "colour printed on this paper": the original times the
+  paper, so white shows the print's own white (about rgb(237, 238, 242)). Playing video does this in the riso
+  shader with the document-locked grained paper; stills and the frozen paused frame sit in an isolated wrapper
+  under a flat `--print-paper` multiply overlay (`print.css`), fading on the compositor with no per-frame work.
 - Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart.
