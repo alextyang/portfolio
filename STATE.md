@@ -44,6 +44,8 @@
   top and bottom, and the print window reaches `REACH` (240px) past it, so iOS toolbars that float over the page and resize
   it show paper, not raw content. On touch (`pointer: coarse`) browsers a toolbar-sized innerHeight change no longer
   discards the printed bands. Checked at rest on the iOS 27 simulator (floating toolbar, no raw content under it); scrolling, toolbar collapse and rubber-band are not yet verified there or on a real iPhone, because the simulator's device service cannot start on this Mac.
+- During scrolling, hardware GL fills visible gaps first, then the 240px reach, in adaptive strips ordered by
+  travel direction; detected software GL waits for idle, as does the wider cache margin on every renderer.
 - The main print uses one halftone cell per raster pixel. At the usual 2× raster (`RASTER` in `printBands.ts`),
   that's 0.5 CSS px per cell, independent of display DPR. The mirror, plate and crop share a document-pixel grid
   across bands, idle strips and partial repaints. The 17.6° tint screen still repeats every 1.875 CSS px (3.75 cells).

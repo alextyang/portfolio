@@ -45,10 +45,11 @@ export class PrintLayers {
         if (this.followsViewport) this.wake();
     }
 
-    warm(stats: Stats, until: number) {
-        const work = this.bands.warm(stats, until);
-        if (stats.bandsPrinted && this.live.length) this.wake();
-        return work;
+    warm(stats: Stats, until: number, direction = 0) {
+        const work = this.bands.warm(stats, until, direction);
+        // Unpublished strips are not inputs to the live composite.
+        if (work === "published" && this.live.length) this.wake();
+        return !!work;
     }
 
     invalidate = (element: Element) => {
