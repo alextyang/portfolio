@@ -7,12 +7,11 @@ import chapters from "./homeVideoChapters.json";
 import sizes from "./homeVideoSizes.json";
 
 // Seek only to chapters with a nearby clean keyframe. The print file
-// still contains the whole movie. Round the entry into the first frame
-// (31.633 is a fraction of a millisecond before frame 949 / 30).
+// still contains the whole movie. Nudge millisecond seeks inside the first frame.
 const start = ([, t]: number[]) => t === 0 ? 0 : t + 0.001;
 const phone = chapters.phone.map(start);
 const desktop = chapters.desktop.map(start);
-const assets = "https://assets.alexya.ng/about/home-print-";
+const assets = "https://assets.alexya.ng/about/home-print-v2-";
 
 // Mount only on the client, after print mode resolves. Keep this choice for
 // the lifetime of the player, even across toolbar and viewport resizes.

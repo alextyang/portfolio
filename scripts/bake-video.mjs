@@ -1,5 +1,5 @@
-// npm run bake:video [-- --samples 60] [--width 780]. Requires ffmpeg/ffprobe,
-// cc, pkg-config, x264 headers/library, Node 22.13+ and Playwright WebKit.
+// npm run bake:video [-- --samples 60] [--width 780] [--chrome]. Requires ffmpeg/ffprobe,
+// cc, pkg-config, x264 headers/library, Node 22.13+ and Playwright WebKit (or installed Chrome with --chrome).
 // No upload or Next server. --samples writes lossless format-test inputs only.
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -9,21 +9,21 @@ import { createServer } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { PassThrough, Readable } from "node:stream";
 import { parseArgs } from "node:util";
-import { webkit } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
 import ts from "typescript";
 import chapters from "../components/media/homeVideoChapters.json" with { type: "json" };
 import sizes from "../components/media/homeVideoSizes.json" with { type: "json" };
 
 const { values } = parseArgs({ options: {
     samples: { type: "string" }, limit: { type: "string" },
-    width: { type: "string" }, input: { type: "string" },
+    width: { type: "string" }, input: { type: "string" }, chrome: { type: "boolean" },
 } });
 if (values.samples && values.limit) throw Error("Use --samples or --limit, not both.");
 const selected = sizes.filter(([w]) => !values.width || w === Number(values.width));
 if (!selected.length) throw Error("Unknown raster width " + values.width);
 const dir = "out/home-video";
 await mkdir(dir + "/candidate", { recursive: true });
-const file = "about-loop-print-900p.mp4";
+const file = "about-loop-print-900p-v2.mp4";
 const source = values.input ?? dir + "/" + file;
 if (!existsSync(source) && !values.input) {
     const download = await fetch("https://assets.alexya.ng/about/" + file);
@@ -76,7 +76,7 @@ async function render({ paper, width, height, sw, sh, frames, sample, codec, fps
     const gl = document.createElement("canvas").getContext("webgl2", {
         alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false,
     });
-    if (!gl) throw Error("WebKit WebGL 2 unavailable");
+    if (!gl) throw Error("WebGL 2 unavailable");
     const atlas = new Image();
     atlas.src = "data:image/webp;base64," + paper;
     await atlas.decode();
@@ -198,7 +198,7 @@ async function render({ paper, width, height, sw, sh, frames, sample, codec, fps
             gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
             await send(pixels);
         } else {
-            // Like the live path, transfer synchronously before WebKit
+            // Like the live path, transfer synchronously before the browser
             // discards the drawing buffer. Read back just the block mask.
             ctx.drawImage(gl.canvas, 0, 0);
             flags.push(compare(i));
@@ -306,7 +306,7 @@ async function bake(browser, width, height) {
     const exits = Promise.all(children.map(child => once(child, "exit")));
     const began = Date.now();
     let sent = 0, decoded = 0;
-    // A tiny --samples input can finish before WebKit's first GET. Drain
+    // A tiny --samples input can finish before the first browser GET. Drain
     // the child immediately into a bounded stream so exit cannot discard it.
     const data = decoder.stdout.pipe(new PassThrough())[Symbol.asyncIterator]();
     let pending = Buffer.alloc(0);
@@ -314,7 +314,7 @@ async function bake(browser, width, height) {
         if (req.headers.host !== "127.0.0.1:" + server.address().port ||
             (req.headers.origin && req.headers.origin !== "http://" + req.headers.host))
             return res.writeHead(403).end();
-        if (req.url === "/") return res.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html>");
+        if (req.url === "/") return res.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html><link rel=icon href=data:,>");
         if (req.url.startsWith("/source?frame=")) {
             const first = Number(req.url.split("=")[1]);
             if (first !== decoded || first >= count) return res.writeHead(400).end();
@@ -407,7 +407,9 @@ async function bake(browser, width, height) {
     if (!sample) await stabilize(output, width, height);
 }
 
-const browser = await webkit.launch();
+// Use a fresh headless Chrome when WebKit loses its WebGL context.
+// Keep the shader, frame checks and decoded stationary-block audit identical.
+const browser = values.chrome ? await chromium.launch({ channel: "chrome" }) : await webkit.launch();
 try {
     for (const [width, height] of selected) await bake(browser, width, height);
 } finally {

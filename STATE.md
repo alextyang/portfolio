@@ -18,7 +18,7 @@
   The home player waits for the engine's renderer check and successful shader link before mounting.
   The same check controls print-on-scroll and sets `data-print-gl` on the root:
   - Hardware GL (including Chrome Metal and WebKit on the reference Mac) prints the grey
-    `https://assets.alexya.ng/about/about-loop-print-900p.mp4` live, with the animated intro,
+    `https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4` live, with the animated intro,
     moving image behind frosted glass and the same small paper atlas as the case pages.
   - The home panel's frost differs by path. Hardware GL prints the video blurred under the panel
     (`PrintLayers.frost`, `PrintGL.backdrop`): the stylesheet's `backdrop-filter` radius (16px) read from the
@@ -27,20 +27,24 @@
     follows panel area, not viewport pixels. The panel's 80% white still prints from the mirror. Software GL prints an
     opaque grey tint (no movie shows through, no blur). The unprinted fallback has no `backdrop-filter` and is 90% white.
   - Software GL (SwiftShader, llvmpipe, WARP, Basic Render or software renderer strings) plays native AVC
-    from `https://assets.alexya.ng/about/home-print-<width>x<height>-h264.mp4` beneath transparent
+    from `https://assets.alexya.ng/about/home-print-v2-<width>x<height>-h264.mp4` beneath transparent
     static bands. The frost is a fixed tint. Rotating words have small cached canvases; the movie
     never drives a live print. At mount, choose the first covering 2× raster: 780x1688, 860x1880,
     2880x1800 or 3840x2400. Centre on whole device pixels and only re-crop on resize. Larger views use
     the last print at an integer multiple: the full 5120x3200 bake exceeded twice the source bytes and
-    WebKit rejected the 5K AVC decode test. Four phone and two desktop chapter starts have clean AVC
-    seek points. The complete loop plays.
-  - No WebGL or failed startup: plain colour `https://assets.alexya.ng/about/about-loop.mp4`.
-    Live and colour players choose among all ten chapter starts.
+    WebKit rejected the 5K AVC decode test. Phone playback starts on the street or at the stream;
+    desktop playback starts on the street. Only those entries have a clean nearby AVC seek point.
+    Both play the full loop.
+  - No WebGL or failed startup: plain colour `https://assets.alexya.ng/about/about-loop-v2.mp4`.
+    Live and colour players choose among all eight chapter starts. The street dissolves directly
+    into the lake sunrise. There is no fireplace or aspen sequence (3,984 frames, 30 fps, 132.8 s).
 
-  The four software files are staged. See [measurements and playback checks](docs/reports/site-prerender-home-video.md).
-  Run `npm run bake:video` (Node 22.13+, Playwright WebKit, ffmpeg, ffprobe, cc, pkg-config and x264
-  headers/library) after changing the shader or grey master. Check ignored outputs under
-  `out/home-video/candidate/` for byte budget and decoder support before replacing the hosted files.
+  Stage all six versioned assets before deploying this revision; leave the old names in place.
+  See the [V2 manifest and playback checks](docs/reports/site-prerender-home-video.md).
+  After a shader or grey master change, remeasure clean chapter entries and run `npm run bake:video`
+  with Node 22.13+, Playwright WebKit (or `--chrome` for installed Chrome), ffmpeg, ffprobe, cc,
+  pkg-config and x264 headers/library. Use `-- --input PATH` for an unstaged master. Check ignored
+  outputs under `out/home-video/candidate/` for byte budget and decoder support before staging.
   The bake refuses a seek point over stationary ink or a decoded change in a stationary macroblock.
   The 13 original clips remain on that asset host unused. A frosted panel extends 64px (md and up)
   past the content. Posters are printed like the rest of the page (blue halftone) but in video mode from
