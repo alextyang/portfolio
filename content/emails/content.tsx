@@ -64,8 +64,6 @@ A routine email: about 1 hour 45 minutes of active work, plus 1 hour 50 minutes 
 
 Every developer I talked to had the same reaction: this felt like work a machine could be doing.
 
-FIGURE (Comparison of two instances of the same email type | The changes between two instances of the same email were small and systematic. These were effectively programmatic templates, operated by hand.)
-
 # Turning Manual to Automagically
 
 I went step-by-step through the process. For each stage, I identified opportunities for automation that would keep the overall process and role of the developer intact.
