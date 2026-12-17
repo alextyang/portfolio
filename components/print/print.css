@@ -68,7 +68,7 @@ html:not([data-bake-ink]) body {
   content: "";
   position: absolute;
   inset: 0;
-  background: var(--print-paper);
+  background: var(--print-paper) var(--media-paper) var(--paper-x, 0px) var(--paper-y, 0px) / 256px 256px;
   mix-blend-mode: multiply;
 }
 
@@ -89,29 +89,27 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 [data-home-page]:has([data-print-glass].opacity-0) > .fixed,
 [data-print-movie="hidden"] { visibility: hidden }
 
-/* Keep the native player outside the source document's stacking context. */
+/* Keep the native player outside the source document's stacking context.
+   Play smooth grayscale footage through riso blue ink multiplied into the
+   static paper texture so grain never degrades under H.264 compression or resize. */
 [data-print-movie] {
   pointer-events: none;
   overflow: hidden;
   position: fixed;
   inset: 0;
   z-index: 0;
+  isolation: isolate;
+  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
 }
 [data-print-movie] > div {
   position: absolute;
+  inset: 0;
   z-index: auto;
-  background: var(--print-paper);
+  background: transparent;
+  mix-blend-mode: multiply;
 }
-/* object-fit:none uses the intrinsic size in CSS pixels. Scale the whole
-   surface to the page raster once; never resize the replaced content. */
 [data-print-movie] video {
-  width: var(--movie-width);
-  height: var(--movie-height);
-  max-width: none;
-  max-height: none;
-  object-fit: none;
-  transform-origin: 0 0;
-  transform: translate(var(--movie-x), var(--movie-y)) scale(var(--movie-scale));
+  filter: url(#case-print-ink);
 }
 
 /* Printing a translucent white fill over white and then compositing it
@@ -172,13 +170,24 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 }
 
 /* The case page follows the overlay in document order. Keep it out of a
-   stacking context so the original videos alone can paint above the print.
-   MediaColour animates only opacity. The screen remains the tap target. */
-html[data-print-gl] [data-case-page] .case-video video {
+   stacking context so the colour wrapper alone paints above the print.
+   Multiply by the document-locked paper tile inside the isolated wrapper
+   so white matches both the exact colour and grain of the page across browsers. */
+html[data-print-gl] [data-case-page] .case-video-colour {
   position: relative;
   z-index: 2147483647;
+  isolation: isolate;
+  border-radius: calc(var(--case-radius) - var(--case-line-width) - var(--video-inset));
+  overflow: hidden;
   opacity: 0;
-  filter: url(#case-print-paper);
+}
+html[data-print-gl] [data-case-page] .case-video-colour::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--print-paper) var(--media-paper) var(--paper-x, 0px) var(--paper-y, 0px) / 256px 256px;
+  mix-blend-mode: multiply;
 }
 
 /* The two phone figure tracks with staged AVC use full-width stacked
@@ -198,8 +207,10 @@ html[data-print-gl] [data-case-page] .case-video video {
 
 /* Never hide the original behind a missing, late or rejected recording.
    Only a validated plate takes over; no GL poster on the CPU tier. */
-html[data-print-gl="software"] [data-case-page] .case-video video:not([data-video-ink]) {
+html[data-print-gl="software"] [data-case-page] .case-video-colour:has(> video:not([data-video-ink])) {
   opacity: 1 !important;
+}
+html[data-print-gl="software"] [data-case-page] .case-video video:not([data-video-ink]) {
   filter: grayscale(1) url(#case-print-ink);
 }
 .case-image img[data-figure-proof] {

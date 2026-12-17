@@ -124,7 +124,9 @@ function workerPrinter(signal: AbortSignal, completed: Completion, demote: () =>
             const superseded = generation.get(target) !== gen;
             if (stopped || superseded || layers.length !== frame.layers.length) {
                 transfer.forEach(image => image.close());
-                if (!stopped && !superseded && !frame.atom && !frame.figures) fail();
+                // A transient createImageBitmap failure (e.g. while a video
+                // buffers, seeks, or resizes) must skip the frame, not demote
+                // a healthy hardware GPU permanently to software mode.
                 return false;
             }
             return new Promise<boolean>(finish => {

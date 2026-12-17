@@ -19,6 +19,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
     let started = false, fonts = false;
     const recent: number[] = [];
     let draws = 0, isolated = 0, maxDrawMs = 0, maxMainMs = 0;
+    let resizeUntil = 0;
     let reason = "";
     let layers: PrintLayers | undefined;
     let frameId = 0, frames = 0, first = 0;
@@ -61,8 +62,9 @@ export function startPrint(canvas: HTMLCanvasElement) {
         if (single) isolated++;
         maxDrawMs = Math.max(maxDrawMs, ms);
         // Shader warmup and paired-target resize bursts can span several
-        // frames on Metal. Require at least 18 slow draws in a complete 24.
-        if (draws <= 3) return;
+        // frames on Metal. Ignore samples during/shortly after window resize
+        // so dragging the window never demotes a hardware GPU.
+        if (draws <= 3 || performance.now() < resizeUntil) return;
         recent.push(ms);
         if (recent.length > 24) recent.shift();
         if (recent.length === 24 && recent.filter(t => t > 12).length >= 18) {
@@ -124,7 +126,11 @@ export function startPrint(canvas: HTMLCanvasElement) {
     const resize = new ResizeObserver(() => layers?.layout());
     resize.observe(document.body);
     window.addEventListener("scroll", timed("scroll", () => layers?.scroll()), { passive: true, signal });
-    window.addEventListener("resize", wake, { signal });
+    window.addEventListener("resize", () => {
+        resizeUntil = performance.now() + 750;
+        recent.length = 0;
+        wake();
+    }, { signal });
     document.fonts.addEventListener("loadingdone", reset, { signal });
     document.addEventListener("animationend", event => {
         if (event.target instanceof Element && event.target.matches(".case-carousel-slide")) {

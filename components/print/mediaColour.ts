@@ -36,11 +36,20 @@ function placeImage(image: HTMLElement, source: Source) {
     const box = positionRect(source, "document");
     const style = getComputedStyle(source);
     const inset = parseFloat(style.borderLeftWidth);
+    const x = box.x + inset, y = box.y + inset;
     Object.assign(image.style, {
-        left: box.x + inset + "px", top: box.y + inset + "px",
+        left: x + "px", top: y + "px",
         width: box.width - 2 * inset + "px", height: box.height - 2 * inset + "px",
         borderRadius: style.borderTopLeftRadius,
     });
+    image.style.setProperty("--paper-x", -x + "px");
+    image.style.setProperty("--paper-y", -y + "px");
+}
+
+function alignVideoPaper(surface: HTMLElement, source: HTMLVideoElement) {
+    const box = positionRect(source, "document");
+    surface.style.setProperty("--paper-x", -box.x + "px");
+    surface.style.setProperty("--paper-y", -box.y + "px");
 }
 
 export class MediaColour {
@@ -123,7 +132,9 @@ export class MediaColour {
 
     private place(active: Active) {
         for (const [source, { surface }] of active.planes) {
-            if (surface && surface !== source) placeImage(surface, source);
+            if (!surface) continue;
+            if (surface.hasAttribute("data-print-colour")) placeImage(surface, source);
+            else if (source instanceof HTMLVideoElement) alignVideoPaper(surface, source);
         }
     }
 
@@ -136,9 +147,9 @@ export class MediaColour {
             const plane: Plane = { src: original(source) };
             planes.set(source, plane);
             if (source instanceof HTMLVideoElement) {
-                // The real element is already at the right document position.
-                // Lift only its opacity; no second colour decoder or drift.
-                plane.surface = source;
+                // Fade the isolated wrapper around the real video so the paper
+                // tile multiplies cleanly over white without an SVG video filter.
+                plane.surface = source.closest<HTMLElement>(".case-video-colour") ?? source;
                 continue;
             }
             const image = new Image();
@@ -151,8 +162,8 @@ export class MediaColour {
         const begin = () => {
             if (this.active !== active) return; // scrolled away during decode
             this.place(active);
-            for (const [source, plane] of planes) {
-                if (plane.surface && plane.surface !== source) this.host.append(plane.surface);
+            for (const [, plane] of planes) {
+                if (plane.surface?.hasAttribute("data-print-colour")) this.host.append(plane.surface);
                 const effect = new KeyframeEffect(plane.surface ?? null, [{ opacity: 0 }, { opacity: 1 }],
                     { duration: DURATION, easing: EASE, fill: "both" });
                 const animation = new Animation(effect, document.timeline);
@@ -178,8 +189,8 @@ export class MediaColour {
         if (!active) return;
         this.active = undefined;
         for (const animation of active.animations) animation.cancel();
-        for (const [source, { surface }] of active.planes) {
-            if (surface && surface !== source) surface.remove();
+        for (const [, { surface }] of active.planes) {
+            if (surface?.hasAttribute("data-print-colour")) surface.remove();
         }
     }
 
