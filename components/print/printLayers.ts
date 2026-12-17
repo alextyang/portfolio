@@ -225,6 +225,45 @@ export class PrintLayers {
         return false;
     }
 
+    // The panel's backdrop-filter, which the DOM mirror cannot paint: blur the
+    // video behind it, at the radius the stylesheet asks for, with the panel's
+    // rounded corners, clipping and current opacity. The panel's own tint is
+    // still printed from the mirror above this layer.
+    private frost(behind: (Layer & { z: number })[], stats: Stats) {
+        const t = performance.now();
+        const element = document.querySelector("[data-print-glass]");
+        if (!element) return;
+        const style = getComputedStyle(element);
+        const sigma = parseFloat(/blur\(([\d.]+)px\)/.exec(style.backdropFilter || "")?.[1] ?? "");
+        if (!(sigma > 0)) return;
+        const box = element.getBoundingClientRect();
+        let { left, top, right, bottom } = new DOMRect(0, 0, innerWidth, innerHeight);
+        let opacity = 1;
+        for (let node: Element | null = element; node; node = node.parentElement) {
+            const s = node === element ? style : getComputedStyle(node);
+            opacity *= Number(s.opacity);
+            if (node === element || s.display === "contents") continue;
+            const rect = node.getBoundingClientRect();
+            if (s.overflowX !== "visible") [left, right] = [Math.max(left, rect.left), Math.min(right, rect.right)];
+            if (s.overflowY !== "visible") [top, bottom] = [Math.max(top, rect.top), Math.min(bottom, rect.bottom)];
+        }
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+        if (opacity <= 0 || right <= left || bottom <= top) return;
+        const area = new DOMRect(left + scrollX, top + scrollY, right - left, bottom - top);
+        const texture = this.gpu.backdrop(behind, area, sigma);
+        stats.mirrorMs += performance.now() - t;
+        return {
+            texture, rect: area, opacity, z: Math.max(...behind.map(b => b.z)) + 0.5,
+            radius: parseFloat(style.borderTopLeftRadius) || 0,
+            size: [box.width, box.height] as [number, number],
+            window: [(box.left - left) / area.width, (box.top - top) / area.height,
+                box.width / area.width, box.height / area.height] as [number, number, number, number],
+        };
+    }
+
     private renderLive(stats: Stats) {
         const d = this.dpr;
         const regions: Region[] = [];
@@ -260,13 +299,17 @@ export class PrintLayers {
             if (layer.z < 0 && root.querySelector("video") && getComputedStyle(root).backgroundColor === "rgb(255, 255, 255)") continue;
             add({ rect, texture: this.repaint(layer, root, stats) }, layer.z, layer.mode);
         }
+        const behind: (Layer & { z: number })[] = [];
         for (const [source, video] of this.videos) {
             const layer = video.draw(stats);
             if (!layer) continue;
             const owner = this.owners.get(source);
             const mode = owner && this.floating.get(owner)?.mode;
             add(layer, video.z, mode ?? "document", source);
+            if (!source.matches(".case-video video")) behind.push(inputs[inputs.length - 1]);
         }
+        const glass = fullVideo >= 0 && behind.length ? this.frost(behind, stats) : undefined;
+        if (glass) inputs.push(glass);
         this.followsViewport = regions.some(r => r.fixed);
         if (regions.length) {
             // Preserve translucent backgrounds, negative-z video and portal

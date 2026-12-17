@@ -21,10 +21,30 @@ const composite = /* glsl */ `
     uniform vec2 uSize;
     uniform float uRadius;
     uniform float uOpacity;
+    uniform vec4 uWindow;
     void main() {
-        vec2 d = max(abs(vUv - 0.5) * uSize - (uSize * 0.5 - uRadius), 0.0);
+        vec2 p = (vUv - uWindow.xy) / uWindow.zw;
+        vec2 d = max(abs(p - 0.5) * uSize - (uSize * 0.5 - uRadius), 0.0);
         if (dot(d, d) > uRadius * uRadius) discard;
         gl_FragColor = texture2D(uTexture, uCrop.xy + vUv * uCrop.zw) * uOpacity;
+    }
+`;
+// Separable gaussian, sigma 4 texels: 25 taps one texel apart reach 3 sigma.
+const blurFragment = /* glsl */ `
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D uTexture;
+    uniform vec2 uStep;
+    void main() {
+        vec4 sum = vec4(0.0);
+        float total = 0.0;
+        for (int i = -12; i <= 12; i++) {
+            float f = float(i);
+            float w = exp(-0.5 * f * f / 16.0);
+            sum += w * texture2D(uTexture, vUv + uStep * f);
+            total += w;
+        }
+        gl_FragColor = sum / total;
     }
 `;
 const print = "#define PAGE_PRINT\nuniform bool uForeground;\nuniform lowp sampler2D uMask;\n" + printFragment.replace("#include <colorspace_fragment>", `
@@ -45,6 +65,10 @@ export type Layer = {
     opacity?: number;
     radius?: number;
     crop?: [number, number, number, number];
+    // Round corners of a larger box than the (clipped) layer: where that box
+    // lies in this layer's unit square, and its size in CSS pixels.
+    window?: [number, number, number, number];
+    size?: [number, number];
 };
 
 function program(gl: GL, fragment: string) {
@@ -91,6 +115,7 @@ export class PrintGL {
     private readonly textures = new Set<WebGLTexture>();
     private coverage?: { texture: WebGLTexture; image: HTMLImageElement };
     private colour = 0;
+    private blurTargets?: { a: WebGLTexture; b: WebGLTexture; width: number; height: number };
     private gridWidth = 0;
     private gridHeight = 0;
     private grainPasses?: [Pass, Pass];
@@ -101,7 +126,7 @@ export class PrintGL {
     constructor(private readonly gl: GL) {
         this.parallel = gl.getExtension("KHR_parallel_shader_compile");
         // Issue all compile/link requests before querying *any* link status.
-        this.passes = [composite, plateFragment, print, risoFragment, "#define RISO_READ\n" + risoFragment]
+        this.passes = [composite, plateFragment, print, risoFragment, "#define RISO_READ\n" + risoFragment, blurFragment]
             .map(source => program(gl, source));
         gl.flush();
         this.quad = gl.createBuffer();
@@ -332,6 +357,62 @@ export class PrintGL {
         return uploaded;
     }
 
+    private compose(layers: Layer[], left: number, top: number, w: number, h: number) {
+        const { gl } = this;
+        const u = this.passes[0].uniform;
+        for (const { texture, rect, opacity = 1, radius = 0, crop, window, size } of layers) {
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.uniform4f(u("uRect"), (rect.x - left) / w, (rect.y - top) / h, rect.width / w, rect.height / h);
+            gl.uniform4fv(u("uCrop"), crop ?? [0, 0, 1, 1]);
+            gl.uniform4fv(u("uWindow"), window ?? [0, 0, 1, 1]);
+            gl.uniform2f(u("uSize"), size?.[0] ?? rect.width, size?.[1] ?? rect.height);
+            gl.uniform1f(u("uRadius"), radius);
+            gl.uniform1f(u("uOpacity"), opacity);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+    }
+
+    // Blur what sits behind a frosted panel, like CSS backdrop-filter, at a
+    // quarter of the blur radius per texel: the sharp sources are composed
+    // once into a small target, then blurred in two separable passes. The
+    // cost scales with the panel's area / (sigma/4)^2, never the viewport's
+    // pixels. The edge is clamped, as in the CSS backdrop. Returns the
+    // texture to composite over `area` (document CSS px) with linear filtering.
+    backdrop(sources: Layer[], area: DOMRect, sigma: number) {
+        const { gl } = this;
+        const width = Math.max(1, Math.ceil(area.width * 4 / sigma));
+        const height = Math.max(1, Math.ceil(area.height * 4 / sigma));
+        let t = this.blurTargets;
+        if (!t) t = this.blurTargets = { a: this.texture(), b: this.texture(), width: 0, height: 0 };
+        if (t.width !== width || t.height !== height) {
+            this.allocate(t.a, width, height);
+            this.allocate(t.b, width, height);
+            t.width = width;
+            t.height = height;
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        gl.viewport(0, 0, width, height);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.a, 0);
+        gl.clearColor(1, 1, 1, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND);
+        gl.useProgram(this.passes[0].handle);
+        this.compose(sources, area.x, area.y, area.width, area.height);
+        gl.disable(gl.BLEND);
+        const blur = this.passes[5];
+        gl.useProgram(blur.handle);
+        gl.uniform4f(blur.uniform("uRect"), 0, 0, 1, 1);
+        const run = (from: WebGLTexture, to: WebGLTexture, x: number, y: number) => {
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to, 0);
+            gl.bindTexture(gl.TEXTURE_2D, from);
+            gl.uniform2f(blur.uniform("uStep"), x, y);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        };
+        run(t.a, t.b, 1 / width, 0);
+        run(t.b, t.a, 0, 1 / height);
+        return t.a;
+    }
+
     // One plate cell per raster pixel. Snap in document space, not relative
     // to the band or dirty box. Six extra texels cover the unsharp mask,
     // reconstruction and warp on each side of every crop.
@@ -363,16 +444,7 @@ export class PrintGL {
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND);
         gl.useProgram(compose.handle);
-        const u = compose.uniform;
-        for (const { texture, rect, opacity = 1, radius = 0, crop } of layers) {
-            gl.bindTexture(gl.TEXTURE_2D, texture);
-            gl.uniform4f(u("uRect"), (rect.x - left) / w, (rect.y - top) / h, rect.width / w, rect.height / h);
-            gl.uniform4fv(u("uCrop"), crop ?? [0, 0, 1, 1]);
-            gl.uniform2f(u("uSize"), rect.width, rect.height);
-            gl.uniform1f(u("uRadius"), radius);
-            gl.uniform1f(u("uOpacity"), opacity);
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        }
+        this.compose(layers, left, top, w, h);
         gl.disable(gl.BLEND);
 
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.plate, 0);

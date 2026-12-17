@@ -20,6 +20,12 @@
   - Hardware GL (including Chrome Metal and WebKit on the reference Mac) prints the grey
     `https://assets.alexya.ng/about/about-loop-print-900p.mp4` live, with the animated intro,
     moving image behind frosted glass and a 40 MiB limit for cached paper grain.
+  - The home panel's frost differs by path. Hardware GL prints the video blurred under the panel
+    (`PrintLayers.frost`, `PrintGL.backdrop`): the stylesheet's `backdrop-filter` radius (16px) read from the
+    computed style, the panel's rounded corners, mobile clipping and current opacity, inserted between the video and the
+    bands. The video crop is composed into a target at 4 CSS px per texel and blurred by two 25-tap passes, so cost
+    follows panel area, not viewport pixels. The panel's 80% white still prints from the mirror. Software GL prints an
+    opaque grey tint (no movie shows through, no blur). The unprinted fallback has no `backdrop-filter` and is 90% white.
   - Software GL (SwiftShader, llvmpipe, WARP, Basic Render or software renderer strings) plays native AVC
     from `https://assets.alexya.ng/about/home-print-<width>x<height>-h264.mp4` beneath transparent
     static bands. The frost is a fixed tint. Rotating words have small cached canvases; the movie

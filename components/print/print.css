@@ -127,9 +127,9 @@ html[data-print]::after {
 }
 
 /* Printing a translucent white fill over white and then compositing it
-   over blue ink turns the panel too dark. Print the frosted tint itself
-   and let just the residual transmission through the keyed paper. */
-[data-print-foreground] [data-print-glass] {
-  background-color: rgb(222 222 222 / 97%);
+   over blue ink turns the panel too dark. Print the frosted tint itself.
+   Software GL has no blur, so the tint is opaque: no movie shows through. */
+[data-print-foreground] [data-print-glass][data-print-glass] {
+  background-color: rgb(222 222 222);
   backdrop-filter: none;
 }
