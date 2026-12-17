@@ -1,0 +1,153 @@
+# Pre-printed home video: Phase 1
+
+**Local qualification on main `ed7c7d7`.** The full-viewport WebGL pass is gone from video playback. The foreground remains printed, with transparent margins above the native player. Keep four AVC files and use the 3840×2400 print at a whole multiple above its natural size. All five rasters were rendered with the 0.5-CSS-pixel cell and gentler grain from `d8edac8`. The case-media fade (`53c3144`) and partial-band fix (`0496a30`) are present. No deployment, upload, commit or push.
+
+## Delivery files
+
+The grey 1600×900 master is 323,963,942 bytes. The 2× limit per loop is 647,927,884 bytes or about 31.43 Mb/s at this duration. Each full loop is 4,948 frames, 30 fps, 164.933333 s. Rates below are stream bitrates from ffprobe. The selected files are RGB prints encoded as 8-bit 4:2:0 AVC High in MP4. The two decode columns are measured on the first 60 frames remuxed without re-encoding. The row-slice verification is over the **entire** selected loop.
+
+|Raster|QP|Bytes|Mb/s|Chrome ms/f|WebKit ms/f|Unchanged blocks|Changed / tested YUV samples|Disposition|
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+|780×1688|36|479,217,771|23.24|2.465|2.467|5,644,247|0 / 2,144,101,872|390×844 CSS|
+|860×1880|36|563,343,865|27.32|1.213|1.350|7,309,006|0 / 2,779,169,424|430×940 CSS|
+|2880×1800|44|411,061,773|19.94|1.543|2.250|23,557,654|0 / 8,995,353,984|1440×900 CSS|
+|3840×2400|46|402,025,898|19.50|2.520|3.867|46,712,650|0 / 17,937,657,600|1920×1200 CSS|
+|5120×3200|46|1,013,450,707|49.16|4.435|n/s|n/a|n/a|reject|
+
+The 5K AV1 capture alone was 3,208,664,585 bytes (155.63 Mb/s). At 5K the smaller fixed-QP AVC trial already exceeded the byte cap before row isolation; WebKit WebCodecs also rejected AVC level 6 in both matrix settings. This is a failed tested configuration, not a universal 5K hardware limit. At 2560×1600 CSS use the 3840 file at a 2× integer multiple of its ordinary 1920×1200 CSS presentation. The trade-off is visibly coarser dots. No other size falls back to live video printing.
+
+## What keeps the dots still
+
+1. Render the greyscale master with the repository's own TypeScript PrintGL, plate, riso and paper sources in headless WebKit WebGL 2. Use the centred cover crop and viewport-locked RG32F grain cache. At the usual 2× page raster each halftone cell is now one raster pixel. A comparison shader checks the final RGB result **before** WebCodecs, including partial edge blocks. Emit a top-down byte per 16×16 macroblock: 1 only if every pixel agrees with the preceding frame.
+2. Capture with WebCodecs and apply the mask to a constant-quantizer x264 delivery pass. No B frames, weighted prediction, scene cuts, adaptive quantization or deblocking. A flag alone was insufficient: in the 860 file 62 of 35,170,176 guarded luma samples still changed over four frames. Start a slice on each macroblock row, making the upper neighbour unavailable for AVC P-skip prediction. Moving neighbours can no longer pull unchanged blocks off position.
+3. Intra frames also reset stationary ink. Keying every chapter changed 20,356 stationary probe pixels in seven frames on the 780 test. Use pre-roll points only where **every** block changed: frames 0/944/1480/2297 on phone, 0/1476 on desktop. This narrows random starting choices to four phone chapters and two desktop chapters; every frame still plays in the same order. No-print colour playback keeps all ten choices. Long GOPs favour uninterrupted playback over arbitrary scrubbing. This background has no scrub bar.
+4. Decode every selected file and compare all Y, U and V samples in every flagged macroblock against the preceding decoded frame. No synthetic patch or guard band in this check. The bake now checks the mask length and entry points, verifies decoded samples, dimensions, frame count and duration, then renames the result. This tests exact temporal stability of fully stationary macroblocks; it does not promise lossless colour, or bit identity inside mixed moving/still blocks.
+
+## Playback, production builds
+
+Measured on the same MacBook using `/?stats=1` and loopback-only byte-range proxies, main `ed7c7d7` before versus the merged implementation after. Chrome GPU used `ops browser`; WebKit used Playwright. Software GL used installed Chrome via Playwright with a fresh disposable profile, both SwiftShader flags and a loopback-only request allowlist. Renderer was verified inside each page. SW4 also used CDP 4× CPU throttling. Phone dimensions and DPR are emulated, not a physical iPhone.
+
+|Engine / CSS viewport|Presented fps before → after|Live video uploads/s before → after|rAF ticks/s before → after|Callback ms/tick before → after|Live prints before → after|After: print updates / band + word draws|
+|---|---:|---:|---:|---:|---:|---:|
+|Chrome Metal 1440x900 @2|29.94 → 30.18|29.74 → 0.00|60.09 → 60.15|0.731 → 0.156|241 → 0|2 / 8|
+|Chrome Metal 390x844 @3|29.99 → 30.18|31.79 → 0.00|59.99 → 60.16|1.371 → 0.333|240 → 0|22 / 70|
+|WebKit 1440x900 @2|30.19 → 29.74|29.59 → 0.00|58.98 → 58.68|1.695 → 0.180|220 → 0|2 / 5|
+|WebKit 390x844 @3|30.16 → 30.16|29.96 → 0.00|60.12 → 60.13|1.937 → 0.090|232 → 0|2 / 5|
+|SW 1440x900 @2|3.43 → 29.96|1.42 → 0.00|1.65 → 59.05|0.921 → 0.327|14 → 0|2 / 8|
+|SW 390x844 @3|7.86 → 29.72|3.93 → 0.00|4.42 → 57.20|44.281 → 0.990|36 → 0|3 / 9|
+|SW4 1440x900 @2|6.94 → 29.59|3.41 → 0.00|3.65 → 56.57|3.560 → 1.081|28 → 0|3 / 9|
+|SW4 390x844 @3|7.44 → 29.94|5.13 → 0.00|5.86 → 59.63|15.350 → 0.232|42 → 0|3 / 6|
+
+Each run settled for 2.5 s after playback and print readiness, sought to 2 s, waited another 800 ms and observed at least 5 s (8 s for SwiftShader). Presented fps uses video-frame callback presentation counts. It can exceed the old **visible** printed frame rate: the browser can decode a frame the live shader never uploads. The upload estimate counts stats updates marked live with at least 1600×900×4 bytes uploaded. Afterward the native video itself is visible. Live prints count all live regions, including the old animated intro. Callback ms is wall time inside instrumented page requestAnimationFrame callbacks per display tick, not media decode or GPU time. The static bands and intro words still print on layout and phrase changes. Single paired runs on a busy shared host, not isolated performance guarantees.
+
+- chrome-swift 1440x900, Chrome CDP total main-thread TaskDuration per observed display tick: 4.11 → 0.56 ms.
+- chrome-swift 390x844, Chrome CDP total main-thread TaskDuration per observed display tick: 46.01 → 1.31 ms.
+- chrome-swift4 1440x900, Chrome CDP total main-thread TaskDuration per observed display tick: 8.28 → 2.00 ms.
+- chrome-swift4 390x844, Chrome CDP total main-thread TaskDuration per observed display tick: 23.46 → 0.97 ms.
+
+## Format experiment
+
+Same 60 frames per bucket (2 s), current shader, 4:2:0. In these controls only, repeat a central 192×192 patch of frame zero within moving content. Score the interior 128×128 at 1:1 across all 59 decoded transitions. Mean/peak ΔY use 8-bit luma code values. A non-zero peak means some motion survived in the static control. HEVC (hvc1) and AVC through 3840 use VideoToolbox q38/q60. AV1 uses SVT-AV1 preset 11 CRF 44/32; 5K AVC uses libx264 veryfast CRF 36/26 because hardware AVC creation failed at 5K. Rates include container bytes. Decode time is in-memory WebCodecs queue-through-flush wall ms/frame, queue limit 8, excluding transfer, demux and display. n/s means this WebCodecs configuration was rejected in this session, not necessarily that an HTML player could never play it.
+
+Grey maps inverse ink coverage onto the ink-to-paper ramp, with screen ink and multiply paper in WebKit. Against matched q60 HEVC RGB crops, mean absolute differences were 16.43, 13.80, 6.03, 5.79 and 5.91 levels per channel in ascending width order. Grey usually cost more and needed two extra blends. The tested variable-rate files moved stationary dots. Final-colour masked AVC kept native playback in both engines through 3840.
+
+
+## Format matrix, 60 matched frames per encoding
+
+|Raster|Print|Codec, quality|Bytes|Mb/s|Chrome ms/f|WebKit ms/f|Mean ΔY|Peak ΔY|≥8 (%)|
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+|780x1688|grey|AV1 CRF32|13128718|52.51|2.787|n/s|0.04602|14|0.02907|
+|780x1688|grey|AV1 CRF44|6533528|26.13|1.585|n/s|0.04191|35|0.10728|
+|780x1688|grey|AVC q38|4039225|16.16|0.582|2.567|0.02708|41|0.12414|
+|780x1688|grey|AVC q60|7042759|28.17|0.712|0.967|0.01830|64|0.02938|
+|780x1688|grey|hvc1 q38|3979572|15.92|0.468|1.067|0.14199|81|0.23659|
+|780x1688|grey|hvc1 q60|7206083|28.82|0.507|1.267|0.02786|5|0.00000|
+|780x1688|rgb|AV1 CRF32|10772583|43.09|2.320|1.600|0.05372|14|0.03703|
+|780x1688|rgb|AV1 CRF44|4678900|18.72|0.775|1.333|0.02931|14|0.02824|
+|780x1688|rgb|AVC q38|3241195|12.96|0.505|0.850|0.03733|32|0.18114|
+|780x1688|rgb|AVC q60|6456053|25.82|1.228|3.850|0.01715|31|0.01986|
+|780x1688|rgb|hvc1 q38|3073759|12.30|0.533|4.200|0.12375|111|0.11524|
+|780x1688|rgb|hvc1 q60|6634739|26.54|0.535|1.700|0.02766|5|0.00000|
+|860x1880|grey|AV1 CRF32|15769508|63.08|1.500|1.800|0.17300|19|0.10924|
+|860x1880|grey|AV1 CRF44|7852022|31.41|1.077|3.133|0.20248|27|0.51849|
+|860x1880|grey|AVC q38|4792239|19.17|0.573|4.033|0.03141|36|0.14421|
+|860x1880|grey|AVC q60|8368283|33.47|0.797|1.767|0.02408|52|0.04221|
+|860x1880|grey|hvc1 q38|4713024|18.85|0.428|1.167|0.14695|81|0.19666|
+|860x1880|grey|hvc1 q60|8554477|34.22|0.535|1.083|0.03177|7|0.00000|
+|860x1880|rgb|AV1 CRF32|12942892|51.77|1.277|1.250|0.21285|14|0.10221|
+|860x1880|rgb|AV1 CRF44|5643723|22.57|0.833|1.083|0.16034|23|0.26969|
+|860x1880|rgb|AVC q38|3836190|15.34|0.657|1.033|0.04097|32|0.19542|
+|860x1880|rgb|AVC q60|7660412|30.64|0.898|1.267|0.01987|29|0.02990|
+|860x1880|rgb|hvc1 q38|3631193|14.52|0.395|1.017|0.14261|74|0.18186|
+|860x1880|rgb|hvc1 q60|7862184|31.45|0.627|1.850|0.03261|7|0.00000|
+|2880x1800|grey|AV1 CRF32|43911089|175.64|4.117|3.950|0.00361|13|0.00228|
+|2880x1800|grey|AV1 CRF44|21486288|85.95|3.123|3.550|0.00368|24|0.00807|
+|2880x1800|grey|AVC q38|13425291|53.70|1.382|2.383|0.02835|29|0.13521|
+|2880x1800|grey|AVC q60|23778438|95.11|4.803|3.300|0.02439|55|0.04107|
+|2880x1800|grey|hvc1 q38|13121047|52.48|3.600|2.367|0.16553|85|0.26504|
+|2880x1800|grey|hvc1 q60|24310471|97.24|1.533|4.500|0.03708|6|0.00000|
+|2880x1800|rgb|AV1 CRF32|35574858|142.30|3.477|3.817|0.00464|13|0.00279|
+|2880x1800|rgb|AV1 CRF44|15216943|60.87|2.072|2.783|0.00536|19|0.01459|
+|2880x1800|rgb|AVC q38|10685409|42.74|1.222|3.767|0.04353|29|0.19831|
+|2880x1800|rgb|AVC q60|21717525|86.87|2.080|2.533|0.02056|32|0.02917|
+|2880x1800|rgb|hvc1 q38|9997311|39.99|1.012|2.433|0.15593|54|0.16169|
+|2880x1800|rgb|hvc1 q60|22265557|89.06|1.427|2.467|0.03125|5|0.00000|
+|3840x2400|grey|AV1 CRF32|57906973|231.63|6.378|6.533|0.00055|10|0.00031|
+|3840x2400|grey|AV1 CRF44|28461686|113.85|3.592|6.850|0.00079|6|0.00000|
+|3840x2400|grey|AVC q38|19626133|78.50|2.078|5.650|0.02424|25|0.10583|
+|3840x2400|grey|AVC q60|36723941|146.90|2.848|5.867|0.03532|59|0.05679|
+|3840x2400|grey|hvc1 q38|18965667|75.86|1.837|5.233|0.13187|102|0.24104|
+|3840x2400|grey|hvc1 q60|35822967|143.29|2.165|6.067|0.02741|6|0.00000|
+|3840x2400|rgb|AV1 CRF32|47896196|191.58|4.612|5.167|0.00088|11|0.00010|
+|3840x2400|rgb|AV1 CRF44|21026315|84.11|3.062|4.317|0.00046|4|0.00000|
+|3840x2400|rgb|AVC q38|15516838|62.07|2.053|4.067|0.03407|25|0.15166|
+|3840x2400|rgb|AVC q60|31826557|127.31|2.657|5.367|0.01677|32|0.02493|
+|3840x2400|rgb|hvc1 q38|14276901|57.11|1.778|3.933|0.11607|87|0.17524|
+|3840x2400|rgb|hvc1 q60|32497508|129.99|2.105|4.733|0.02943|6|0.00000|
+|5120x3200|grey|AV1 CRF32|92247229|368.99|8.098|12.067|0.00059|3|0.00000|
+|5120x3200|grey|AV1 CRF44|45584170|182.34|5.798|11.583|0.00087|6|0.00000|
+|5120x3200|grey|AVC CRF26|34408460|137.63|52.887|n/s|0.00391|9|0.00041|
+|5120x3200|grey|AVC CRF36|7638012|30.55|13.690|n/s|0.00043|17|0.00207|
+|5120x3200|grey|hvc1 q38|27517014|110.07|2.995|6.800|0.15555|93|0.25138|
+|5120x3200|grey|hvc1 q60|67949710|271.80|3.530|7.933|0.12156|44|0.09228|
+|5120x3200|rgb|AV1 CRF32|76222339|304.89|8.012|9.617|0.00052|4|0.00000|
+|5120x3200|rgb|AV1 CRF44|33724579|134.90|4.850|9.283|0.00068|4|0.00000|
+|5120x3200|rgb|AVC CRF26|29124997|116.50|42.812|n/s|0.00053|6|0.00000|
+|5120x3200|rgb|AVC CRF36|5315205|21.26|25.570|n/s|0.00076|5|0.00000|
+|5120x3200|rgb|hvc1 q38|22774068|91.10|3.215|6.800|0.12272|83|0.19480|
+|5120x3200|rgb|hvc1 q60|52736661|210.95|5.397|8.867|0.02879|6|0.00000|
+
+## Geometry, compositing and visual differences
+
+- The print-only player chooses the first covering 2× size at mount. Its intrinsic box uses `object-fit: none` and a single half-scale transform; the CSS offset is rounded in device pixels. The native layer sits between the backing paper and the transparent canvas bands. The DOM mirror's alpha includes the keyed posters, text and edges. The frost is a fixed printed tint with 5% transmission, not a per-frame blur. Rotating words are individually printed at rest and moved/faded by the compositor. The unprinted path still loads `https://assets.alexya.ng/about/about-loop.mp4` with the same 550 ms fade and 180 ms delay.
+- At 1440×900 @2, both engines selected 2880×1800. After resizing to 1300, the source and displayed 1440×900 box were unchanged and x shifted 0 → −70 CSS px. Chrome retained the exact video element. A bare band pixel was RGBA 0/0/0/0; inside the panel it was 237/238/241/242, before and after resizing.
+- At 390×844 @3 both selected 780×1688. WebKit's simulated toolbar change to 390×763 kept a 390×844 box and changed y to −40⅓ CSS px (−121 device px). WebKit also played 860×1880 at 430×940 @3 and 3840×2400 at 1920×1200 @2, with print frame counters unchanged while playback advanced. At 2560×1600 it showed 3840×2400 CSS at (−640, −400), the expected 2× fallback.
+- A 2× print maps to 1.5 physical pixels per raster pixel on DPR 3, just like the page bands. The lock prevents an additional fit-to-window resample. It does not make 2× and 3× physically identical. If a window grows beyond the selected box, backing paper can show beyond it until remount. There is no adaptive scale or file change on resize.
+- Across both sizes and all four configurations the new player had zero live prints and zero video uploads from the print engine. Displayed frame estimates around 30 can exceed nominal 30 by one callback at the sample boundary. The old upload estimate can include other large uploads, especially on mobile. The largest remaining foreground burst was Chrome phone: 22 updates in five seconds, versus 151 presented frames. Layout/word changes can redraw bands independently. There was no continuous movie-driven drawing.
+
+The 480×280 crops use the 2× **page raster**, not a resized screenshot. At a 0.5 s seek, composite the captured native frame and actual printed canvases at their page positions. The first patch shows unoccluded dots. The second crosses the left edge of the panel on desktop or the top edge after scrolling the phone to zero. Numbers below are average 8-bit RGB, with red-channel standard deviation for dot contrast.
+
+|Engine / CSS|Dots before → after|σ red before → after|Inside glass before → after|
+|---|---|---|---|
+|Chrome 1440|92.8/100.8/162.1 → 94.6/98.8/161.2|87.5 → 75.5|195.9/199.3/220.8 → 201.3/204.3/223.5|
+|Chrome 390|43.7/53.9/133.9 → 44.0/54.6/134.7|35.0 → 31.0|209.1/211.8/227.9 → 202.9/205.9/224.4|
+|WebKit 1440|92.8/100.8/162.1 → 100.5/105.3/169.0|87.5 → 74.9|195.9/199.3/220.8 → 201.8/204.7/224.0|
+|WebKit 390|43.7/53.9/133.9 → 48.6/61.5/144.7|35.0 → 31.4|209.1/211.8/227.9 → 203.1/206.2/224.8|
+
+The new dots are lower contrast. Chrome's mean dot colour stayed within 2 levels per channel; WebKit's phone crop was up to 10.8 levels lighter in blue. This is a lossy delivery choice. Check those crops and the coarser large-screen fallback before uploading. Tests were on loopback; they say nothing about CDN startup or phone network buffering. Even the chosen files need roughly 19.5–27.3 Mb/s for uninterrupted real-time transfer.
+
+## Reproduction and handoff
+
+1. Use Node 22.13+, Playwright WebKit with WebGL 2, ffmpeg/ffprobe, a C compiler, pkg-config and x264 headers/library. `npm run bake:video` reuses or fetches `out/home-video/about-loop-print-900p.mp4`; pass `-- --input PATH` to specify the master. `-- --samples 60` writes the raw experiment references, `-- --limit 8` is a separate small end-to-end smoke, and `-- --width 780` limits a run to one size. Allow space for temporary captures and block masks.
+2. The bake writes validated candidates in `out/home-video/candidate/`. The four qualified files in this worktree are **only** the following under `out/home-video/selected/`. Keep their basenames under `https://assets.alexya.ng/print/home/` when the driver stages them. The site references these URLs already. Serve MP4 with byte ranges and anonymous cross-origin access. Do not deploy the player ahead of its files. Nothing was uploaded here.
+
+|Selected file|SHA-256|
+|---|---|
+|`780x1688-h264.mp4`|`6a064789cb31de7d0650b23fa83e71983d07fb82776eea700b38b9018a691d69`|
+|`860x1880-h264.mp4`|`b6f01bd3d08d35adf3bd7d3b419b991bcfbb210891ddd368782ed4b0d49565f7`|
+|`2880x1800-h264.mp4`|`d16e132a77024180ebe7ac2f932cfc3a162cb2d789fa4431f552534c9f78bc84`|
+|`3840x2400-h264.mp4`|`3e158636f396a04751f7c6ef14530e45d3179c021b520db8daa49c92c44fe54f`|
+
+3. Rejected full trials: `out/home-video/candidate/5120x3200-h264.mp4` and `out/home-video/5120x3200-av1.mp4`. The four selected final passes used the same row-slice settings as the script on the fresh captures. The 5K full AVC was rejected before the row-slice refinement. A new run applies the stricter pass and verification there too. Files named `*-test.mp4` are short smoke tests.
+4. Inspection: `out/turn2/reports/{chrome-gpu,webkit-gpu,chrome-swift}-{before,after}-{1440x900,390x844}-{dots,edge}.png` (24 files). Full WebKit views: `out/turn2/reports/webkit-whole-{1440,390}.png`. Paired metrics share the prefix and viewport with a `.json` suffix; `chrome-swift4` is metrics only. Full stability counts: `out/turn2/reports/*-rows-all.json`; probe data: `*-final.json`; matrix clips: `out/turn2/experiment/`; selected sample remuxes: `out/turn2/fixed/`. The video files and test outputs are local and excluded from git.
+5. Checks passed: production `npm run build`, `npx tsc --noEmit`, ESLint on changed JS/TS/TSX, the C helper with warnings as errors, the eight-frame smoke at all five sizes, the complete decoded audit of all four delivery files, and `git diff --check`. The measurement tabs and local servers were closed. STATE.md documents the player and the bake. No change to the main checkout or OpenSpec.

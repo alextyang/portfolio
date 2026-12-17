@@ -80,7 +80,7 @@ export class PrintBands {
 
     constructor(
         private host: HTMLElement, private mirror: PageMirror, private gpu: PrintGL,
-        width: number, private height: number, private dpr: number,
+        width: number, private height: number, private dpr: number, private foreground: boolean,
     ) {
         this.rows = BAND * dpr;
         this.width = Math.round(width * dpr) / dpr;
@@ -161,7 +161,7 @@ export class PrintBands {
         band.uploaded = undefined;
         const source = new DOMRect(0, band.top - this.gutterCss, this.width, BAND + 2 * this.gutterCss);
         const crop = new DOMRect(x / d, band.top + y / d, (right - x) / d, (end - y) / d);
-        stats.bytesUploaded += this.gpu.draw([{ texture: band.texture, rect: source }], crop, d, band.canvas, { x, y, figures });
+        stats.bytesUploaded += this.gpu.draw([{ texture: band.texture, rect: source }], crop, d, band.canvas, { x, y, figures, foreground: this.foreground });
         stats.bandsPrinted++;
         return true;
     }

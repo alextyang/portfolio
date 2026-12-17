@@ -87,6 +87,7 @@ export default function GlassBackground({
     return (
         <div
             ref={backgroundRef}
+            data-print-glass=""
             className={`${className} transition-[top,height,opacity] duration-300 ease-out ${isDisplayed ? "opacity-100" : "opacity-0 pointer-events-none"}`}
         />
     );

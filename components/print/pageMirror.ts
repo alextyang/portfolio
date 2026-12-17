@@ -401,7 +401,7 @@ export class PageMirror {
     private paintElement(element: Element, parentOpacity: number, underline?: CSSStyleDeclaration) {
         if ((ignoredTags.has(element.tagName) &&
             !(element.localName === "canvas" && element.ownerDocument !== document)) ||
-            element.hasAttribute("data-page-print-overlay")) return;
+            element.hasAttribute("data-page-print-overlay") || element.hasAttribute("data-print-movie")) return;
         const style = this.style(element);
         if (style.display === "none" || style.contentVisibility === "hidden") return;
         const opacity = parentOpacity * Number(style.opacity);

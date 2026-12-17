@@ -3,7 +3,12 @@
 import { motion } from "framer-motion";
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePagePrintMode } from "../print/printMode";
 import WritingText from "../media/textFadeIn";
+
+function StaticWidthSpan({ children }: { children: ReactNode }) {
+    return <span style={{ display: "inline-block", whiteSpace: "nowrap" }}>{children}</span>;
+}
 
 function AnimatedWidthSpan({ children }: { children: ReactNode }) {
     const innerRef = useRef<HTMLSpanElement>(null);
@@ -75,6 +80,8 @@ export default function LandingHeader({
     }, []);
 
     const isVideoMode = subPage === null || subPage === "video" || subPage === "about";
+    const printed = !!usePagePrintMode() && isVideoMode;
+    const WidthSpan = printed ? StaticWidthSpan : AnimatedWidthSpan;
     // Video mode keeps the plain homepage header; only Resume and Contact replace the intro.
     const showSubPagePanel = subPage === "resume" || subPage === "contact";
     const introTransitionClass = transitionsReady ? "transition-[max-height,opacity] duration-350 ease-in-out" : "transition-none";
@@ -88,15 +95,16 @@ export default function LandingHeader({
                 <h2>Alexander Yang</h2>
                 <div className={"overflow-hidden " + introTransitionClass + " " + (showSubPagePanel ? "max-h-0 opacity-0 -mb-px" : "max-h-56 sm:max-h-32 opacity-100")}>
                     <p>Hi! I&apos;m a full-stack developer using TypeScript and Next.js to build{" "}
-                        <AnimatedWidthSpan>
+                        <WidthSpan>
                             <WritingText
+                                printed={printed}
                                 texts={[
                                     "humanist web applications.",
                                     "bespoke tools for artists and organizations.",
                                     "expressive digital experiences.",
                                 ]}
                             />
-                        </AnimatedWidthSpan>
+                        </WidthSpan>
                     </p>
                 </div>
             </div>

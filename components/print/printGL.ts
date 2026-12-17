@@ -27,10 +27,14 @@ const composite = /* glsl */ `
         gl_FragColor = texture2D(uTexture, uCrop.xy + vUv * uCrop.zw) * uOpacity;
     }
 `;
-const print = "#define PAGE_PRINT\n" + printFragment.replace("#include <colorspace_fragment>", `
+const print = "#define PAGE_PRINT\nuniform bool uForeground;\nuniform lowp sampler2D uMask;\n" + printFragment.replace("#include <colorspace_fragment>", `
     vec3 c = gl_FragColor.rgb;
     gl_FragColor.rgb = mix(12.92 * c, 1.055 * pow(c, vec3(1.0/2.4)) - 0.055,
                            step(vec3(0.0031308), c));
+    // The DOM mirror already carries the poster key, the panel's actual
+    // paper opacity and the antialiased edge. Key by coverage, never colour:
+    // a white panel and an empty margin have identical RGB.
+    if (uForeground) gl_FragColor *= texture2D(uMask, vec2(vUv.x, 1.0 - vUv.y)).a;
 `);
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
@@ -67,7 +71,7 @@ function program(gl: GL, fragment: string) {
 type Pass = ReturnType<typeof program>;
 
 export function getGL(canvas: HTMLCanvasElement) {
-    const options = { alpha: false, antialias: false, depth: false, stencil: false };
+    const options = { alpha: true, antialias: false, depth: false, stencil: false };
     for (const name of ["webgl2", "webgl"] as const) {
         try {
             const gl = canvas.getContext(name, options) as GL | null;
@@ -143,13 +147,14 @@ export class PrintGL {
         this.lastView = "";
     }
 
-    // Cache only the two position-dependent factors, never a video frame.
-    // RG32F preserves the shader floats. Cap the extra target at 40 MiB;
+    // Offline home-video bake only. Cache the two position-dependent
+    // factors, never a video frame.
+    // RG32F preserves the shader floats. Cap the extra target at 160 MiB for 5K;
     // other sizes, WebGL 1 and unsupported drivers use the ordinary pass.
     private livePaper(rect: number[], ox: number, oy: number) {
         const { gl, parallel, gridWidth: gw, gridHeight: gh } = this;
         const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
-        if (this.grainDisabled || !("RG32F" in gl) || width * height * 8 > 40 * 1024 * 1024) return;
+        if (this.grainDisabled || !("RG32F" in gl) || width * height * 8 > 160 * 1024 * 1024) return;
         // Paper is locked to the raster origin, even in a cropped viewport.
         // Wait for a repeated view, so moving the viewport needs no prepass.
         const view = [width, height, gw, gh, ox, oy, ...rect].join(",");
@@ -331,9 +336,9 @@ export class PrintGL {
     // One plate cell per raster pixel. Snap in document space, not relative
     // to the band or dirty box. Six extra texels cover the unsharp mask,
     // reconstruction and warp on each side of every crop.
-    draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement,
-        { x = 0, y = 0, fullVideo, figures, video }: {
-            x?: number; y?: number; fullVideo?: boolean; figures?: MediaBox[]; video?: MediaBox;
+    draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement | null,
+        { x = 0, y = 0, fullVideo, figures, video, foreground = false }: {
+            x?: number; y?: number; fullVideo?: boolean; foreground?: boolean; figures?: MediaBox[]; video?: MediaBox;
         } = {}) {
         const { gl } = this;
         const [compose, screen, normalPaper] = this.passes;
@@ -355,7 +360,7 @@ export class PrintGL {
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.mirror, 0);
         gl.viewport(0, 0, gw, gh);
-        gl.clearColor(1, 1, 1, 1);
+        gl.clearColor(1, 1, 1, foreground ? 0 : 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND);
         gl.useProgram(compose.handle);
@@ -390,6 +395,13 @@ export class PrintGL {
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.useProgram(paper.handle);
         gl.bindTexture(gl.TEXTURE_2D, this.plate);
+        gl.uniform1i(paper.uniform("uForeground"), Number(foreground));
+        if (foreground) {
+            gl.activeTexture(gl.TEXTURE2);
+            gl.bindTexture(gl.TEXTURE_2D, this.mirror);
+            gl.uniform1i(paper.uniform("uMask"), 2);
+            gl.activeTexture(gl.TEXTURE0);
+        }
         gl.uniform4fv(paper.uniform("uRect"), crop);
         gl.uniform2f(paper.uniform("uGrid"), gw, gh);
         gl.uniform2f(paper.uniform("uGridOrigin"), ox, oy);
@@ -403,7 +415,11 @@ export class PrintGL {
 
         // GPU canvas-to-canvas copy, before the WebGL drawing buffer is
         // discarded. No readPixels, encoding or async bitmap lifetime/races.
-        canvas.getContext("2d", { alpha: false })!.drawImage(gl.canvas, x, y);
+        if (canvas) {
+            const target = canvas.getContext("2d", { alpha: foreground })!;
+            if (foreground) target.clearRect(x, y, width, height);
+            target.drawImage(gl.canvas, x, y);
+        }
         return uploaded;
     }
 

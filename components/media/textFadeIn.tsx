@@ -18,6 +18,7 @@ type WritingTextProps = Omit<HTMLMotionProps<"span">, "children"> & {
     text?: string
     texts?: string[]
     holdDurationMs?: number
+    printed?: boolean
 }
 
 function shuffleIndices(count: number) {
@@ -39,6 +40,7 @@ const WritingText = React.forwardRef<HTMLSpanElement, WritingTextProps>(function
     text,
     texts,
     holdDurationMs = 3000,
+    printed = false,
     transition = { type: "spring", bounce: 0, duration: 2, delay: 0.25 },
     style,
     ...props
@@ -118,6 +120,22 @@ const WritingText = React.forwardRef<HTMLSpanElement, WritingTextProps>(function
             window.clearTimeout(nextLineTimer)
         }
     }, [fadeOutDurationMs, holdDurationMs, isInView, lineOrder, lineOrderIndex, lines.length, revealDurationMs])
+
+    if (printed) {
+        return (
+            <span ref={localRef} data-slot="writing-text" style={{ display: "inline-block" }}>
+                {words.map((word, index) => (
+                    <span
+                        key={`${currentLineIndex}-${lineOrderIndex}-${index}`}
+                        className="inline-block"
+                        style={{ marginRight: spacing }}
+                        data-print-word={`${index * wordStaggerSeconds * 1000},${transitionDurationSeconds * 1000}`}
+                        data-fade-out={isSentenceVisible ? undefined : ""}
+                    >{word}</span>
+                ))}
+            </span>
+        )
+    }
 
     return (
         <motion.span

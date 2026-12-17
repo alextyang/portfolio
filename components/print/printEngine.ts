@@ -23,7 +23,12 @@ function snapshotPrint(host: HTMLElement, x: number, y: number, dpr: number) {
     place(copy, new DOMRect(0, 0, innerWidth, innerHeight), dpr, true);
     const ctx = copy.getContext("2d");
     if (!ctx) return;
-    for (const selector of ["canvas[data-print-band]", "canvas[data-print-live]"]) {
+    const movie = document.querySelector<HTMLVideoElement>('[data-print-movie="visible"] video[src]');
+    if (movie && movie.readyState >= 2) {
+        const box = movie.getBoundingClientRect();
+        ctx.drawImage(movie, box.x * dpr, box.y * dpr, box.width * dpr, box.height * dpr);
+    }
+    for (const selector of ["canvas[data-print-band]", "canvas[data-print-intro]", "canvas[data-print-live]"]) {
         for (const source of host.querySelectorAll<HTMLCanvasElement>(selector)) {
             const fixed = source.style.position === "fixed";
             const left = Math.round((parseFloat(source.style.left) - (fixed ? 0 : x)) * dpr);
@@ -200,7 +205,8 @@ export function startPrint(canvas: HTMLCanvasElement) {
         animated.clear();
         for (const animation of document.getAnimations()) {
             const effect = animation.effect;
-            if (animation.playState === "running" && effect instanceof KeyframeEffect && effect.target instanceof Element && !host.contains(effect.target)) {
+            if (animation.playState === "running" && effect instanceof KeyframeEffect && effect.target instanceof Element &&
+                !host.contains(effect.target) && !effect.target.closest("[data-print-movie]")) {
                 animated.add(effect.target);
                 previous.add(effect.target);
             }
@@ -233,15 +239,13 @@ export function startPrint(canvas: HTMLCanvasElement) {
                 layers?.dispose();
                 layers = new PrintLayers(gpu, wake, host, width, height, dpr);
             }
-            const fullVideoPrinted = layers.render(cost, updateAnimations(), !!snapshot);
+            layers.render(cost, updateAnimations(), !!snapshot);
             if (gl.isContextLost()) return;
             viewX = scrollX;
             viewY = scrollY;
-            if (snapshot && (cost.bandsPrinted || cost.livePrinted)) {
-                const panel = new URLSearchParams(search).get("p");
-                // A live intro alone is not the homepage video. Swap on the
-                // first composite containing the movie, not the end of its fade.
-                if (path !== "/" || panel === "resume" || panel === "contact" || fullVideoPrinted) uncover();
+            if (snapshot) {
+                const movie = document.querySelector<HTMLVideoElement>('[data-print-movie="visible"] video[src]');
+                if (!movie || (!movie.paused && !movie.seeking && movie.readyState >= 2)) uncover();
             }
             prefetch();
             if (!cost.bandsPrinted && !cost.livePrinted) return;
@@ -282,6 +286,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
             // Home panels can replace history.state directly, bypassing
             // useSearchParams. Detect that URL change on their DOM commit.
             if (path === location.pathname && search !== location.search) return navigate();
+            if (target.closest("[data-print-movie]")) continue;
             if (record.type === "childList" || record.type === "characterData" || record.attributeName === "class" ||
                 record.attributeName === "aria-pressed" || record.attributeName === "data-figure-src" ||
                 target.getAttribute("role") === "tooltip") layers?.layout();
@@ -311,6 +316,10 @@ export function startPrint(canvas: HTMLCanvasElement) {
         document.addEventListener(type, event => {
             const target = event.target;
             if (!(target instanceof Element) || host.contains(target)) return;
+            if (target.closest("[data-print-movie]")) {
+                if (snapshot && type === "play") wake();
+                return;
+            }
             if (type.startsWith("pointer") || type.startsWith("focus")) {
                 const interactive = target.closest('a, button, label, input, [role=button], [tabindex], .cursor-pointer, [class*="hover:"]');
                 if (interactive) layers?.invalidate(interactive);

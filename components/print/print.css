@@ -40,7 +40,7 @@ html[data-print]::after {
   content: "";
   position: fixed;
   inset: calc(-1 * var(--print-bleed)) 0;
-  z-index: 2147483646;
+  z-index: 2147483645;
   background: var(--print-paper);
 }
 
@@ -70,6 +70,7 @@ html[data-print]::after {
   display: none;
 }
 
+[data-page-print-overlay] [data-print-intro],
 [data-page-print-overlay] [data-print-live] {
   z-index: 1;
 }
@@ -80,4 +81,37 @@ html[data-print]::after {
   z-index: 3;
   background: var(--print-paper);
   visibility: visible;
+}
+
+/* Keep the native player outside the source document's stacking context. */
+[data-print-movie] {
+  pointer-events: none;
+  overflow: hidden;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+}
+[data-print-movie] > div {
+  position: absolute;
+  z-index: auto;
+  background: var(--print-paper);
+}
+/* object-fit:none uses the intrinsic size in CSS pixels. Scale the whole
+   surface to the page raster once; never resize the replaced content. */
+[data-print-movie] video {
+  width: var(--movie-width);
+  height: var(--movie-height);
+  max-width: none;
+  max-height: none;
+  object-fit: none;
+  transform-origin: 0 0;
+  transform: translate(var(--movie-x), var(--movie-y)) scale(var(--movie-scale));
+}
+
+/* Printing a translucent white fill over white and then compositing it
+   over blue ink turns the panel too dark. Print the frosted tint itself
+   and let just the residual transmission through the keyed paper. */
+html[data-print] [data-print-glass] {
+  background-color: rgb(190 190 190 / 95%);
+  backdrop-filter: none;
 }

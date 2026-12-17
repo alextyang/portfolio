@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "bake:video": "node scripts/bake-video.mjs",
     "bake:riso": "node --experimental-strip-types scripts/bake-riso.mjs"
   },
   "dependencies": {
