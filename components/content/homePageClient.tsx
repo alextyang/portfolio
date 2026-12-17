@@ -12,9 +12,10 @@ import PagePrintOverlay from "@/components/print/PagePrintOverlay";
 import { usePagePrintRenderer } from "@/components/print/printMode";
 import MobileVideoEntry from "@/components/content/mobileVideoEntry";
 
-const videoModeColorSource = "https://assets.alexya.ng/about/about-loop.mp4";
-const videoModePrintSource = "https://assets.alexya.ng/about/about-loop-print-900p.mp4";
-const videoModeChapterStarts = [0, 18.5, 31.633, 49.633, 62.9, 76.8, 88, 118, 133.533, 152];
+const videoModeColorSource = "https://assets.alexya.ng/about/about-loop-v2.mp4";
+const videoModePrintSource = "https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4";
+// V2 chapter IDRs at 30 fps. Round fractional starts up into the first frame.
+const videoModeChapterStarts = [0, 18, 30.767, 44.667, 55.867, 85.867, 101.4, 119.867];
 
 const centerCentreCaseStudies = caseStudies.filter((caseStudy) => !caseStudy.isWip && caseStudy.projectAffiliation === "Center Centre");
 

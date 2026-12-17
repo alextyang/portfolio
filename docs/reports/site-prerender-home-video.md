@@ -1,4 +1,64 @@
-# Pre-printed home video: Phase 1
+# Pre-printed home video
+
+## V2: street to lake sunrise
+
+**Stage all six files before deploying the new page.** The player requests the exact basenames below under `https://assets.alexya.ng/about/`. They are local handoff files, not uploads. Keep the old URLs alive for cached pages. All six are video-only MP4s with the index before the media, H.264 High, 8-bit 4:2:0, 3,984 frames at 30 fps (132.8 s).
+
+|Local path|Bytes|Mb/s|SHA-256|
+|---|---:|---:|---|
+|`out/home-video/v2/about-loop-print-900p-v2.mp4`|261,585,484|15.755|`9e65031cd32e218bdbcd327a998a11fd8176c9dcf54561ef627f31163c28f7cf`|
+|`out/home-video/v2/about-loop-v2.mp4`|56,759,370|3.416|`e39164eb52ebd25115e155eeb8f588312d0cb25e95cfc3f50e348015cd25920b`|
+|`out/home-video/v2/home-print-v2-2880x1800-h264.mp4`|265,798,750|16.011|`1fc83e65136065cf0c5646b36c442814bc48ea34e568cb547c343109d90c862d`|
+|`out/home-video/v2/home-print-v2-3840x2400-h264.mp4`|254,740,187|15.345|`2e39012765d1e2169303693987bc6e9c7476aadcfc520f53fcde16469969c368`|
+|`out/home-video/v2/home-print-v2-780x1688-h264.mp4`|337,141,733|20.309|`85fb9cb626055909194c94972b174ad9f389c900a80040e054f0e44fc38ab032`|
+|`out/home-video/v2/home-print-v2-860x1880-h264.mp4`|387,789,095|23.360|`94af068952711c89518ee49126e34e618cc35fb1580831173d8c2355b1352c3c`|
+
+### Edit and provenance
+
+- `c99a5ed` replaced the playlist with the colour loop. `4b2cdae` added the matching grey source. Neither commit contains its encoder pipeline. The home bake **consumes** grey, not colour. The formula in `components/print/plate.ts` explains the tone: for normalized RGB, let `Y = .299R + .587G + .114B` and `C = max(R,G,B) − min(R,G,B)`. Matching its pre-contrast density with a neutral pixel gives approximately `Y × (1 − .5C)^1.15` before spatial sharpening. Across the ten V1 chapter starts this model gave 3.14 levels mean absolute error against grey, versus 12.86 for plain BT.709 luma (decoded colour scaled to 1600×900, 0–255). Applying it to the corresponding archived clips gave 1.75. That suggests a separate high-quality source render, **not** a demonstrated transcode of the delivery colour file. V2 edits the actual grey master, so it does not depend on reproducing the conversion.
+- Compared the first three transitions against `IMG_0481`, `IMG_0485`, `IMG_1786` and `IMG_1871` in `3c716ff^:public/about/`. With zero-based frames, the outgoing-only and incoming-only endpoints are 540→555, 934→949 and 1474→1489. Mixed frames are 541–554, 935–948 and 1475–1488. The fitted weights on 96×54 colour luma follow a linear ramp in 15 intervals (0.5 s), within 0.01 of each expected weight. Fire was still blended at frame 551 despite appearing dominant.
+- Exclude the entire old transition region **[540,1489)**, including the street-only boundary. Keep frames 0–539 and 1489–4947; overlap 15 frames. At V2 frame `525 + k` the two source frames are `525 + k` and `1489 + k`, with lake weight `k / 15` for `0 ≤ k < 15`. Frame 540 is 100% lake (old 1504). This removes 949 + 15 = 964 frames. All later chapter entries shift by 964 frames. There is no edit at the wrap.
+- Copy the closed GOPs before old frame 480 and from old frame 1549. Only V2 frames 480–584 were encoded, once, at each master's native resolution. The 105-frame bridge forces the lake keyframe and matches the original x264 slow settings (High 4.1, limited-range BT.709, GOP 60, minimum 30; colour 1920×1080 CRF 26, four refs, VBV 4/8 M; grey 1600×900 CRF 16, film tune, five refs, VBV 24/48 M). AVC configuration hashes match each source. Remux with `+faststart`. All 3,879 other packets **per master** matched by SHA-256 with identical decoded thumbnails. Maximum frame mean absolute luma difference from the intended bridge at 96×54 was 0.87 (colour) and 0.49 (grey).
+
+### Playback and bake checks
+
+|Scene|V2 frame|Seek seconds|
+|---|---:|---:|
+|Street|0|0|
+|Lake sunrise|540|18|
+|Rocky lakeshore|923|30.767|
+|Clear stream|1340|44.667|
+|Steam over water|1676|55.867|
+|Tower and palms|2576|85.867|
+|Sunset through windows|3042|101.4|
+|Cactus garden|3596|119.867|
+
+The eight starts are keyframes in both masters. For the native prints, test 32-frame windows ending at each nonzero entry, then check the full masks. Phones share safe IDR candidates at 0, 1329–1331 and 1333. Use 1333 to pre-roll seven frames to the stream; the player nudges the seek to 44.668 s. The desktop masks each have only one fully changing entry, frame 0. The native files still contain all eight scenes.
+
+WebKit lost its WebGL context during the keyframe probes. The optional `--chrome` flag runs the same renderer and all bake checks in a fresh headless Chrome; WebKit remains the default. For this revision, run the following from the repository root. This selects the four playback sizes, not the historical 5K experiment.
+
+```sh
+for w in 780 860 2880 3840; do
+  npm run bake:video -- --input out/home-video/v2/about-loop-print-900p-v2.mp4 --width "$w" --chrome || exit 1
+done
+```
+
+Copy each verified `out/home-video/candidate/<width>x<height>-h264.mp4` to the versioned path in the manifest. Recheck clean frames before changing the master, renderer or shader. The helper rejects an IDR with any stationary block and checks every flagged decoded YUV sample. Every file passed the frame, duration, size, mask and decode checks and stayed under 523,170,968 bytes (2× grey).
+
+|Raster|QP|Stationary blocks|Changed / tested YUV samples|
+|---|---:|---:|---:|
+|780×1688|36|4,944,865|0 / 1,876,671,840|
+|860×1880|36|6,428,299|0 / 2,442,340,704|
+|2880×1800|44|20,981,658|0 / 8,008,242,432|
+|3840×2400|46|41,799,572|0 / 16,051,035,648|
+
+Local Chrome checked every offered start by video-frame callback. The production homepage loaded and played only the expected MP4 for hardware GL, WebGL disabled and each of four emulated SwiftShader viewports. These were local byte-range responses for the requested URLs, **not** CDN or physical device tests. Production build, TypeScript, changed-file ESLint and `git diff --check` passed. No changes to the panel or blur.
+
+Local proofs in ignored `out/home-video/proof/`: `seam-{colour,grey}.jpg` (frames 495–571 by twos), `contact-{colour,grey}.jpg` (0–132 s every second), `chapters.jpg` (colour/grey pairs), `source-fades.txt`, `grey-analysis.json`, `archive-grey.json`, `timeline.json`, `seeks.json`, `homepage.json`, `files.json`, `SHA256SUMS`. The seam shows the street dissolving straight into the sunrise; the contact sheets contain neither removed clip.
+
+---
+
+**Historical V1 record.** The following measurements, paths, seek maps and staging notes describe the previous loop, not the V2 delivery.
 
 ## Renderer gate on main `2fb9a20`
 

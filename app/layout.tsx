@@ -97,7 +97,7 @@ export const metadata: Metadata = {
 // Stage the complete set before enabling. A single stale file still falls
 // back to DOM proof independently via img.decode().
 async function inkAvailable() {
-  if (!process.env.PRINT_ATOM_BASE) return false;
+  if (!PRINT_ATOM_BASE) return false;
   try {
     const canary = manifest.atoms.name[0][4];
     const response = await fetch(PRINT_ATOM_BASE + "/" + canary, {
