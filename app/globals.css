@@ -193,9 +193,7 @@ code {
 }
 
 .case-body h1 {
-  border-top: var(--case-line);
   margin-top: 2.75rem;
-  padding-top: 1.5rem;
 }
 
 .figure-container {
