@@ -9,6 +9,7 @@ type BackgroundVideoLoopProps = {
     visible: boolean;
     fadeMs?: number;
     fadeInDelayMs?: number;
+    playbackRate?: number;
 };
 
 export default function BackgroundVideoLoop({
@@ -17,6 +18,7 @@ export default function BackgroundVideoLoop({
     visible,
     fadeMs = 550,
     fadeInDelayMs = 180,
+    playbackRate = 0.5,
 }: BackgroundVideoLoopProps) {
     // Two stacked videos: a source change preloads on the standby one and swaps
     // instantly once it shows the right frame, so there is no blank flash.
@@ -31,6 +33,16 @@ export default function BackgroundVideoLoop({
     const delayPassedRef = useRef(false);
 
     useEffect(() => {
+        for (const ref of videoRefs) {
+            const video = ref.current;
+            if (!video) continue;
+            video.defaultPlaybackRate = playbackRate;
+            video.playbackRate = playbackRate;
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [playbackRate]);
+
+    useEffect(() => {
         visibleRef.current = visible;
         const layer = layerRef.current;
         const video = videoRefs[activeRef.current].current;
@@ -42,6 +54,8 @@ export default function BackgroundVideoLoop({
         };
         const play = () => {
             if (!visible || !readyRef.current) return;
+            video.defaultPlaybackRate = playbackRate;
+            video.playbackRate = playbackRate;
             void video.play().then(show).catch(() => {
                 // Leave the layer hidden if the browser refuses autoplay.
             });
@@ -103,6 +117,8 @@ export default function BackgroundVideoLoop({
             current.addEventListener("loadedmetadata", seek);
             current.addEventListener("seeked", ready);
             current.addEventListener("canplay", ready);
+            current.defaultPlaybackRate = playbackRate;
+            current.playbackRate = playbackRate;
             current.src = `${source}#t=${start}`;
             current.load();
             return;
@@ -117,7 +133,7 @@ export default function BackgroundVideoLoop({
         let expected = base;
         const retarget = () => {
             const duration = standby.duration;
-            let t = base + (wasPlaying ? (performance.now() - began) / 1000 : 0);
+            let t = base + (wasPlaying ? ((performance.now() - began) / 1000) * playbackRate : 0);
             if (Number.isFinite(duration) && duration > 0) t %= duration;
             expected = t;
             return t;
@@ -152,6 +168,8 @@ export default function BackgroundVideoLoop({
         standby.addEventListener("loadedmetadata", seek);
         standby.addEventListener("seeked", ready);
         standby.addEventListener("canplay", ready);
+        standby.defaultPlaybackRate = playbackRate;
+        standby.playbackRate = playbackRate;
         standby.src = `${source}#t=${base}`;
         standby.load();
         return () => {
