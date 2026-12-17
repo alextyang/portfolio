@@ -97,15 +97,17 @@ export const metadata: Metadata = {
 // back to DOM proof independently via img.decode().
 async function inkAvailable() {
   if (!PRINT_ATOM_BASE || process.env.NEXT_PUBLIC_BAKE_PRINT === "1") return false;
-  try {
-    const canary = manifest.atoms.name[0][4];
-    const response = await fetch(PRINT_ATOM_BASE + "/" + canary, {
-      next: { revalidate: 300 }, signal: AbortSignal.timeout(800),
-    });
-    return response.ok && response.headers.get("content-type")?.startsWith("image/webp");
-  } catch {
-    return false;
+  const url = PRINT_ATOM_BASE + "/" + manifest.atoms.name[0][4];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, {
+        next: { revalidate: 300 }, signal: AbortSignal.timeout(3000),
+      });
+      if (response.ok && response.headers.get("content-type")?.startsWith("image/webp")) return true;
+      if (response.status >= 400 && response.status < 500) return false;
+    } catch { /* retry once on transient build/cold-TLS timeout */ }
   }
+  return false;
 }
 
 export default async function RootLayout({
