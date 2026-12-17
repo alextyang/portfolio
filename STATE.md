@@ -44,8 +44,17 @@
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
   Only the rounded interiors of these screenshots and case videos use the sharp riso plate
-  (`components/print/riso.ts`): a 0.42 ink threshold, 5-raster-pixel 45° screen and quarter-scale halo.
+  (`components/print/riso.ts`): a 0.42 ink threshold and a 5-raster-pixel 45° screen, with no halo.
   Paper/reverse tone comes from the mirror's canvas filter, or from the riso shader where the browser
   ignores canvas filters (WebKit). Extended gutters and document-locked sampling keep the screen and
   grain continuous across bands and live frames; outlines and text keep the ordinary plate.
+  Run `npm run bake:riso` after changing a screenshot, its tone, widths or the ink shader
+  (Node 22.13+; install the matching headless WebKit with `npx playwright-core install webkit`).
+  Both bake passes apply the live shader's paper/reverse tone to the unfiltered source.
+  Commit the lossless ink plates and compact source perimeters next to the originals along with
+  `components/print/risoSizes.json`. Each matching rounded 2× width uses its plate at 1:1 instead of
+  loading the original. The perimeter preserves ordinary keyline sampling. Ink stays fixed to the
+  image while colour and paper grain follow the document. Unmatched widths, missing plates and
+  native-size inspection stay live; no-WebGL shows the original. Videos stay live because H.264
+  disturbed stationary dots and grew the desktop assistant clip at CRF 18.
 - Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart.

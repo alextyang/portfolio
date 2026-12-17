@@ -14,8 +14,7 @@ const BAND = 512;
 // and change innerHeight as they collapse, so the viewport alone leaves raw
 // page showing beneath them.
 export const REACH = 240;
-const HALO = 12; // raster pixels for the ordinary plate
-const MEDIA_HALO = 24; // 18 px ring + bilinear footprint on the 4 px soft grid
+const HALO = 12; // raster pixels of source read past each band edge
 const CACHE_BYTES = 192 * 1024 * 1024; // bands kept, including the idle margin
 const VISIBLE_BYTES = 640 * 1024 * 1024; // bands on screen, never dropped
 
@@ -85,7 +84,7 @@ export class PrintBands {
     ) {
         this.rows = BAND * dpr;
         this.width = Math.round(width * dpr) / dpr;
-        this.gutter = document.querySelector(".case-image img[data-print-figure]") ? MEDIA_HALO : HALO;
+        this.gutter = HALO;
         this.gutterCss = this.gutter / dpr;
         this.capacity = Math.floor(CACHE_BYTES / bandBytes(width, this.rows, this.gutter));
     }
@@ -159,7 +158,7 @@ export class PrintBands {
         band.uploaded = undefined;
         const source = new DOMRect(0, band.top - this.gutterCss, this.width, BAND + 2 * this.gutterCss);
         const crop = new DOMRect(x / d, band.top + y / d, (right - x) / d, (end - y) / d);
-        this.gpu.draw([{ texture: band.texture, rect: source }], crop, d, band.canvas, { x, y, figures });
+        stats.bytesUploaded += this.gpu.draw([{ texture: band.texture, rect: source }], crop, d, band.canvas, { x, y, figures });
         stats.bandsPrinted++;
         return true;
     }

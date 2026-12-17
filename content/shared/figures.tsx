@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { usePagePrintMode } from "@/components/print/printMode";
 import { useId, useRef, useState } from "react";
 import { useVideoSync } from "@/components/media/videoSync";
 import { VideoControls } from "@/components/media/videoControls";
@@ -13,6 +14,12 @@ const clamp = (n: number) => Math.max(0, Math.min(1, n));
 // the tapped point under the pointer. The mirror reads this same crop, so even
 // the smallest phone detail goes through the normal ink and halftone screen.
 export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: string; dark?: boolean }) {
+    // Reserve the exact intrinsic dimensions during SSR without letting the
+    // preload scanner fetch a multi-megapixel original behind the print.
+    // The mirror requests one asset for the actual box. On no-GL, restore
+    // the ordinary image element (including its native-size pan behaviour).
+    const print = usePagePrintMode() !== false;
+    const spacer = `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`;
     const [detail, setDetail] = useState<Point | null>(null);
     const drag = useRef<{ start: Point; origin: Point; moved: boolean } | null>(null);
 
@@ -60,7 +67,7 @@ export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: 
                 pan(box, detail, dx * box.clientWidth / 2, dy * box.clientHeight / 2);
             }}
         >
-            <Image src={src} width={width} height={height} alt={alt} unoptimized draggable={false}
+            <Image src={print ? spacer : src} data-figure-src={src} width={width} height={height} alt={alt} unoptimized draggable={false}
                 data-print-figure={dark ? "reverse" : "paper"}
                 style={detail ? { objectFit: "none", objectPosition: `${detail.x * 100}% ${detail.y * 100}%` } : undefined} />
         </button>

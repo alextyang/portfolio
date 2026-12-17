@@ -1,0 +1,278 @@
+{
+  "/case/emails/email-calendar.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      1464,
+      1912
+    ],
+    "wide": true
+  },
+  "/case/emails/calendar-sot-sheet-win.png": {
+    "tone": "paper",
+    "widths": [
+      334,
+      374,
+      712,
+      905,
+      1020,
+      1028
+    ],
+    "wide": false
+  },
+  "/case/emails/email-scheduling-checklist.png": {
+    "tone": "paper",
+    "widths": [
+      334,
+      374,
+      712,
+      905,
+      1020,
+      1028
+    ],
+    "wide": true
+  },
+  "/case/emails/highlighted-template-doc.png": {
+    "tone": "paper",
+    "widths": [
+      330,
+      370,
+      708,
+      792
+    ],
+    "wide": false
+  },
+  "/case/emails/stripo-editor.png": {
+    "tone": "paper",
+    "widths": [
+      334,
+      374,
+      712,
+      905,
+      1020,
+      1028
+    ],
+    "wide": false
+  },
+  "/case/emails/ac-campaign.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": false
+  },
+  "/case/emails/ac-automation.png": {
+    "tone": "paper",
+    "widths": [
+      330,
+      370,
+      708,
+      901,
+      1016,
+      1024
+    ],
+    "wide": true
+  },
+  "/case/emails/metrics-example1.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      936,
+      1064,
+      1066,
+      1292
+    ],
+    "wide": false
+  },
+  "/case/emails/metrics-example2.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      936,
+      1064,
+      1066,
+      1292
+    ],
+    "wide": false
+  },
+  "/case/emails/airtable.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": false
+  },
+  "/case/emails/schedule-config-example.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": true
+  },
+  "/case/emails/schedule-config.png": {
+    "tone": "reverse",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": true
+  },
+  "/case/emails/dynamic-template-simple.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": true
+  },
+  "/case/emails/eta-variables-doc.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": false
+  },
+  "/case/emails/dynamic-template-transactional.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": true
+  },
+  "/case/emails/dynamic-template-marketing.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": false
+  },
+  "/case/emails/eta-transformation-doc.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": true
+  },
+  "/case/emails/eta-value-config.png": {
+    "tone": "reverse",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": false
+  },
+  "/case/emails/eta-value-config-docs.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": false
+  },
+  "/case/emails/eta-publisher.png": {
+    "tone": "paper",
+    "widths": [
+      580,
+      660,
+      1292
+    ],
+    "wide": true
+  },
+  "/case/emails/eta-demo-edit-popup.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      1171,
+      1332,
+      1335,
+      1464
+    ],
+    "wide": false
+  },
+  "/case/emails/backlog-redesign.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      936,
+      1064,
+      1066,
+      1464
+    ],
+    "wide": false
+  },
+  "/case/emails/backlog-footer.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      936,
+      1064,
+      1066,
+      1464
+    ],
+    "wide": false
+  },
+  "/case/cache/metrics-homepage.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      1464,
+      1912
+    ],
+    "wide": true
+  },
+  "/case/cache/initial-flow.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      1464,
+      1912
+    ],
+    "wide": false
+  },
+  "/case/cache/runtime-flow.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      1464,
+      1912
+    ],
+    "wide": false
+  },
+  "/case/cache/static-flow.png": {
+    "tone": "paper",
+    "widths": [
+      708,
+      788,
+      1464,
+      1912
+    ],
+    "wide": false
+  }
+}
