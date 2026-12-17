@@ -58,8 +58,9 @@ export async function openPrinter(canvas: HTMLCanvasElement, signal: AbortSignal
 function workerPrinter(signal: AbortSignal, completed: Completion, demote: () => void) {
     return new Promise<Printer | null | undefined>(resolve => {
         const worker = new Worker(new URL("./livePrint.worker.ts", import.meta.url));
+        const generation = new WeakMap<HTMLCanvasElement, number>();
         const pending = new Map<number, {
-            target: HTMLCanvasElement; isolated: boolean; finish: (ok: boolean) => void;
+            target: HTMLCanvasElement; gen: number; isolated: boolean; finish: (ok: boolean) => void;
         }>();
         let next = 0, ready = false, stopped = false;
         const deadline = window.setTimeout(() => stop(null), 4000);
@@ -90,9 +91,10 @@ function workerPrinter(signal: AbortSignal, completed: Completion, demote: () =>
             let presented = false;
             try {
                 if (!job || stopped) return;
-                const { target } = job;
+                const { target, gen } = job;
                 completed(ms, job.isolated);
-                if (stopped || bitmap.width !== target.width || bitmap.height !== target.height) return;
+                if (stopped || generation.get(target) !== gen ||
+                    bitmap.width !== target.width || bitmap.height !== target.height) return;
                 const output = target.getContext("bitmaprenderer");
                 if (output) output.transferFromImageBitmap(bitmap);
                 else {
@@ -108,6 +110,8 @@ function workerPrinter(signal: AbortSignal, completed: Completion, demote: () =>
 
         async function draw(frame: Frame, target: HTMLCanvasElement) {
             if (stopped) return false;
+            const gen = (generation.get(target) ?? 0) + 1;
+            generation.set(target, gen);
             // Capture every source before yielding: PageMirror reuses its scratch canvas.
             const captures = await Promise.allSettled(frame.layers.map(layer =>
                 createImageBitmap(layer.source, { premultiplyAlpha: "premultiply" })));
@@ -117,14 +121,15 @@ function workerPrinter(signal: AbortSignal, completed: Completion, demote: () =>
                 transfer.push(item.value);
                 return [{ ...frame.layers[i], source: item.value }];
             });
-            if (stopped || layers.length !== frame.layers.length) {
+            const superseded = generation.get(target) !== gen;
+            if (stopped || superseded || layers.length !== frame.layers.length) {
                 transfer.forEach(image => image.close());
-                if (!stopped && !frame.atom && !frame.figures) fail();
+                if (!stopped && !superseded && !frame.atom && !frame.figures) fail();
                 return false;
             }
             return new Promise<boolean>(finish => {
                 const id = ++next;
-                pending.set(id, { target, isolated: !!(frame.atom || frame.figures), finish });
+                pending.set(id, { target, gen, isolated: !!(frame.atom || frame.figures), finish });
                 try {
                     worker.postMessage({ id, frame: { ...frame, layers } } satisfies Request, transfer);
                 } catch {

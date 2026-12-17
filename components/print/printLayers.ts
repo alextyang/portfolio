@@ -162,6 +162,14 @@ export class PrintLayers {
         this.rescan = false;
     }
 
+    private setProof(source: HTMLImageElement) {
+        const value = "url(" + JSON.stringify(source.dataset.figureSrc) + ")";
+        if (source.style.getPropertyValue("--figure-proof") !== value) {
+            source.style.setProperty("--figure-proof", value);
+        }
+        if (!source.hasAttribute("data-figure-proof")) source.dataset.figureProof = "";
+    }
+
     private clearProof(source: HTMLImageElement) {
         if (!source.hasAttribute("data-figure-proof")) return;
         source.removeAttribute("data-figure-proof");
@@ -174,15 +182,19 @@ export class PrintLayers {
         if (source.closest(".case-carousel-slide")) return;
         if (!rect || rect.bottom < scrollY - innerHeight || rect.top > scrollY + 2 * innerHeight) return;
         const old = this.stills.get(source);
-        if (this.mirror.resting(source, rect)) {
+        const state = this.mirror.resting(source, rect);
+        if (state === "ready") {
             this.clearProof(source);
             old?.remove();
             this.stills.set(source, null);
             return;
         }
+        if (state === "pending") {
+            if (!this.gpu && !this.native?.hasStill(source)) this.setProof(source);
+            return;
+        }
         if (!this.gpu) {
-            source.style.setProperty("--figure-proof", "url(" + JSON.stringify(source.dataset.figureSrc) + ")");
-            source.dataset.figureProof = "";
+            this.setProof(source);
             return;
         }
         const d = this.dpr, figures: MediaBox[] = [];

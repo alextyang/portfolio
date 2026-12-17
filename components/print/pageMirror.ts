@@ -222,7 +222,7 @@ export class PageMirror {
 
     // Resolve resting plates without allocating or painting a full-size
     // mirror. A pending decode re-enters via invalidate(), never a frame loop.
-    resting(figure: HTMLImageElement, rect: DOMRect) {
+    resting(figure: HTMLImageElement, rect: DOMRect): "ready" | "pending" | false {
         const src = figure.dataset.figureSrc;
         const plate = src && plates[src];
         if (!this.native || !src || !plate || plate.tone !== figure.dataset.printFigure) return false;
@@ -234,11 +234,11 @@ export class PageMirror {
         const url = src.replace(".png", ".riso-" + width + ".png");
         const rim = src.replace(".png", ".riso-edge.png");
         const ink = this.image(url, figure), edges = this.image(rim, figure);
-        if (this.pending.has(url) || this.pending.has(rim)) return true;
+        if (this.pending.has(url) || this.pending.has(rim)) return "pending";
         const longest = Math.max(Number(figure.getAttribute("width")), Number(figure.getAttribute("height")));
         return !!ink && !!edges && edges.naturalWidth === longest && ink.naturalWidth === width &&
             Math.abs(ink.naturalHeight - area.height * 2) <= 1 &&
-            this.native.still(figure, ink, area, number(style.borderTopLeftRadius));
+            this.native.still(figure, ink, area, number(style.borderTopLeftRadius)) ? "ready" : false;
     }
 
     private paintReplaced(element: Element, rect: DOMRect, style: CSSStyleDeclaration) {

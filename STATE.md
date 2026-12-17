@@ -1,13 +1,13 @@
 # Portfolio state
 
 - Production is https://alexya.ng, deployed by Vercel from `main` and fronted by Cloudflare.
-- Phase 5 (T-06) candidate, **not deployed or signed off**. The ignored handoff is
-  `out/phase5/perf-print.mjs` and `out/phase5/site-prerender-phase5-final.md` (driver promotes under T-01).
-  Run `npm run build`, then `node out/phase5/perf-print.mjs --help`. The full run uses the configured
-  CDN, cold browser contexts, two viewports, three routes and four Chrome configurations. WebKit
-  lost its test context (37442) here. Physical Safari overscroll and toolbar checks remain open.
-  Cold exact-ink delay, software-composited scroll and some main print slices missed the strict
-  budget despite zero live draws on CPU. See the report for the individual measurements.
+- Phase 5 (T-06) + T-01 harness (`scripts/perf-print.mjs`, report in
+  [docs/reports/site-prerender-phase5-final.md](docs/reports/site-prerender-phase5-final.md)):
+  strict capability probe, WebGL-free CPU tier (`data-print="1"`, `data-print-gl="software"`),
+  OffscreenCanvas worker live engine on hardware with 12 ms governor, and batched native plate
+  positioning. Run `npm run build`, then `node scripts/perf-print.mjs --help`. Headless Playwright
+  WebKit lost its test context (37442) on this host; physical Safari overscroll and toolbar checks
+  and cold-CDN / software-compositor tuning remain documented in the report.
 - Phase 4 (T-05). Home, Emails and Cache import their own
   atom rules; only the two cases share `atoms.css`. Interaction states are decoded before use.
   Hover/focus swaps use CSS, wrapped links use one patch per fragment, and carousel slides stay

@@ -3,25 +3,32 @@ import caseFiles from "./caseVideoSizes.json";
 
 type Recording = { w: number; h: number; sha256: string; rgb?: boolean };
 const files: Record<string, Record<string, Recording>> = caseFiles;
+const lastPosition = new WeakMap<HTMLElement, string>();
 function position(frame: HTMLElement, box: DOMRect, radius: number, grid = 2) {
     const x = Math.round(box.x * grid) / grid, y = Math.round(box.y * grid) / grid;
+    const width = Math.round(box.width * 2) / 2, height = Math.round(box.height * 2) / 2;
+    const key = `${x},${y},${width},${height},${radius}`;
+    if (lastPosition.get(frame) === key) return;
+    lastPosition.set(frame, key);
     Object.assign(frame.style, {
         left: Math.floor(x) + "px", top: Math.floor(y) + "px",
         transform: "translate(" + (x - Math.floor(x)) + "px," + (y - Math.floor(y)) + "px)",
-        width: Math.round(box.width * 2) / 2 + "px",
-        height: Math.round(box.height * 2) / 2 + "px", borderRadius: radius + "px",
+        width: width + "px",
+        height: height + "px", borderRadius: radius + "px",
         backgroundPosition: -x + "px " + -y + "px",
     });
 }
 
 type Still = { frame: HTMLElement; src: string; ink: HTMLImageElement };
-type Motion = { frame: HTMLElement; file: Recording; player: ReturnType<typeof presentationVideo> };
+type Motion = { frame: HTMLElement; file: Recording; radius: number; player: ReturnType<typeof presentationVideo> };
 
 export class NativeMedia {
     private readonly stills = new Map<HTMLImageElement, Still>();
     private readonly motion = new Map<HTMLVideoElement, Motion>();
     // One policy switch. Hardware retains source cadence and exact live ink.
     constructor(private host: HTMLElement, private wake: () => void, private preprinted: boolean) {}
+
+    hasStill(source: HTMLImageElement) { return this.stills.has(source); }
 
     private frame(src: string) {
         const frame = document.createElement("div");
@@ -51,23 +58,39 @@ export class NativeMedia {
     // A carousel, segmented control or inspector can remove or repurpose a
     // source without another paint. Retire that plate now.
     index(bounds: WeakMap<Element, DOMRect>) {
-        for (const [source, item] of this.stills) {
+        // Batch all computed-style reads before DOM writes to avoid interleaved layout flushes.
+        const measured = Array.from(this.stills, ([source, item]) => {
             const rect = bounds.get(source);
             const style = getComputedStyle(source);
-            const inset = parseFloat(style.borderLeftWidth);
+            return {
+                source, item, rect,
+                inset: parseFloat(style.borderLeftWidth),
+                objectFit: style.objectFit,
+                radius: parseFloat(style.borderTopLeftRadius),
+            };
+        });
+        const motionRadii = new Map<HTMLVideoElement, number>();
+        for (const [source] of this.motion) {
+            if (source.isConnected && bounds.has(source)) {
+                motionRadii.set(source, parseFloat(getComputedStyle(source).borderTopLeftRadius));
+            }
+        }
+        for (const { source, item, rect, inset, objectFit, radius } of measured) {
             const w = rect ? rect.width - 2 * inset : 0;
             const h = rect ? rect.height - 2 * inset : 0;
             if (!source.isConnected || !rect || source.dataset.figureSrc !== item.src ||
-                style.objectFit !== "fill" || Math.round(w * 2) !== item.ink.naturalWidth ||
+                objectFit !== "fill" || Math.round(w * 2) !== item.ink.naturalWidth ||
                 Math.abs(h * 2 - item.ink.naturalHeight) > 1) {
                 item.frame.remove();
                 this.stills.delete(source);
             } else {
-                position(item.frame, new DOMRect(rect.x + inset, rect.y + inset, w, h), parseFloat(style.borderTopLeftRadius));
+                position(item.frame, new DOMRect(rect.x + inset, rect.y + inset, w, h), radius);
             }
         }
         for (const [source, item] of this.motion) {
-            if (!source.isConnected || !bounds.has(source)) this.stop(source, item);
+            const radius = motionRadii.get(source);
+            if (radius === undefined) this.stop(source, item);
+            else item.radius = radius;
         }
     }
 
@@ -104,10 +127,11 @@ export class NativeMedia {
             if (file.rgb) tint.dataset.rgb = "";
             tint.append(player.video);
             frame.append(tint);
-            item = { frame, file, player };
+            const radius = parseFloat(getComputedStyle(source).borderTopLeftRadius);
+            item = { frame, file, radius, player };
             this.motion.set(source, item);
         }
-        position(item.frame, box, parseFloat(getComputedStyle(source).borderTopLeftRadius), devicePixelRatio);
+        position(item.frame, box, item.radius, devicePixelRatio);
         return item.frame.style.visibility !== "hidden";
     }
 

@@ -30,7 +30,8 @@ async function open(url?: string) {
     surface.addEventListener("webglcontextlost", () => send({ status: "lost" }));
     if (url) paper = atlas(url).catch(() => undefined);
     const gpu = new PrintGL(gl, await paper);
-    while (!gpu.ready()) await new Promise(resolve => setTimeout(resolve, 8));
+    while (!gl.isContextLost() && !gpu.ready()) await new Promise(resolve => setTimeout(resolve, 8));
+    if (gl.isContextLost()) { send({ status: "lost" }); return; }
     if (url) send({ status: "ready", renderer });
     return { surface, printer: new LiveFrame(gpu) };
 }
