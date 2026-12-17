@@ -105,13 +105,17 @@ export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { 
         <>
             <div className={height > width ? "case-video case-portrait" : "case-video"}>
                 <div className="case-video-screen" onClick={toggle}>
-                    <video ref={leader} src={src} width={width} height={height} id={videoID} muted autoPlay loop playsInline />
+                    <div className="case-video-colour">
+                        <video ref={leader} src={src} width={width} height={height} id={videoID} muted autoPlay loop playsInline />
+                    </div>
                 </div>
             </div>
             {comparison && (
                 <div className="case-video">
                     <div className="case-video-screen" onClick={toggle}>
-                        <video ref={follower} {...comparison} muted loop playsInline preload="auto" />
+                        <div className="case-video-colour">
+                            <video ref={follower} {...comparison} muted loop playsInline preload="auto" />
+                        </div>
                     </div>
                 </div>
             )}
