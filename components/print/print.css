@@ -188,7 +188,6 @@ html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(
   --ink-top: -4px;
 }
 :is(ul,ol)[data-ink] { --ink-left: -28px }
-.case-body h1[data-ink] { --ink-top: -6px }
 [data-ink="resume"], [data-ink="contact"] { --ink-top: -5px }
 
 [data-ink-ready]::before {
