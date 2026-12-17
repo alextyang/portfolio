@@ -13,7 +13,10 @@ export function setPrintMode(enabled: boolean) {
     const root = document.documentElement;
     if (enabled === root.hasAttribute("data-print")) return;
     if (enabled) root.dataset.print = "1";
-    else delete root.dataset.print;
+    else {
+        delete root.dataset.print;
+        delete root.dataset.printGl;
+    }
     window.dispatchEvent(new Event(change));
 }
 
@@ -26,4 +29,26 @@ export function usePagePrintMode() {
         // Do not even import the poster WebGL scene until hydration resolves.
         () => null,
     );
+}
+
+type Renderer = "hardware" | "software";
+
+export function setPrintRenderer(renderer: Renderer) {
+    const root = document.documentElement;
+    if (root.dataset.printGl === renderer) return;
+    root.dataset.printGl = renderer;
+    window.dispatchEvent(new Event(change));
+}
+
+// The server's data-print flag alone doesn't tell us which movie to load.
+// Wait for linked shaders, or a definitive fallback, before mounting a player.
+function rendererSnapshot() {
+    const root = document.documentElement;
+    if (!root.hasAttribute("data-print")) return "off";
+    const renderer = root.dataset.printGl;
+    return renderer === "hardware" || renderer === "software" ? renderer : null;
+}
+
+export function usePagePrintRenderer() {
+    return useSyncExternalStore(subscribe, rendererSnapshot, () => null);
 }

@@ -3,7 +3,6 @@
 import { motion } from "framer-motion";
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { usePagePrintMode } from "../print/printMode";
 import WritingText from "../media/textFadeIn";
 
 function StaticWidthSpan({ children }: { children: ReactNode }) {
@@ -61,9 +60,11 @@ const RESUME_URL = "/AlexanderYang_Resume.pdf";
 export type SubPage = "video" | "about" | "resume" | "contact";
 
 export default function LandingHeader({
+    printed = false,
     subPage,
     onSubPageChange,
 }: {
+    printed?: boolean;
     subPage: SubPage | null;
     onSubPageChange: (nextSubPage: SubPage | null) => void;
 }) {
@@ -80,7 +81,6 @@ export default function LandingHeader({
     }, []);
 
     const isVideoMode = subPage === null || subPage === "video" || subPage === "about";
-    const printed = !!usePagePrintMode() && isVideoMode;
     const WidthSpan = printed ? StaticWidthSpan : AnimatedWidthSpan;
     // Video mode keeps the plain homepage header; only Resume and Contact replace the intro.
     const showSubPagePanel = subPage === "resume" || subPage === "contact";

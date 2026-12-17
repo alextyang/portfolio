@@ -111,7 +111,7 @@ html[data-print]::after {
 /* Printing a translucent white fill over white and then compositing it
    over blue ink turns the panel too dark. Print the frosted tint itself
    and let just the residual transmission through the keyed paper. */
-html[data-print] [data-print-glass] {
+[data-print-foreground] [data-print-glass] {
   background-color: rgb(190 190 190 / 95%);
   backdrop-filter: none;
 }

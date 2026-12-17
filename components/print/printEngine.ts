@@ -1,5 +1,5 @@
 import { addLiningDigits } from "./liningDigits";
-import { setPrintMode } from "./printMode";
+import { setPrintMode, setPrintRenderer } from "./printMode";
 import { place, rasterScale, REACH, SCROLL_BUDGET } from "./printBands";
 import { getGL, PrintGL } from "./printGL";
 import { PrintLayers } from "./printLayers";
@@ -251,6 +251,10 @@ export function startPrint(canvas: HTMLCanvasElement) {
             try {
                 if (!gpu.ready()) return wake();
                 shaders = true;
+                // Publish only after successful link. Give React a chance to
+                // mount the chosen player before we index the first bands.
+                setPrintRenderer(printOnScroll ? "hardware" : "software");
+                return wake();
             } catch (error) {
                 return startupFailure(error);
             }
@@ -266,13 +270,20 @@ export function startPrint(canvas: HTMLCanvasElement) {
                 layers?.dispose();
                 layers = new PrintLayers(gpu, wake, host, width, height, dpr);
             }
-            layers.render(cost, updateAnimations(), !!snapshot);
+            const fullVideoPrinted = layers.render(cost, updateAnimations(), !!snapshot);
             if (gl.isContextLost()) return;
             viewX = scrollX;
             viewY = scrollY;
             if (snapshot) {
+                const panel = new URLSearchParams(search).get("p");
                 const movie = document.querySelector<HTMLVideoElement>('[data-print-movie="visible"] video[src]');
-                if (!movie || (!movie.paused && !movie.seeking && movie.readyState >= 2)) uncover();
+                // Native playback can start after the foreground is printed.
+                // For a live movie, wait for the first composite containing it:
+                // the animated intro alone must not release the snapshot.
+                if (movie) {
+                    if (!movie.paused && !movie.seeking && movie.readyState >= 2) uncover();
+                } else if ((cost.bandsPrinted || cost.livePrinted) &&
+                    (path !== "/" || panel === "resume" || panel === "contact" || fullVideoPrinted)) uncover();
             }
             prefetch();
             if (!cost.bandsPrinted && !cost.livePrinted) return;
@@ -313,6 +324,11 @@ export function startPrint(canvas: HTMLCanvasElement) {
             // Home panels can replace history.state directly, bypassing
             // useSearchParams. Detect that URL change on their DOM commit.
             if (path === location.pathname && search !== location.search) return navigate();
+            // A late portal mount (e.g. streamed home content) needs a new
+            // set of transparent bands even if the viewport didn't change.
+            if (target === document.body && record.type === "childList" &&
+                [...record.addedNodes, ...record.removedNodes].some(node =>
+                    node instanceof Element && node.hasAttribute("data-print-movie"))) reset();
             if (target.closest("[data-print-movie]")) continue;
             if (record.type === "childList" || record.type === "characterData" || record.attributeName === "class" ||
                 record.attributeName === "aria-pressed" || record.attributeName === "data-figure-src" ||
@@ -339,12 +355,12 @@ export function startPrint(canvas: HTMLCanvasElement) {
     for (const type of ["transitionrun", "animationstart", "animationend", "transitionend"]) {
         document.addEventListener(type, animate, { capture: true, signal });
     }
-    for (const type of ["pointerover", "pointerout", "focusin", "focusout", "load", "loadeddata", "play", "pause", "seeked"]) {
+    for (const type of ["pointerover", "pointerout", "focusin", "focusout", "load", "loadeddata", "play", "playing", "pause", "seeked"]) {
         document.addEventListener(type, event => {
             const target = event.target;
             if (!(target instanceof Element) || host.contains(target)) return;
             if (target.closest("[data-print-movie]")) {
-                if (snapshot && type === "play") wake();
+                if (snapshot && (type === "playing" || type === "seeked")) wake();
                 return;
             }
             if (type.startsWith("pointer") || type.startsWith("focus")) {

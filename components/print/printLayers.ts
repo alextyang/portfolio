@@ -116,7 +116,7 @@ export class PrintLayers {
         this.bands.bottom = document.documentElement.scrollHeight;
         // Include the intro's overflow clip and the whole line that reflows
         // with the rotating phrase, not just each animated word.
-        // In movie mode the words have their own static printed surfaces.
+        // Only the native movie uses separate static word surfaces.
         const intro = !this.foreground && document.querySelector('[data-slot="writing-text"]')?.closest("p")?.parentElement;
         const roots = this.mirror.separate;
         roots.clear();
@@ -221,7 +221,8 @@ export class PrintLayers {
         }
 
         this.bands.render(stats, entering);
-        if (this.floating.size || this.videos.size || this.live.length) this.renderLive(stats);
+        if (this.floating.size || this.videos.size || this.live.length) return this.renderLive(stats);
+        return false;
     }
 
     private renderLive(stats: Stats) {
@@ -229,6 +230,7 @@ export class PrintLayers {
         const regions: Region[] = [];
         const inputs: (Layer & { z: number })[] = [];
         const viewport = new DOMRect(0, 0, innerWidth, innerHeight);
+        let fullVideo = -1;
         const add = (layer: Layer, z: number, mode: Position, video?: HTMLVideoElement) => {
             const box = layer.rect;
             const rect = new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height);
@@ -237,7 +239,12 @@ export class PrintLayers {
             const x = Math.floor(rect.x * d), y = Math.floor(rect.y * d);
             const right = Math.ceil(rect.right * d), bottom = Math.ceil(rect.bottom * d);
             const region = new DOMRect(x / d, y / d, (right - x) / d, (bottom - y) / d);
+            // The two crossfading videos occupy one output rectangle.
             if (regions.some(r => !changed(r.rect, region))) return;
+            if (video && mode === "fixed" && box.left <= 0 && box.top <= 0 &&
+                box.right >= viewport.right && box.bottom >= viewport.bottom) {
+                fullVideo = regions.length;
+            }
             regions.push({
                 fixed, rect: region,
                 video: video?.matches(".case-video video") ? {
@@ -248,6 +255,9 @@ export class PrintLayers {
         for (const [root, layer] of this.floating) {
             const rect = clientRect(root, layer.rect, layer.mode);
             if (!intersect(rect, viewport)) continue;
+            // The About player has a white full-screen backing even when
+            // paused/hidden. It is already the composite pass clear colour.
+            if (layer.z < 0 && root.querySelector("video") && getComputedStyle(root).backgroundColor === "rgb(255, 255, 255)") continue;
             add({ rect, texture: this.repaint(layer, root, stats) }, layer.z, layer.mode);
         }
         for (const [source, video] of this.videos) {
@@ -264,8 +274,14 @@ export class PrintLayers {
             inputs.unshift(...this.bands.sources().map(layer => ({ ...layer, z: 0 })));
             inputs.sort((a, b) => a.z - b.z);
         }
+        // Each live output is an opaque print of ALL intersecting inputs.
+        // A later fixed viewport print completely covers earlier canvases.
+        // Keep their animated inputs above, but avoid printing twice and
+        // resizing the drawing buffer and both targets twice per video frame.
+        if (fullVideo < 0) this.gpu.dropGrain();
         let count = 0;
-        for (const { fixed, rect, video } of regions) {
+        for (let i = Math.max(0, fullVideo); i < regions.length; i++) {
+            const { fixed, rect, video } = regions[i];
             const canvas = this.live[count] ?? document.createElement("canvas");
             if (!this.live[count]) {
                 this.live.push(canvas);
@@ -275,16 +291,18 @@ export class PrintLayers {
             const position = fixed ? new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height) : rect;
             place(canvas, position, d, fixed);
             const sample = pad(rect, 12 / d);
-            this.gpu.draw(inputs.filter(input => intersect(input.rect, sample)), rect, d, canvas, { video });
+            this.gpu.draw(inputs.filter(input => intersect(input.rect, sample)), rect, d, canvas, { fullVideo: i === fullVideo, video });
             stats.livePrinted++;
             count++;
         }
         while (this.live.length > count) this.live.pop()!.remove();
+        return fullVideo >= 0;
     }
 
     dispose() {
         this.colour?.dispose();
         this.visibility.disconnect();
+        this.gpu.dropGrain();
         this.intro?.dispose();
         this.bands.dispose();
         for (const layer of this.floating.values()) if (layer.texture) this.gpu.release(layer.texture);

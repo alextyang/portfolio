@@ -9,10 +9,11 @@ import PrintedHomeVideo from "@/components/media/printedHomeVideo";
 import GlassBackground from "@/components/ui/glassBackground";
 import { caseStudies } from "@/content/cases";
 import PagePrintOverlay from "@/components/print/PagePrintOverlay";
-import { usePagePrintMode } from "@/components/print/printMode";
+import { usePagePrintRenderer } from "@/components/print/printMode";
 import MobileVideoEntry from "@/components/content/mobileVideoEntry";
 
 const videoModeColorSource = "https://assets.alexya.ng/about/about-loop.mp4";
+const videoModePrintSource = "https://assets.alexya.ng/about/about-loop-print-900p.mp4";
 const videoModeChapterStarts = [0, 18.5, 31.633, 49.633, 62.9, 76.8, 88, 118, 133.533, 152];
 
 const centerCentreCaseStudies = caseStudies.filter((caseStudy) => !caseStudy.isWip && caseStudy.projectAffiliation === "Center Centre");
@@ -32,7 +33,9 @@ export default function HomePageClient({
 }) {
     const [subPage, setSubPage] = useState<SubPage | null>(() => normalizeSubPage(initialSubPageParam));
     const isAboutSubPage = subPage === "about";
-    const printMode = usePagePrintMode();
+    const renderer = usePagePrintRenderer();
+    // Single gate for the native movie, transparent bands, tint and intro.
+    const preprinted = renderer === "software";
 
     useEffect(() => {
         const syncSubPageFromUrl = () => {
@@ -69,15 +72,19 @@ export default function HomePageClient({
     return (
         <div className={`relative flex flex-col min-h-screen overflow-x-clip items-center justify-start px-(--page-x-margin) ${isVideoMode ? "pt-0 sm:pt-(--page-top)" : "pt-(--page-top)"}`}>
             <PagePrintOverlay />
-            {printMode ? (
+            {renderer === null ? null : preprinted ? (
                 <PrintedHomeVideo visible={isVideoMode} />
             ) : (
-                <BackgroundVideoLoop source={printMode === null ? null : videoModeColorSource}
-                    chapterStarts={videoModeChapterStarts} visible={isVideoMode} />
+                <BackgroundVideoLoop
+                    source={renderer === "off" ? videoModeColorSource : videoModePrintSource}
+                    chapterStarts={videoModeChapterStarts}
+                    visible={isVideoMode}
+                />
             )}
 
             <MobileVideoEntry enabled={isVideoMode} />
-            <div id="page-content-container" className={`relative max-w-(--page-width) w-full bg-white/0 ${isVideoMode ? "pt-16 sm:pt-0" : ""}`}>
+            <div id="page-content-container" data-print-foreground={preprinted && isVideoMode ? "" : undefined}
+                className={`relative max-w-(--page-width) w-full bg-white/0 ${isVideoMode ? "pt-16 sm:pt-0" : ""}`}>
                 <div className={isVideoMode ? "absolute inset-y-0 -left-(--page-x-margin) -right-(--page-x-margin) -z-10 overflow-clip sm:contents sm:overflow-visible" : "contents"}>
                     <GlassBackground
                         containerId="page-content-container"
@@ -88,7 +95,7 @@ export default function HomePageClient({
                     />
                 </div>
                 <div id="landing-header-container" className="relative w-full bg-white/0">
-                    <LandingHeader subPage={subPage} onSubPageChange={updateSubPage} />
+                    <LandingHeader printed={preprinted && isVideoMode} subPage={subPage} onSubPageChange={updateSubPage} />
                 </div>
 
                 <main className="relative w-full mt-5 px-4 md:px-0">

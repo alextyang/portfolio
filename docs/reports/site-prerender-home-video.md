@@ -1,6 +1,41 @@
 # Pre-printed home video: Phase 1
 
-**Local qualification on main `ed7c7d7`.** The full-viewport WebGL pass is gone from video playback. The foreground remains printed, with transparent margins above the native player. Keep four AVC files and use the 3840×2400 print at a whole multiple above its natural size. All five rasters were rendered with the 0.5-CSS-pixel cell and gentler grain from `d8edac8`. The case-media fade (`53c3144`) and partial-band fix (`0496a30`) are present. No deployment, upload, commit or push.
+## Renderer gate on main `2fb9a20`
+
+**Keep the live print on hardware GL.** It holds 30 fps on the reference Mac, keeps the frosted movie and animated intro, and avoids the softer dots and block artefacts of the native files. The grey live master is 324 MB (15.7 Mb/s). The 402–563 MB AVC prints are 1.24–1.74× that master, or 5.50–7.71× the separate 73 MB colour fallback (about 3.5 Mb/s).
+
+The engine publishes `data-print-gl` after shader link using the same renderer test as scroll-fill. The home page waits for that decision. The one policy switch in `components/content/homePageClient.tsx` is `const preprinted = renderer === "software";`. To target both GL paths, use `renderer === "software" || renderer === "hardware"` there. The gate controls the native player, static intro words, fixed tint and transparent bands together. No WebGL or failed startup always selects colour.
+
+- Hardware: live `https://assets.alexya.ng/about/about-loop-print-900p.mp4`, full viewport, skip redundant prints and white backing, cache at most 40 MiB of grain. Navigation holds the old print through the first composite containing the movie.
+- Software: the staged print selected once from the four About URLs below, with compositor movement and no live movie printing. Navigation can uncover on playback even if no band changes that frame.
+- Fallback: `https://assets.alexya.ng/about/about-loop.mp4`. In WebKit probes with no GL and with forced shader link failure, the only request was the colour source (intercepted at request time). Direct Resume and Contact visits requested no movie.
+
+### Gated production verification
+
+|Engine / viewport|Presented fps, main → gate|Movie GL uploads/s, main → gate|Live draws, gate|rAF ms/tick, gate|Changed panel pixels|Only movie requested|
+|---|---:|---:|---:|---:|---:|---|
+|Chrome Metal 1440×900 @2|29.94 → 30.16|29.94 → 30.16|279|0.715|0 / 369,600|`about-loop-print-900p.mp4`|
+|Chrome Metal 390×844 @3|30.28 → 29.95|30.11 → 29.79|278|0.733|0 / 197,472|`about-loop-print-900p.mp4`|
+|WebKit GPU 1440×900 @2|30.15 → 30.09|29.99 → 29.92|256|2.177|0 / 369,600|`about-loop-print-900p.mp4`|
+|WebKit GPU 390×844 @3|30.09 → 30.11|29.93 → 29.94|256|2.330|0 / 197,472|`about-loop-print-900p.mp4`|
+|Chrome SwiftShader 1440×900 @2|— → 29.99|— → 0.00|0|0.301|n/a|`home-print-2880x1800-h264.mp4`|
+|Chrome SwiftShader 390×844 @3|— → 29.94|— → 0.00|0|0.076|n/a|`home-print-780x1688-h264.mp4`|
+
+Paired builds of main `2fb9a20` and the merged gate, `/?stats=1` on the MacBook, 2.5 s settle, seek to 2 s, wait 800 ms. Six seconds per hardware run (Chrome via `ops browser`, Playwright WebKit); eight seconds per disposable Chrome SwiftShader profile with `--use-angle=swiftshader --enable-unsafe-swiftshader`. Device sizes and DPRs are emulated. No new SwiftShader baseline was needed; see the original paired run below. These are single local samples, not network or real-device benchmarks.
+
+The proxy logged each byte-range request separately. It mapped the asset origin to loopback and served the local selected bytes. Every run assigned just one source after renderer resolution, and there were zero video elements at the renderer event on the gated build. Frame rates count video-frame callback presentation deltas; a boundary tick can exceed 30. Upload rates count actual `texImage2D` calls taking an HTML video, not large uploads inferred from bytes. Live draws include the intro. rAF times sum measured JS callback wall time per display tick.
+
+At 0.5 s, the matched 2× panel region around the Center Centre heading and copy (1400×264 desktop, 748×264 phone) matched main exactly in all four hardware pairs. The standalone dots, heading, static edge (desktop excludes the animated intro) and both glass samples matched too. A blank patch inside the glass changed between 0.5 s and 5.5 s in 2,414/14,080, 2,690/8,800, 2,421/14,080, 2,714/8,800 pixels, respectively. All hardware runs retained the 16px backdrop blur, animated words and a live viewport canvas. Only SwiftShader used the fixed tint and cached word surfaces.
+
+In an additional Resume → Video test, WebKit removed the snapshot at 1.65 s with a playing movie and a 2880×1800 live canvas. On the cold SwiftShader transition, the existing 2.5 s safety timeout ran at 2.686 s, 1 ms before the playback event; a slow first print can still hit that timeout. Resizing from 1440 to 1300 kept the native file and 1440×900 CSS box, moving x from 0 to −70. See `navigation.json`.
+
+**Heading spacing.** The cramped “Developer @ Center Centre” in the earlier WebKit screenshot also occurs on untouched main. The loopback capture excludes the Google Fonts stylesheet. WebKit reported no Atkinson web face and measured the heading at the same 179.004 CSS px as generic sans-serif. On both main and the gate, the DOM gave “Developer” 60 px starting at x=395; the mirror’s canvas measured it at 64.568 px while “@” starts at 458. “Center” measured 42.014 px in a 40 px DOM box. This consumes the spaces despite the DOM’s 3/2/3 px gaps. The WebKit heading crops are byte-identical in RGB. No spacing override was applied to the live site.
+
+The ignored local proof set is `out/turn4/proof/`: `summary.json`, `network.jsonl`, `requested-files.json`, `fallback.json`, `heading-stack.png` (old WebKit / main WebKit / gated WebKit / gated Chrome), and `{chrome,webkit}-{main,gate}-{1440x900,390x844}-{panel,heading,dots,edge-static,frost-a,frost-b}.png`. SwiftShader uses `chrome-swift-gate-<size>` with the full edge crop. Per-run `-diagnostic.json` contains source timing, renderer flags and typography measurements.
+
+## Original all-renderer experiment
+
+The following bake, codec, geometry and before/after measurements qualify the files and explain the trade-off. They compared **forced native playback** against live on `ed7c7d7` before the renderer gate; they do not describe hardware playback today. All five rasters use the 0.5-CSS-pixel cell and gentler grain from `d8edac8`.
 
 ## Delivery files
 
@@ -14,7 +49,7 @@ The grey 1600×900 master is 323,963,942 bytes. The 2× limit per loop is 647,92
 |3840×2400|46|402,025,898|19.50|2.520|3.867|46,712,650|0 / 17,937,657,600|1920×1200 CSS|
 |5120×3200|46|1,013,450,707|49.16|4.435|n/s|n/a|n/a|reject|
 
-The 5K AV1 capture alone was 3,208,664,585 bytes (155.63 Mb/s). At 5K the smaller fixed-QP AVC trial already exceeded the byte cap before row isolation; WebKit WebCodecs also rejected AVC level 6 in both matrix settings. This is a failed tested configuration, not a universal 5K hardware limit. At 2560×1600 CSS use the 3840 file at a 2× integer multiple of its ordinary 1920×1200 CSS presentation. The trade-off is visibly coarser dots. No other size falls back to live video printing.
+The 5K AV1 capture alone was 3,208,664,585 bytes (155.63 Mb/s). At 5K the smaller fixed-QP AVC trial already exceeded the byte cap before row isolation; WebKit WebCodecs also rejected AVC level 6 in both matrix settings. This is a failed tested configuration, not a universal 5K hardware limit. At 2560×1600 CSS use the 3840 file at a 2× integer multiple of its ordinary 1920×1200 CSS presentation. The trade-off is visibly coarser dots. No software-GL size falls back to live video printing.
 
 ## What keeps the dots still
 
@@ -23,7 +58,7 @@ The 5K AV1 capture alone was 3,208,664,585 bytes (155.63 Mb/s). At 5K the smalle
 3. Intra frames also reset stationary ink. Keying every chapter changed 20,356 stationary probe pixels in seven frames on the 780 test. Use pre-roll points only where **every** block changed: frames 0/944/1480/2297 on phone, 0/1476 on desktop. This narrows random starting choices to four phone chapters and two desktop chapters; every frame still plays in the same order. No-print colour playback keeps all ten choices. Long GOPs favour uninterrupted playback over arbitrary scrubbing. This background has no scrub bar.
 4. Decode every selected file and compare all Y, U and V samples in every flagged macroblock against the preceding decoded frame. No synthetic patch or guard band in this check. The bake now checks the mask length and entry points, verifies decoded samples, dimensions, frame count and duration, then renames the result. This tests exact temporal stability of fully stationary macroblocks; it does not promise lossless colour, or bit identity inside mixed moving/still blocks.
 
-## Playback, production builds
+## Forced-native comparison, production builds
 
 Measured on the same MacBook using `/?stats=1` and loopback-only byte-range proxies, main `ed7c7d7` before versus the merged implementation after. Chrome GPU used `ops browser`; WebKit used Playwright. Software GL used installed Chrome via Playwright with a fresh disposable profile, both SwiftShader flags and a loopback-only request allowlist. Renderer was verified inside each page. SW4 also used CDP 4× CPU throttling. Phone dimensions and DPR are emulated, not a physical iPhone.
 
@@ -117,7 +152,7 @@ Grey maps inverse ink coverage onto the ink-to-paper ramp, with screen ink and m
 |5120x3200|rgb|hvc1 q38|22774068|91.10|3.215|6.800|0.12272|83|0.19480|
 |5120x3200|rgb|hvc1 q60|52736661|210.95|5.397|8.867|0.02879|6|0.00000|
 
-## Geometry, compositing and visual differences
+## Forced-native geometry, compositing and visual differences
 
 - The print-only player chooses the first covering 2× size at mount. Its intrinsic box uses `object-fit: none` and a single half-scale transform; the CSS offset is rounded in device pixels. The native layer sits between the backing paper and the transparent canvas bands. The DOM mirror's alpha includes the keyed posters, text and edges. The frost is a fixed printed tint with 5% transmission, not a per-frame blur. Rotating words are individually printed at rest and moved/faded by the compositor. The unprinted path still loads `https://assets.alexya.ng/about/about-loop.mp4` with the same 550 ms fade and 180 ms delay.
 - At 1440×900 @2, both engines selected 2880×1800. After resizing to 1300, the source and displayed 1440×900 box were unchanged and x shifted 0 → −70 CSS px. Chrome retained the exact video element. A bare band pixel was RGBA 0/0/0/0; inside the panel it was 237/238/241/242, before and after resizing.
@@ -134,19 +169,19 @@ The 480×280 crops use the 2× **page raster**, not a resized screenshot. At a 0
 |WebKit 1440|92.8/100.8/162.1 → 100.5/105.3/169.0|87.5 → 74.9|195.9/199.3/220.8 → 201.8/204.7/224.0|
 |WebKit 390|43.7/53.9/133.9 → 48.6/61.5/144.7|35.0 → 31.4|209.1/211.8/227.9 → 203.1/206.2/224.8|
 
-The new dots are lower contrast. Chrome's mean dot colour stayed within 2 levels per channel; WebKit's phone crop was up to 10.8 levels lighter in blue. This is a lossy delivery choice. Check those crops and the coarser large-screen fallback before uploading. Tests were on loopback; they say nothing about CDN startup or phone network buffering. Even the chosen files need roughly 19.5–27.3 Mb/s for uninterrupted real-time transfer.
+The new dots are lower contrast. Chrome's mean dot colour stayed within 2 levels per channel; WebKit's phone crop was up to 10.8 levels lighter in blue. This is a lossy delivery choice. These differences and the coarser large-screen fallback are why native playback is limited to software GL. Tests were on loopback; they say nothing about CDN startup or phone network buffering. Even the chosen files need roughly 19.5–27.3 Mb/s for uninterrupted real-time transfer.
 
 ## Reproduction and handoff
 
 1. Use Node 22.13+, Playwright WebKit with WebGL 2, ffmpeg/ffprobe, a C compiler, pkg-config and x264 headers/library. `npm run bake:video` reuses or fetches `out/home-video/about-loop-print-900p.mp4`; pass `-- --input PATH` to specify the master. `-- --samples 60` writes the raw experiment references, `-- --limit 8` is a separate small end-to-end smoke, and `-- --width 780` limits a run to one size. Allow space for temporary captures and block masks.
-2. The bake writes validated candidates in `out/home-video/candidate/`. The four qualified files in this worktree are **only** the following under `out/home-video/selected/`. Keep their basenames under `https://assets.alexya.ng/print/home/` when the driver stages them. The site references these URLs already. Serve MP4 with byte ranges and anonymous cross-origin access. Do not deploy the player ahead of its files. Nothing was uploaded here.
+2. The bake writes validated candidates in `out/home-video/candidate/`. The four local selections in `out/home-video/selected/` are staged under `https://assets.alexya.ng/about/` with the prefix `home-print-`. The staging operator verified the hashes. Two-byte range probes of all four hosted prints and both original files returned HTTP 206, `video/mp4`, `Access-Control-Allow-Origin: *` and matching total lengths.
 
-|Selected file|SHA-256|
-|---|---|
-|`780x1688-h264.mp4`|`6a064789cb31de7d0650b23fa83e71983d07fb82776eea700b38b9018a691d69`|
-|`860x1880-h264.mp4`|`b6f01bd3d08d35adf3bd7d3b419b991bcfbb210891ddd368782ed4b0d49565f7`|
-|`2880x1800-h264.mp4`|`d16e132a77024180ebe7ac2f932cfc3a162cb2d789fa4431f552534c9f78bc84`|
-|`3840x2400-h264.mp4`|`3e158636f396a04751f7c6ef14530e45d3179c021b520db8daa49c92c44fe54f`|
+|Local selection|Hosted file|SHA-256|
+|---|---|---|
+|`780x1688-h264.mp4`|[`home-print-780x1688-h264.mp4`](https://assets.alexya.ng/about/home-print-780x1688-h264.mp4)|`6a064789cb31de7d0650b23fa83e71983d07fb82776eea700b38b9018a691d69`|
+|`860x1880-h264.mp4`|[`home-print-860x1880-h264.mp4`](https://assets.alexya.ng/about/home-print-860x1880-h264.mp4)|`b6f01bd3d08d35adf3bd7d3b419b991bcfbb210891ddd368782ed4b0d49565f7`|
+|`2880x1800-h264.mp4`|[`home-print-2880x1800-h264.mp4`](https://assets.alexya.ng/about/home-print-2880x1800-h264.mp4)|`d16e132a77024180ebe7ac2f932cfc3a162cb2d789fa4431f552534c9f78bc84`|
+|`3840x2400-h264.mp4`|[`home-print-3840x2400-h264.mp4`](https://assets.alexya.ng/about/home-print-3840x2400-h264.mp4)|`3e158636f396a04751f7c6ef14530e45d3179c021b520db8daa49c92c44fe54f`|
 
 3. Rejected full trials: `out/home-video/candidate/5120x3200-h264.mp4` and `out/home-video/5120x3200-av1.mp4`. The four selected final passes used the same row-slice settings as the script on the fresh captures. The 5K full AVC was rejected before the row-slice refinement. A new run applies the stricter pass and verification there too. Files named `*-test.mp4` are short smoke tests.
 4. Inspection: `out/turn2/reports/{chrome-gpu,webkit-gpu,chrome-swift}-{before,after}-{1440x900,390x844}-{dots,edge}.png` (24 files). Full WebKit views: `out/turn2/reports/webkit-whole-{1440,390}.png`. Paired metrics share the prefix and viewport with a `.json` suffix; `chrome-swift4` is metrics only. Full stability counts: `out/turn2/reports/*-rows-all.json`; probe data: `*-final.json`; matrix clips: `out/turn2/experiment/`; selected sample remuxes: `out/turn2/fixed/`. The video files and test outputs are local and excluded from git.

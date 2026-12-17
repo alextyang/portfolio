@@ -6,7 +6,8 @@
   `data-print` and the normal unprinted page shows; a transient `webglcontextlost` that restores does not.
 - Ordinary poster clicks use the client router so the root print survives. On navigation a single fixed snapshot
   holds the previous viewport while the engine reprints at the restored scroll position. Video mode swaps on the
-  first playable pre-printed frame, not the end of the fade. A second navigation reuses the snapshot; a 2.5 s safety
+  first composite containing the live movie (hardware GL) or the first playable native frame
+  (software GL), not the end of the fade. A second navigation reuses the snapshot; a 2.5 s safety
   timeout releases it if printing or playback stalls. The underlying paper cover stays in place throughout.
 - Video mode is the homepage default (`/`, `/?p=video`, and legacy `?p=about`); Resume and Contact
   retain their own panels without video. Below 640px, a `100svh - 56px` spacer precedes the clipped
@@ -14,22 +15,27 @@
   scrolling to zero reveals video with 56px of panel at the bottom. Previously visited history
   entries retain browser scroll restoration. The Center Centre heading uses a full-ink 2px rule so halftone printing keeps it continuous.
   The glass wrapper clips only on mobile; desktop overflow stays visible for the print mirror.
-  The local pre-print candidate uses native H.264 at `https://assets.alexya.ng/print/home/<width>x<height>-h264.mp4`
-  beneath transparent static print bands. The panel is printed translucent paper with a fixed frost tint.
-  Rotating intro words have their own small cached canvases, so playback never invalidates the print.
-  The player chooses once at 2 raster px/CSS px: 780x1688, 860x1880, 2880x1800 or 3840x2400,
-  cropped on whole device pixels. Larger views use the last print at an integer multiple. The full 5120x3200
-  bake exceeded twice the source bytes and WebKit rejected the 5K AVC decode test.
-  The print-only player chooses among four phone or two desktop chapter entries with clean AVC
-  seek points. The complete loop plays; colour mode still chooses from all ten starts.
+  The home player waits for the engine's renderer check and successful shader link before mounting.
+  The same check controls print-on-scroll and sets `data-print-gl` on the root:
+  - Hardware GL (including Chrome Metal and WebKit on the reference Mac) prints the grey
+    `https://assets.alexya.ng/about/about-loop-print-900p.mp4` live, with the animated intro,
+    moving image behind frosted glass and a 40 MiB limit for cached paper grain.
+  - Software GL (SwiftShader, llvmpipe, WARP, Basic Render or software renderer strings) plays native AVC
+    from `https://assets.alexya.ng/about/home-print-<width>x<height>-h264.mp4` beneath transparent
+    static bands. The frost is a fixed tint. Rotating words have small cached canvases; the movie
+    never drives a live print. At mount, choose the first covering 2× raster: 780x1688, 860x1880,
+    2880x1800 or 3840x2400. Centre on whole device pixels and only re-crop on resize. Larger views use
+    the last print at an integer multiple: the full 5120x3200 bake exceeded twice the source bytes and
+    WebKit rejected the 5K AVC decode test. Four phone and two desktop chapter starts have clean AVC
+    seek points. The complete loop plays.
+  - No WebGL or failed startup: plain colour `https://assets.alexya.ng/about/about-loop.mp4`.
+    Live and colour players choose among all ten chapter starts.
+
+  The four software files are staged. See [measurements and playback checks](docs/reports/site-prerender-home-video.md).
   Run `npm run bake:video` (Node 22.13+, Playwright WebKit, ffmpeg, ffprobe, cc, pkg-config and x264
-  headers/library) after changing the shader or
-  `https://assets.alexya.ng/about/about-loop-print-900p.mp4`; ignored local results are under
-  `out/home-video/candidate/`. Check the byte cap and browser support before replacing hosted assets.
+  headers/library) after changing the shader or grey master. Check ignored outputs under
+  `out/home-video/candidate/` for byte budget and decoder support before replacing the hosted files.
   The bake refuses a seek point over stationary ink or a decoded change in a stationary macroblock.
-  The colour fallback remains `https://assets.alexya.ng/about/about-loop.mp4`.
-  Local qualification only: the files have not been uploaded. See
-  [Phase 1 measurements and playback checks](docs/reports/site-prerender-home-video.md) before publishing.
   The 13 original clips remain on that asset host unused. A frosted panel extends 64px (md and up)
   past the content. Posters are printed like the rest of the page (blue halftone) but in video mode from
   `poster-keyed.png` (white keyed to transparent with the poster shader's white rule, un-premultiplied

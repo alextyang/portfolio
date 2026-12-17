@@ -147,14 +147,13 @@ export class PrintGL {
         this.lastView = "";
     }
 
-    // Offline home-video bake only. Cache the two position-dependent
-    // factors, never a video frame.
-    // RG32F preserves the shader floats. Cap the extra target at 160 MiB for 5K;
-    // other sizes, WebGL 1 and unsupported drivers use the ordinary pass.
-    private livePaper(rect: number[], ox: number, oy: number) {
+    // Cache only the two position-dependent factors, never a video frame.
+    // Keep the live RG32F target under 40 MiB. Only the offline 5K bake
+    // (no output canvas) can use the larger allocation.
+    private livePaper(rect: number[], ox: number, oy: number, offline: boolean) {
         const { gl, parallel, gridWidth: gw, gridHeight: gh } = this;
         const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
-        if (this.grainDisabled || !("RG32F" in gl) || width * height * 8 > 160 * 1024 * 1024) return;
+        if (this.grainDisabled || !("RG32F" in gl) || width * height * 8 > (offline ? 160 : 40) * 1024 * 1024) return;
         // Paper is locked to the raster origin, even in a cropped viewport.
         // Wait for a repeated view, so moving the viewport needs no prepass.
         const view = [width, height, gw, gh, ox, oy, ...rect].join(",");
@@ -390,7 +389,7 @@ export class PrintGL {
 
         // Crop in the final viewport, not by clamping the kernel at a seam.
         const crop = [-margin / width, -margin / height, gw / width, gh / height];
-        const paper = (fullVideo && this.livePaper(crop, ox, oy)) || normalPaper;
+        const paper = (fullVideo && this.livePaper(crop, ox, oy, canvas === null)) || normalPaper;
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.useProgram(paper.handle);

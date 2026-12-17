@@ -12,7 +12,7 @@ import sizes from "./homeVideoSizes.json";
 const start = ([, t]: number[]) => t === 0 ? 0 : t + 0.001;
 const phone = chapters.phone.map(start);
 const desktop = chapters.desktop.map(start);
-const assets = "https://assets.alexya.ng/print/home/";
+const assets = "https://assets.alexya.ng/about/home-print-";
 
 // Mount only on the client, after print mode resolves. Keep this choice for
 // the lifetime of the player, even across toolbar and viewport resizes.
