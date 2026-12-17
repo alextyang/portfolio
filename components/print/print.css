@@ -58,6 +58,14 @@ html[data-print]::after {
   pointer-events: none;
 }
 
+[data-page-print-overlay] [data-print-colour] {
+  position: absolute;
+  max-width: none;
+  background: white;
+  pointer-events: none;
+  z-index: 2;
+}
+
 [data-page-print-overlay] [data-print-renderer] {
   display: none;
 }
@@ -69,7 +77,7 @@ html[data-print]::after {
 /* Keep the last good print above the replacement, even if a transient
    render error hides the in-progress canvases. */
 [data-page-print-overlay] [data-print-snapshot] {
-  z-index: 2;
+  z-index: 3;
   background: var(--print-paper);
   visibility: visible;
 }
