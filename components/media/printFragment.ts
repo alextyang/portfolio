@@ -53,15 +53,38 @@ export const printFragment = /* glsl */ `
         return 0.9 + 0.2 * mottle + 0.08 * (streak - 0.5);
     }
 
+    // On the page, one cell is one raster pixel. Keep paper features
+    // (including the live grain cache and the riso plate) in their original
+    // 1.5-pixel units. Compute tooth and pin positions directly in raster
+    // space to keep floor() stable on exact boundaries.
+    #ifdef PAGE_PRINT
+    const float PAPER_SCALE = 1.0 / 1.5;
+    const float TOOTH_SCALE = 2.0;
+    const float PIN_SCALE = 1.0;
+    #else
+    const float PAPER_SCALE = 1.0;
+    const float TOOTH_SCALE = 3.0;
+    const float PIN_SCALE = 1.5;
+    #endif
+
+    vec2 gridPosition() {
+        vec2 g = vec2(vUv.x, 1.0 - vUv.y) * uGrid;
+        #ifdef PAGE_PRINT
+        return floor(g) + 0.5;
+        #else
+        return g;
+        #endif
+    }
+
     #ifdef WRITE_GRAIN
     // Only for a repeating live viewport. These factors are independent of
     // the plate, unlike dot gain, ink transfer and the final colour.
     void main() {
-        vec2 g = vec2(vUv.x, 1.0 - vUv.y) * uGrid;
+        vec2 g = gridPosition();
         vec2 documentG = g + uGridOrigin;
-        vec2 s = documentG + uSeed * 31.7;
+        vec2 s = documentG * PAPER_SCALE + uSeed * 31.7;
         float mottle = fbm(s * 0.07);
-        gl_FragColor = vec4(paperGrain(s, floor(documentG * 3.0), mottle), baseFilm(s, mottle), 0.0, 1.0);
+        gl_FragColor = vec4(paperGrain(s, floor(documentG * TOOTH_SCALE), mottle), baseFilm(s, mottle), 0.0, 1.0);
     }
     #else
     #ifdef READ_GRAIN
@@ -99,9 +122,9 @@ export const printFragment = /* glsl */ `
 
     void main() {
         // Halftone grid coordinates, y down to match the plate rows.
-        vec2 g = vec2(vUv.x, 1.0 - vUv.y) * uGrid;
+        vec2 g = gridPosition();
         vec2 documentG = g + uGridOrigin;
-        vec2 s = documentG + uSeed * 31.7;
+        vec2 s = documentG * PAPER_SCALE + uSeed * 31.7;
 
         // Paper does not hold a perfect grid: warp dot positions slightly.
         vec2 warp = vec2(vnoise(s * 0.45), vnoise(s * 0.45 + 41.3)) - 0.5;
@@ -118,7 +141,7 @@ export const printFragment = /* glsl */ `
         float field = inkField(gw, 0.55, barePaper);
         float density = plate.g;
 
-        vec2 toothCell = floor(documentG * 3.0);
+        vec2 toothCell = floor(documentG * TOOTH_SCALE);
         float thr = 0.5 - uSpread;
         // vnoise/hash are in [0,1], and four fbm amplitudes sum to .9375.
         // Thus edge is in [-.18, .16125]. Outside these bounds smoothstep
@@ -146,7 +169,7 @@ export const printFragment = /* glsl */ `
             film = baseFilm(s, mottle);
             #endif
             film *= 1.0 + 0.12 * smoothstep(0.55, 0.95, field) * smoothstep(0.6, 1.0, density);
-            vec2 pinG = documentG * 1.5;
+            vec2 pinG = documentG * PIN_SCALE;
             vec2 pinCell = floor(pinG);
             // step is zero below .93; the radial factor is zero at r >= .3.
             // Only surviving cells need offsets, and only surviving radii fbm.
@@ -170,6 +193,9 @@ export const printFragment = /* glsl */ `
         float textureGain = grain.r;
         #else
         float textureGain = paperGrain(s, toothCell, mottle);
+        #endif
+        #ifdef PAGE_PRINT
+        textureGain = mix(1.0, textureGain, 0.75);
         #endif
         // Apply the current plate's mask after the live grain cache.
         if (barePaper) textureGain = mix(textureGain, 1.0, 0.22);

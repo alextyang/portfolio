@@ -24,16 +24,20 @@
   (`poster.png`, or `poster-keyed.png` in video mode); the poster WebGL scene is no longer mounted. Regenerate a case's keyed PNG if its `poster.png` changes.
   Only the two homepage cases (`emails`, `cache`) have one.
 - Printed paper colour: the shader's base paper is rgb(238, 239, 243), but the halftone speckle makes blank paper average
-  rgb(235.9, 237.1, 242.1) (measured on a production build at 1440x900, dpr 1 and 2). The html background, the paper cover
-  (`--print-paper`) and Next's `themeColor` (`#ecedf2`, all schemes, since the page is paper in dark mode too) use that
+  rgb(236.6, 237.7, 242.3) (production build, 1440×900, Chrome and WebKit at DPR 1 and 2, equal weight per
+  capture; sampled the blank left margin at x=24..188, y=80..860 CSS px on /case/emails). The html background, the paper cover
+  (`--print-paper`) and Next's `themeColor` (`#edeef2`, all schemes, since the page is paper in dark mode too) use that
   mean so Safari's tab bar, status area and overscroll match. The cover reaches `--print-bleed` (240px) past the viewport
   top and bottom, and the print window reaches `REACH` (240px) past it, so iOS toolbars that float over the page and resize
   it show paper, not raw content. On touch (`pointer: coarse`) browsers a toolbar-sized innerHeight change no longer
   discards the printed bands. Checked at rest on the iOS 27 simulator (floating toolbar, no raw content under it); scrolling, toolbar collapse and rubber-band are not yet verified there or on a real iPhone, because the simulator's device service cannot start on this Mac.
-- Print raster is fixed at 2 raster px per CSS px at every device pixel ratio (`RASTER` in `printBands.ts`), so the halftone
-  cell is always 0.75 CSS px and text prints as legibly on a 1x screen as on Retina; below DPR 2 the browser scales the
-  canvases down. Only visible bands exceeding 640 MB (about 4K-wide and larger) lowers it; the idle margin is budgeted by band
-  count (192 MB). DPR 2 and 3 output is unchanged.
+- The main print uses one halftone cell per raster pixel. At the usual 2× raster (`RASTER` in `printBands.ts`),
+  that's 0.5 CSS px per cell, independent of display DPR. The mirror, plate and crop share a document-pixel grid
+  across bands, idle strips and partial repaints. The 17.6° tint screen still repeats every 1.875 CSS px (3.75 cells).
+  Paper grain keeps its original 1.5-raster-pixel units on the page and in riso media, at 75% amplitude. Bare paper
+  also has a quarter less ground and speckle, with softer ink to compensate for sampling every speck at its centre.
+  Only screens whose visible bands exceed the 640 MiB budget lower the raster. The 192 MiB cache limits the
+  idle margin by band count; at 1440px, each band still takes 22.8 MiB. Baked riso ink and widths are unchanged.
 - As of 2026-11-20 the Cloudflare cache rule "Portfolio: cache static site at Cloudflare before
   Vercel" was disabled. Restore it by enabling that rule under Cache Rules; the edge mitigation
   script describes the enabled configuration and re-enables the rule if reapplied.

@@ -149,7 +149,7 @@ export class PrintGL {
         const { gl, parallel, gridWidth: gw, gridHeight: gh } = this;
         const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
         if (this.grainDisabled || !("RG32F" in gl) || width * height * 8 > 40 * 1024 * 1024) return;
-        // vUv depends on the exact crop, including sub-cell scroll phase.
+        // Paper is locked to the raster origin, even in a cropped viewport.
         // Wait for a repeated view, so moving the viewport needs no prepass.
         const view = [width, height, gw, gh, ox, oy, ...rect].join(",");
         if (this.lastView !== view) {
@@ -321,37 +321,33 @@ export class PrintGL {
         return uploaded;
     }
 
-    // Inputs and output are in document CSS pixels. Leave six cells on
-    // either side of the crop for the radius-two unsharp mask, Gaussian
-    // reconstruction and warp. One cell is 1.5 device pixels: aligning both
-    // grid edges to EVEN cells also locks the source sample phase across
-    // bands, sub-band repaints and idle strips.
+    // One plate cell per raster pixel. Snap in document space, not relative
+    // to the band or dirty box. Six extra texels cover the unsharp mask,
+    // reconstruction and warp on each side of every crop.
     draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement,
         { x = 0, y = 0, fullVideo, figures, video }: {
             x?: number; y?: number; fullVideo?: boolean; figures?: MediaBox[]; video?: MediaBox;
         } = {}) {
         const { gl } = this;
         const [compose, screen, normalPaper] = this.passes;
-        const cell = 1.5 / dpr;
-        const ox = 2 * Math.floor(rect.x / (2 * cell)) - 6;
-        const oy = 2 * Math.floor(rect.y / (2 * cell)) - 6;
-        const gw = 2 * Math.ceil(rect.width / (2 * cell)) + 14;
-        const gh = 2 * Math.ceil(rect.height / (2 * cell)) + 14;
-        const left = ox * cell, top = oy * cell;
-        const w = gw * cell, h = gh * cell;
         const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+        const margin = 6;
+        const ox = Math.round(rect.x * dpr) - margin, oy = Math.round(rect.y * dpr) - margin;
+        const gw = width + 2 * margin, gh = height + 2 * margin;
+        const left = ox / dpr, top = oy / dpr;
+        const w = gw / dpr, h = gh / dpr;
         if (gl.canvas.width !== width) gl.canvas.width = width;
         if (gl.canvas.height !== height) gl.canvas.height = height;
         if (this.gridWidth !== gw || this.gridHeight !== gh) {
             this.gridWidth = gw;
             this.gridHeight = gh;
-            this.allocate(this.mirror, gw * 1.5, gh * 1.5);
+            this.allocate(this.mirror, gw, gh);
             this.allocate(this.plate, gw, gh);
         }
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.mirror, 0);
-        gl.viewport(0, 0, gw * 1.5, gh * 1.5);
+        gl.viewport(0, 0, gw, gh);
         gl.clearColor(1, 1, 1, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND);
@@ -378,10 +374,10 @@ export class PrintGL {
         // The plate also needs its grid margin and the reconstruction kernel.
         const edge = video ? Math.ceil(video.radius * dpr) + 2 : 0;
         const still = figures?.find(f => f.baked);
-        this.edges(gw, gh, edge ? Math.ceil((edge + 24) / 1.5) : 0, still, left, top, 1 / cell);
+        this.edges(gw, gh, edge ? edge + 24 : 0, still, left, top, dpr);
 
         // Crop in the final viewport, not by clamping the kernel at a seam.
-        const crop = [(left - rect.x) / rect.width, 1 - (top - rect.y + h) / rect.height, w / rect.width, h / rect.height];
+        const crop = [-margin / width, -margin / height, gw / width, gh / height];
         const paper = (fullVideo && this.livePaper(crop, ox, oy)) || normalPaper;
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
