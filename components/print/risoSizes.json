@@ -2,10 +2,9 @@
   "/case/emails/email-calendar.png": {
     "tone": "paper",
     "widths": [
-      708,
-      788,
-      1464,
-      1912
+      580,
+      660,
+      1292
     ],
     "wide": true
   },
@@ -118,25 +117,7 @@
     ],
     "wide": true
   },
-  "/case/emails/schedule-config.png": {
-    "tone": "reverse",
-    "widths": [
-      580,
-      660,
-      1292
-    ],
-    "wide": true
-  },
   "/case/emails/dynamic-template-simple.png": {
-    "tone": "paper",
-    "widths": [
-      580,
-      660,
-      1292
-    ],
-    "wide": true
-  },
-  "/case/emails/eta-variables-doc.png": {
     "tone": "paper",
     "widths": [
       580,
@@ -181,15 +162,6 @@
     ],
     "wide": false
   },
-  "/case/emails/eta-value-config-docs.png": {
-    "tone": "paper",
-    "widths": [
-      580,
-      660,
-      1292
-    ],
-    "wide": false
-  },
   "/case/emails/eta-publisher.png": {
     "tone": "paper",
     "widths": [
@@ -197,7 +169,7 @@
       660,
       1292
     ],
-    "wide": true
+    "wide": false
   },
   "/case/emails/eta-demo-edit-popup.png": {
     "tone": "paper",
@@ -238,41 +210,10 @@
   "/case/cache/metrics-homepage.png": {
     "tone": "paper",
     "widths": [
-      708,
-      788,
-      1464,
-      1912
+      580,
+      660,
+      1292
     ],
     "wide": true
-  },
-  "/case/cache/initial-flow.png": {
-    "tone": "paper",
-    "widths": [
-      708,
-      788,
-      1464,
-      1912
-    ],
-    "wide": false
-  },
-  "/case/cache/runtime-flow.png": {
-    "tone": "paper",
-    "widths": [
-      708,
-      788,
-      1464,
-      1912
-    ],
-    "wide": false
-  },
-  "/case/cache/static-flow.png": {
-    "tone": "paper",
-    "widths": [
-      708,
-      788,
-      1464,
-      1912
-    ],
-    "wide": false
   }
 }

@@ -53,25 +53,13 @@ const figures = {
         <CaseImage src="/case/emails/airtable.png" width={2488} height={1488} alt="Airtable course calendar fields" />
     ),
     "Notion or screenshot of schedule configuration": captioned(
-        <SegmentedContent stills labels={["Documentation", "Code"]} segments={[
-            <CaseImage key="documentation" src="/case/emails/schedule-config-example.png" width={1256} height={785} alt="Scheduling configuration documentation" />,
-            <CaseImage key="code" src="/case/emails/schedule-config.png" width={1347} height={1516} alt="Email scheduling configuration code" dark />,
-        ]} />
+        <CaseImage src="/case/emails/schedule-config-example.png" width={1256} height={785} alt="Scheduling configuration documentation" />
     ),
     "Video of schedule page of app": captioned(
         <CaseVideo src="/case/emails/eta-schedule.mp4" width={2004} height={2298} />
     ),
-    "Simple Stripo template, variable documentation page": (caption: string) => (
-        <SegmentedContent stills labels={["Template-ized Design", "Variable System Documentation"]} segments={[
-            <div key="dynamic-template-simple">
-                <CaseImage src="/case/emails/dynamic-template-simple.png" width={1290} height={2244} alt="Stripo design with template variables" />
-                <p data-ink={inkKey(caption + "-0")} className="case-caption">{caption.split("_")[0]}</p>
-            </div>,
-            <div key="eta-variables-doc">
-                <CaseImage src="/case/emails/eta-variables-doc.png" width={1847} height={5359} alt="Variable system reference" />
-                <p data-ink={inkKey(caption + "-1")} className="case-caption">{caption.split("_")[1]}</p>
-            </div>,
-        ]} />
+    "Simple Stripo template, variable documentation page": captioned(
+        <CaseImage src="/case/emails/dynamic-template-simple.png" width={1290} height={1200} alt="Stripo design with template variables" />
     ),
     "Transformation Stripo templates": (caption: string) => (
         <SegmentedContent stills labels={["Transactional Template", "Marketing Template"]} segments={[
@@ -94,20 +82,11 @@ const figures = {
     "Variable fill demonstration": captioned(
         <CaseVideo src="/case/emails/eta-template-population.mp4" width={2012} height={2302} />
     ),
-    "Settings code, settings Notion page": (caption: string) => (
-        <SegmentedContent stills labels={["Settings Config", "Settings Documentation"]} segments={[
-            <div key="eta-value-config">
-                <CaseImage src="/case/emails/eta-value-config.png" width={2292} height={1464} alt="Program settings configuration code" dark />
-                <p data-ink={inkKey(caption + "-0")} className="case-caption">{caption.split("_")[0]}</p>
-            </div>,
-            <div key="eta-value-config-docs">
-                <CaseImage src="/case/emails/eta-value-config-docs.png" width={1663} height={3598} alt="Program settings documentation" />
-                <p data-ink={inkKey(caption + "-1")} className="case-caption">{caption.split("_")[1]}</p>
-            </div>,
-        ]} />
+    "Settings code, settings Notion page": captioned(
+        <CaseImage src="/case/emails/eta-value-config.png" width={2292} height={1464} alt="Program settings configuration code" dark />
     ),
     "Marketing email publishing stage in app": captioned(
-        <CaseImage src="/case/emails/eta-publisher.png" width={1044} height={1839} alt="Email publishing controls and progress" />
+        <CaseImage src="/case/emails/eta-publisher.png" width={2164} height={2019} alt="Email publishing controls and progress" />
     ),
     "Video of automation assistant": captioned(
         <CaseVideo src="/case/emails/eta-automation-assistant.mp4" width={1268} height={930} />

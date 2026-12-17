@@ -94,11 +94,11 @@ I designed an easy plaintext variable system, that could plug straight into our 
 
 \`{Session Date}\` would resolve straight from the calendar entry.
 
-FIGURE (Simple Stripo template, variable documentation page | Variables turned an existing Stripo design into a reusable template without changing how the team edited or reviewed it. _The documentation gave future developers a reference for authoring and debugging variables.)
+FIGURE (Simple Stripo template, variable documentation page | Variables turned an existing Stripo design into a reusable template without changing how the team edited or reviewed it.)
 
 Some values—a footer, Zoom link, brand color, delivery category—could be derived from values like the program ID. I reused the JSON rule-based config format for those, so for some emails, a single design template could serve every program.
 
-FIGURE (Settings code, settings Notion page | Program-level settings supplied links, colors, footers, and delivery metadata to reusable templates. _The documented format mirrored the scheduling rules, so future developers only had one configuration model to learn.)
+FIGURE (Settings code, settings Notion page | Program-level settings supplied links, colors, footers, and delivery metadata to reusable templates.)
 
 
 

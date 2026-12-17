@@ -200,15 +200,11 @@ code {
   margin-block: 2.25rem;
 }
 
-/* Text estimates and chart embeds keep the text measure. */
-.case-body > .figure-container:has(.case-image, .case-video, table, .cf-flow),
+/* Only two-column layouts and figure pairs break wider than the text measure. */
+.case-body > .figure-container:has(.case-pair),
 .case-columns {
   width: var(--case-width);
   margin-inline: calc((100% - var(--case-width)) / 2);
-}
-
-.case-body > .figure-container:has(.case-image, .case-video):not(:has(.case-pair)) {
-  --case-width: min(960px, var(--case-available));
 }
 
 .case-image,

@@ -7,12 +7,10 @@ import { makePlateRenderer } from "./riso-gl.mjs";
 
 // Content-box raster widths, not viewport widths. Measured at 390 / 430 /
 // 768 / 1024 / 1280 / 1440 CSS px. Many layouts have identical caps.
-const full = [708, 788, 1464, 1912];
 const carousel = [580, 660, 1292];
 const pair = [708, 788, 936, 1064, 1066];
 const columns = [334, 374, 712, 905, 1020, 1028];
 const layouts = {
-    "email-calendar": full,
     "eta-demo-edit-popup": [708, 788, 1171, 1332, 1335, 1464],
     "calendar-sot-sheet-win": columns,
     "email-scheduling-checklist": columns,
@@ -76,7 +74,7 @@ try {
         const code = await readFile("content/" + group + "/figures.tsx", "utf8");
         for (const [tag, src, name] of code.matchAll(/<CaseImage\b[^>]*?\bsrc="(\/case\/\w+\/([\w-]+)\.png)"[^>]*?>/g)) {
             const tone = /\bdark\b/.test(tag) ? "reverse" : "paper";
-            const widths = group === "cache" ? full : layouts[name] ?? carousel;
+            const widths = layouts[name] ?? carousel;
             const source = await readFile("public" + src);
             await page.evaluate(async data => {
                 window.photo = new Image();
