@@ -8,7 +8,7 @@ type Source = HTMLImageElement | HTMLVideoElement;
 type Unit = { top: number; bottom: number; sources: Source[] };
 type Plane = {
     src?: string;
-    surface?: Source;
+    surface?: HTMLElement;       // still wrapper (paper multiply) or the real video element
 };
 type Active = {
     unit: Unit;
@@ -22,7 +22,17 @@ const original = (source: Source) => source instanceof HTMLVideoElement ? source
 // Stills need neither a second print nor a second GPU upload on each tick.
 // Composite the decoded, unfiltered original over the cached ink. Match the
 // mirror's *content* box and radius, leaving its printed keyline uncovered.
-function placeImage(image: Source, source: Source) {
+// The wrapper isolates its group: print.css multiplies the paper colour over the
+// original inside it, so white shows the print's white, and the compositor
+// fades the whole group with one opacity.
+function wrap(child: HTMLImageElement) {
+    const surface = document.createElement("div");
+    surface.dataset.printColour = "";
+    surface.append(child);
+    return surface;
+}
+
+function placeImage(image: HTMLElement, source: Source) {
     const box = positionRect(source, "document");
     const style = getComputedStyle(source);
     const inset = parseFloat(style.borderLeftWidth);
@@ -113,7 +123,7 @@ export class MediaColour {
 
     private place(active: Active) {
         for (const [source, { surface }] of active.planes) {
-            if (surface instanceof HTMLImageElement) placeImage(surface, source);
+            if (surface && surface !== source) placeImage(surface, source);
         }
     }
 
@@ -132,18 +142,17 @@ export class MediaColour {
                 continue;
             }
             const image = new Image();
-            image.dataset.printColour = "";
             image.crossOrigin = "anonymous";
             image.src = source.dataset.figureSrc!;
-            plane.surface = image;
+            plane.surface = wrap(image);
             // A missing original must not prevent its companion from fading.
             loading.push(image.decode().catch(() => { plane.surface = undefined; }));
         }
         const begin = () => {
             if (this.active !== active) return; // scrolled away during decode
             this.place(active);
-            for (const plane of planes.values()) {
-                if (plane.surface instanceof HTMLImageElement) this.host.append(plane.surface);
+            for (const [source, plane] of planes) {
+                if (plane.surface && plane.surface !== source) this.host.append(plane.surface);
                 const effect = new KeyframeEffect(plane.surface ?? null, [{ opacity: 0 }, { opacity: 1 }],
                     { duration: DURATION, easing: EASE, fill: "both" });
                 const animation = new Animation(effect, document.timeline);
@@ -169,8 +178,8 @@ export class MediaColour {
         if (!active) return;
         this.active = undefined;
         for (const animation of active.animations) animation.cancel();
-        for (const { surface } of active.planes.values()) {
-            if (surface instanceof HTMLImageElement) surface.remove();
+        for (const [source, { surface }] of active.planes) {
+            if (surface && surface !== source) surface.remove();
         }
     }
 

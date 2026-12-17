@@ -20,6 +20,12 @@
   - Hardware GL (including Chrome Metal and WebKit on the reference Mac) prints the grey
     `https://assets.alexya.ng/about/about-loop-print-900p.mp4` live, with the animated intro,
     moving image behind frosted glass and the same small paper atlas as the case pages.
+  - The home panel's frost differs by path. Hardware GL prints the video blurred under the panel
+    (`PrintLayers.frost`, `PrintGL.backdrop`): the stylesheet's `backdrop-filter` radius (16px) read from the
+    computed style, the panel's rounded corners, mobile clipping and current opacity, inserted between the video and the
+    bands. The video crop is composed into a target at 4 CSS px per texel and blurred by two 25-tap passes, so cost
+    follows panel area, not viewport pixels. The panel's 80% white still prints from the mirror. Software GL prints an
+    opaque grey tint (no movie shows through, no blur). The unprinted fallback has no `backdrop-filter` and is 90% white.
   - Software GL (SwiftShader, llvmpipe, WARP, Basic Render or software renderer strings) plays native AVC
     from `https://assets.alexya.ng/about/home-print-<width>x<height>-h264.mp4` beneath transparent
     static bands. The frost is a fixed tint. Rotating words have small cached canvases; the movie
@@ -90,14 +96,16 @@
   live; no-WebGL shows the original.
 - The centred case screenshot or video (a comparison pair together) fades to its original colour
   over 600 ms and back to ink before the next one lights up. Reduced motion switches immediately;
-  native-size inspection stays printed. The compositor animates opacity only, on a decoded colour
-  image or on the original video itself. The fade never requests a GL pass.
+  native-size inspection stays printed. The colour is "colour printed on this paper": original pixels
+  multiplied by `--print-paper` (rgb(237, 238, 242)) so white matches the print's white. The compositor
+  animates opacity only, on an isolated still wrapper (`print.css` multiply overlay) or on the original
+  video itself (`#case-print-paper` SVG filter). The fade never requests a GL pass.
 - Case motion: hardware GL retains the live sharp pass. Software GL uses verified 30 fps AVC
   plates only at matched widths. The original drives controls, sync and colour. Until the print is
   playable (including a 404 or wrong size), show a sharp poster, refreshed on paused seek. No
   WebGL keeps normal colour playback. The policy switch is `NativeMedia.preprinted`.
   Rebuild with `npm run bake:case-video -- --all --retry`, then `npm run bake:case-manifest`.
-  Stage **only** the files named in ignored `out/case-video/stage.json` at the listed SHA-256
-  URLs with byte ranges. These new files are **not staged**. The browser manifest is
+  Stage **only** the files named in ignored `out/case-video/stage.json` at
+  `https://assets.alexya.ng/about/case-print-<sha256>.mp4` with byte ranges. The browser manifest is
   `components/print/caseVideoSizes.json`; see [results and limits](docs/reports/site-prerender-phase2-media.md).
 - Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart.

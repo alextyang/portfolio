@@ -47,6 +47,10 @@ float paperGrain(vec2 s, vec2 toothCell, float mottle) {
     return 1.0 + (fibre - 0.5) * 0.05 + (tooth - 0.5) * 0.035 + (mottle - 0.5) * 0.03;
 }
 
+vec3 encode(vec3 c) {
+    return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
 vec3 source(vec2 p) {
     // Match the preview's white backing; never spread the frame into the image.
     vec2 v = p - uBox.xy;
@@ -138,8 +142,7 @@ void main() {
     float gain = paperGrain(g, floor(p / 0.5), fbm(g * 0.07));
 #endif
     vec3 col = uPaper * mix(1.0, gain, 0.75) * pow(uInk, vec3(coverage));
-    gl_FragColor = vec4(mix(12.92 * col, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055,
-                            step(vec3(0.0031308), col)), 1.0);
+    gl_FragColor = vec4(encode(col), 1.0);
 #endif
 }
 `;

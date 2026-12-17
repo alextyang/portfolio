@@ -69,6 +69,13 @@ export function SitePrintOverlay() {
                             <feFuncB type="table" tableValues={inkTables[2]} />
                         </feComponentTransfer>
                     </filter>
+                    <filter id="case-print-paper" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+                        <feComponentTransfer>
+                            <feFuncR type="linear" slope={237 / 255} />
+                            <feFuncG type="linear" slope={238 / 255} />
+                            <feFuncB type="linear" slope={242 / 255} />
+                        </feComponentTransfer>
+                    </filter>
                 </defs>
             </svg>
             <canvas ref={canvas} data-print-renderer hidden />

@@ -119,7 +119,7 @@ export class NativeMedia {
         if (!item) {
             const frame = this.frame(src);
             frame.style.visibility = "hidden";
-            const player = presentationVideo(source, "https://assets.alexya.ng/print/" + file.sha256 + ".mp4",
+            const player = presentationVideo(source, "https://assets.alexya.ng/about/case-print-" + file.sha256 + ".mp4",
                 visible => {
                     if ((frame.style.visibility === "hidden") === visible) {
                         frame.style.visibility = visible ? "" : "hidden";

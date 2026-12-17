@@ -61,9 +61,27 @@ html[data-print]::after {
 [data-page-print-overlay] [data-print-colour] {
   position: absolute;
   max-width: none;
-  background: white;
+  overflow: hidden;
+  isolation: isolate;
   pointer-events: none;
   z-index: 2;
+}
+
+/* Colour printed on this paper: original pixels times the paper colour, so
+   white (or transparent, over the white backing) shows exactly the print's white. */
+[data-page-print-overlay] [data-print-colour] > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: white;
+}
+
+[data-page-print-overlay] [data-print-colour]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--print-paper);
+  mix-blend-mode: multiply;
 }
 
 [data-page-print-overlay] [data-print-renderer] {
@@ -109,10 +127,10 @@ html[data-print]::after {
 }
 
 /* Printing a translucent white fill over white and then compositing it
-   over blue ink turns the panel too dark. Print the frosted tint itself
-   and let just the residual transmission through the keyed paper. */
-[data-print-foreground] [data-print-glass] {
-  background-color: rgb(190 190 190 / 95%);
+   over blue ink turns the panel too dark. Print the frosted tint itself.
+   Software GL has no blur, so the tint is opaque: no movie shows through. */
+[data-print-foreground] [data-print-glass][data-print-glass] {
+  background-color: rgb(222 222 222);
   backdrop-filter: none;
 }
 
@@ -172,6 +190,7 @@ html[data-print] [data-case-page] .case-video video {
   position: relative;
   z-index: 2147483647;
   opacity: 0;
+  filter: url(#case-print-paper);
 }
 
 html[data-print] body:has([data-print-snapshot]) .case-video video {

@@ -129,7 +129,7 @@ export class PrintLayers {
         roots.clear();
         this.owners = new WeakMap();
         for (const element of document.body.querySelectorAll("*")) {
-            if (this.host.contains(element) || element.matches("script, style, source, canvas, noscript")) continue;
+            if (this.host.contains(element) || element.matches("script, style, source, canvas, noscript, [data-print-colour], [data-print-colour] *")) continue;
             if (element.closest("[data-print-movie]")) continue;
             const style = getComputedStyle(element);
             const parent = element.parentElement && this.owners.get(element.parentElement);
@@ -239,18 +239,29 @@ export class PrintLayers {
         ctx.scale(this.dpr, this.dpr);
         ctx.translate(-x, -y);
         this.native?.snapshot(ctx, y);
+        const paper = getComputedStyle(document.documentElement).getPropertyValue("--print-paper");
         for (const video of this.videos.keys()) {
             const box = this.bounds.get(video);
             if (!box || box.bottom <= y || box.top >= y + innerHeight || video.readyState < 2 ||
                 !video.matches(".case-video video")) continue;
             const style = getComputedStyle(video);
             if (!Number(style.opacity)) continue;
+            const layer = document.createElement("canvas");
+            layer.width = Math.max(1, Math.ceil(box.width * this.dpr));
+            layer.height = Math.max(1, Math.ceil(box.height * this.dpr));
+            const lc = layer.getContext("2d")!;
+            lc.fillStyle = "white";
+            lc.fillRect(0, 0, layer.width, layer.height);
+            lc.drawImage(video, 0, 0, layer.width, layer.height);
+            lc.globalCompositeOperation = "multiply";
+            lc.fillStyle = paper;
+            lc.fillRect(0, 0, layer.width, layer.height);
             ctx.save();
             ctx.globalAlpha = Number(style.opacity);
             ctx.beginPath();
             ctx.roundRect(box.x, box.y, box.width, box.height, parseFloat(style.borderTopLeftRadius) || 0);
             ctx.clip();
-            ctx.drawImage(video, box.x, box.y, box.width, box.height);
+            ctx.drawImage(layer, box.x, box.y, box.width, box.height);
             ctx.restore();
         }
         ctx.restore();
@@ -294,6 +305,45 @@ export class PrintLayers {
         stats.livePrinted++;
     }
 
+    // The panel's backdrop-filter, which the DOM mirror cannot paint: blur the
+    // video behind it, at the radius the stylesheet asks for, with the panel's
+    // rounded corners, clipping and current opacity. The panel's own tint is
+    // still printed from the mirror above this layer.
+    private frost(behind: (Layer & { z: number })[], stats: Stats) {
+        const t = performance.now();
+        const element = document.querySelector("[data-print-glass]");
+        if (!element) return;
+        const style = getComputedStyle(element);
+        const sigma = parseFloat(/blur\(([\d.]+)px\)/.exec(style.backdropFilter || "")?.[1] ?? "");
+        if (!(sigma > 0)) return;
+        const box = element.getBoundingClientRect();
+        let { left, top, right, bottom } = new DOMRect(0, 0, innerWidth, innerHeight);
+        let opacity = 1;
+        for (let node: Element | null = element; node; node = node.parentElement) {
+            const s = node === element ? style : getComputedStyle(node);
+            opacity *= Number(s.opacity);
+            if (node === element || s.display === "contents") continue;
+            const rect = node.getBoundingClientRect();
+            if (s.overflowX !== "visible") [left, right] = [Math.max(left, rect.left), Math.min(right, rect.right)];
+            if (s.overflowY !== "visible") [top, bottom] = [Math.max(top, rect.top), Math.min(bottom, rect.bottom)];
+        }
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+        if (opacity <= 0 || right <= left || bottom <= top) return;
+        const area = new DOMRect(left + scrollX, top + scrollY, right - left, bottom - top);
+        const texture = this.gpu.backdrop(behind, area, sigma);
+        stats.mirrorMs += performance.now() - t;
+        return {
+            texture, rect: area, opacity, z: Math.max(...behind.map(b => b.z)) + 0.5,
+            radius: parseFloat(style.borderTopLeftRadius) || 0,
+            size: [box.width, box.height] as [number, number],
+            window: [(box.left - left) / area.width, (box.top - top) / area.height,
+                box.width / area.width, box.height / area.height] as [number, number, number, number],
+        };
+    }
+
     private renderLive(stats: Stats) {
         const d = this.dpr;
         const regions: Region[] = [];
@@ -329,6 +379,7 @@ export class PrintLayers {
             if (layer.z < 0 && root.querySelector("video") && getComputedStyle(root).backgroundColor === "rgb(255, 255, 255)") continue;
             add({ rect, texture: this.repaint(layer, root, stats) }, layer.z, layer.mode);
         }
+        const behind: (Layer & { z: number })[] = [];
         for (const [source, video] of this.videos) {
             const bounds = this.bounds.get(source);
             if (this.native?.movie(source, bounds)) {
@@ -346,7 +397,10 @@ export class PrintLayers {
             const owner = this.owners.get(source);
             const mode = owner && this.floating.get(owner)?.mode;
             add(layer, video.z, mode ?? "document", source);
+            if (!source.matches(".case-video video")) behind.push(inputs[inputs.length - 1]);
         }
+        const glass = fullVideo >= 0 && behind.length ? this.frost(behind, stats) : undefined;
+        if (glass) inputs.push(glass);
         this.followsViewport = regions.some(r => r.fixed);
         if (regions.length) {
             // Preserve translucent backgrounds, negative-z video and portal

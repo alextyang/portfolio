@@ -102,7 +102,7 @@ async function bake(src, meta, key, sourceBytes, qp) {
             const stationary = (await readFile(config[6])).reduce((a,b)=>a+b,0);
             if (!stationary) throw Error("No stationary blocks in " + path);
             data[kind] = {path,bytes,kbps:bytes*8*fps/frames/1000,decodeMs,stationary,sha256,
-                url:"https://assets.alexya.ng/print/"+sha256+".mp4"};
+                url:"https://assets.alexya.ng/about/case-print-"+sha256+".mp4"};
         }
         await writeFile(base+".json", JSON.stringify(data,null,2)+"\n");
         console.log(name,w,h,frames,sourceBytes,data.grey.bytes,data.rgb.bytes);
