@@ -14,6 +14,7 @@ const BAND = 512;
 // and change innerHeight as they collapse, so the viewport alone leaves raw
 // page showing beneath them.
 export const REACH = 240;
+export const SCROLL_BUDGET = 8; // ms, one strip at most per animation frame
 const HALO = 12; // raster pixels of source read past each band edge
 const CACHE_BYTES = 192 * 1024 * 1024; // bands kept, including the idle margin
 const VISIBLE_BYTES = 640 * 1024 * 1024; // bands on screen, never dropped
@@ -24,7 +25,7 @@ type Band = {
     canvas: HTMLCanvasElement;
     rows: number;
     dirty?: DOMRect;
-    uploaded?: { area: DOMRect; figures: MediaBox[] };
+    uploaded?: { area: DOMRect; figures: MediaBox[]; ms: number };
 };
 
 // The print always rasterises at two pixels per CSS pixel, whatever the
@@ -76,6 +77,7 @@ export class PrintBands {
     private readonly gutterCss: number;
     private readonly gutter: number;
     private first = true;
+    private stripRows = 512;
     bottom = 0;
 
     constructor(
@@ -154,7 +156,7 @@ export class PrintBands {
             // Upload is atomic. If it consumed most of the slice, keep the
             // texture, not the shared scratch canvas, and print next frame.
             if (performance.now() >= until - 2) {
-                band.uploaded = { area, figures };
+                band.uploaded = { area, figures, ms: performance.now() - t };
                 return false;
             }
         }
@@ -177,21 +179,28 @@ export class PrintBands {
 
     // Visible gaps first, then alternate equally distant bands above/below.
     // Prune before allocation, including any partially warmed bands.
-    private wanted(margin: number) {
+    private wanted(margin: number, direction = 0) {
+        const bottom = scrollY + (direction ? innerHeight : this.height);
         const first = Math.floor(Math.max(0, scrollY - REACH) / BAND) * BAND;
-        const end = Math.ceil((scrollY + this.height + REACH) / BAND) * BAND;
+        const end = Math.ceil((bottom + REACH) / BAND) * BAND;
         const wanted = new Set<number>();
         const add = (y: number) => {
             if (y >= 0 && y < this.bottom && wanted.size < this.capacity) wanted.add(y);
         };
         // Bands in view are never budgeted away; only the idle margin is.
         for (let y = first; y < end; y += BAND) if (y >= 0 && y < this.bottom) wanted.add(y);
+        // Keep the idle margin cached while moving, but only fill gaps in
+        // the window. Scan from the leading edge, with visible gaps first.
+        const gaps = direction ? [...wanted].filter(top => this.bands.get(top)?.rows !== this.rows) : undefined;
+        if (gaps && !gaps.length) return [];
         for (let i = 0; i < margin; i += BAND) {
             add(end + i);
             add(first - BAND - i);
         }
         for (const band of this.bands.values()) if (!wanted.has(band.top)) this.drop(band);
-        return wanted;
+        if (!gaps) return wanted;
+        if (direction > 0) gaps.reverse();
+        return [gaps.find(top => top < bottom && top + BAND > scrollY) ?? gaps[0]];
     }
 
     render(stats: Stats, entering: boolean) {
@@ -214,22 +223,39 @@ export class PrintBands {
         }
     }
 
-    warm(stats: Stats, until: number) {
-        const rows = Number.isFinite(until) ? 64 : this.rows;
-        if (this.first) return false;
-        for (const top of this.wanted(2 * this.height)) {
+    warm(stats: Stats, until: number, direction = 0) {
+        if (this.first) return;
+        if (direction && performance.now() >= until - 2) return "pending";
+        const rows = direction ? this.stripRows : Number.isFinite(until) ? 64 : this.rows;
+        for (const top of this.wanted(2 * this.height, direction)) {
             const band = this.bands.get(top) ?? this.create(top);
-            if (performance.now() >= until - 2) return true;
+            const start = performance.now();
+            if (start >= until - 2) return "pending";
+            // Finish a deferred draw at exactly its uploaded size, even when
+            // switching between scrolling and idle, or changing strip size.
+            const pending = band.uploaded;
             if (band.dirty) {
                 const box = band.dirty;
-                const h = Math.min(box.height, rows / this.dpr);
-                if (!this.paint(band, new DOMRect(box.x, box.y, box.width, h), stats, until)) return true;
+                const h = pending?.area.height ?? Math.min(box.height, rows / this.dpr);
+                if (!this.paint(band, new DOMRect(box.x, box.y, box.width, h), stats, until)) return "pending";
                 band.dirty = h < box.height ? new DOMRect(box.x, box.y + h, box.width, box.height - h) : undefined;
-            } else if (band.rows < this.rows) this.fill(band, stats, rows, until);
-            else continue;
-            return true;
+            } else if (band.rows < this.rows) {
+                const count = pending ? Math.round(pending.area.height * this.dpr) : rows;
+                this.fill(band, stats, count, until);
+                // Prefer stable GL target sizes. Count both halves of a split
+                // strip, and amortise the fixed mirror walk over larger strips.
+                if (band.uploaded) return "pending";
+                if (direction) {
+                    const ms = performance.now() - start + (pending?.ms ?? 0);
+                    // Tiny strips repeat the same mirror walk and upload wait.
+                    // On narrow canvases even half a band is only ~0.5 MP.
+                    const minRows = band.canvas.width <= 1024 ? 512 : 256;
+                    if (ms > SCROLL_BUDGET) this.stripRows = Math.max(minRows, rows / 2);
+                    else if (ms < SCROLL_BUDGET / 2 && count >= rows) this.stripRows = Math.min(1024, rows * 2);
+                }
+            } else continue;
+            return band.rows === this.rows ? "published" : "pending";
         }
-        return false;
     }
 
     // Live foreground/background layers need the original transparent DOM,
