@@ -18,7 +18,7 @@ export default function BackgroundVideoLoop({
     visible,
     fadeMs = 550,
     fadeInDelayMs = 180,
-    playbackRate = 0.5,
+    playbackRate = 1,
 }: BackgroundVideoLoopProps) {
     // Two stacked videos: a source change preloads on the standby one and swaps
     // instantly once it shows the right frame, so there is no blank flash.
