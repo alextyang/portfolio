@@ -3,10 +3,10 @@
 html[data-print] {
   /* The printed paper as seen, not the shader's base colour (238, 239, 243):
      the halftone speckle darkens blank paper to a mean of about
-     rgb(235.9, 237.1, 242.1) at any pixel ratio. Every edge the print does not
+     rgb(236.6, 237.7, 242.3) at any pixel ratio. Every edge the print does not
      reach (overscroll, Safari's tinted toolbars) must match that mean. Keep
      in step with themeColor in app/layout.tsx. */
-  --print-paper: rgb(236, 237, 242);
+  --print-paper: rgb(237, 238, 242);
   /* Mobile toolbars float over the page and resize it as they collapse, so
      the cover reaches this far past the layout viewport on both ends. */
   --print-bleed: 240px;

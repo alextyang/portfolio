@@ -28,7 +28,7 @@ type Band = {
 };
 
 // The print always rasterises at two pixels per CSS pixel, whatever the
-// display. That ties the halftone cell (1.5 raster px) to 0.75 CSS px, so text
+// display. That ties the halftone cell (one raster px) to 0.5 CSS px, so text
 // prints exactly as legibly on a 1x screen as on a Retina one; the browser
 // scales the canvases down to CSS size. Only a screen so large that the
 // visible bands alone exceed VISIBLE_BYTES lowers it. Everything else is

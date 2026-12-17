@@ -40,7 +40,7 @@ float fbm(vec2 p) {
     for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.17; a *= 0.5; }
     return s;
 }
-// The site's paper (printFragment.ts), in halftone-cell units.
+// The site's paper (printFragment.ts), in 1.5-raster-pixel units.
 float paperGrain(vec2 s, vec2 toothCell, float mottle) {
     float fibre = vnoise(vec2(s.x * 0.35, s.y * 3.0)) * 0.6 + vnoise(vec2(s.x * 2.8, s.y * 0.3)) * 0.4;
     float tooth = hash12(toothCell + 91.0);
@@ -132,7 +132,7 @@ void main() {
     // The site's paper and ink.
     vec2 g = p / 1.5 + uSeed * 31.7;
     float gain = paperGrain(g, floor(p / 0.5), fbm(g * 0.07));
-    vec3 col = uPaper * gain * pow(uInk, vec3(coverage));
+    vec3 col = uPaper * mix(1.0, gain, 0.75) * pow(uInk, vec3(coverage));
     gl_FragColor = vec4(mix(12.92 * col, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055,
                             step(vec3(0.0031308), col)), 1.0);
 #endif
