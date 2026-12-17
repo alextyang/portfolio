@@ -94,13 +94,16 @@ export class PrintBands {
         // (and thus plate phase on its keyline); only source reads need the extra gutter.
         const area = pad(rect, HALO / this.dpr);
         for (const band of this.bands.values()) {
-            const box = intersect(area, new DOMRect(0, band.top, this.width, BAND));
+            let box = intersect(area, new DOMRect(0, band.top, this.width, BAND));
             if (!box) continue;
             band.uploaded = undefined;
             if (band.rows !== this.rows) {
-                // An interrupted strip may have mirrored the old layout.
-                band.rows = 0;
-                continue;
+                // A band still warming prints its unfilled rows from the current
+                // DOM anyway; repaint only the filled rows that changed. Resetting
+                // it instead never finishes beside a playing video's controls.
+                const filled = band.top + band.rows / this.dpr;
+                if (box.top >= filled) continue;
+                box = new DOMRect(box.x, box.y, box.width, Math.min(box.bottom, filled) - box.y);
             }
             const prior = band.dirty;
             if (!prior) band.dirty = box;
