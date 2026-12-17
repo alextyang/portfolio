@@ -112,6 +112,6 @@ html[data-print]::after {
    over blue ink turns the panel too dark. Print the frosted tint itself
    and let just the residual transmission through the keyed paper. */
 [data-print-foreground] [data-print-glass] {
-  background-color: rgb(190 190 190 / 95%);
+  background-color: rgb(222 222 222 / 97%);
   backdrop-filter: none;
 }

@@ -88,7 +88,7 @@ export default function HomePageClient({
                 <div className={isVideoMode ? "absolute inset-y-0 -left-(--page-x-margin) -right-(--page-x-margin) -z-10 overflow-clip sm:contents sm:overflow-visible" : "contents"}>
                     <GlassBackground
                         containerId="page-content-container"
-                        className="bg-white/60 backdrop-blur-lg absolute -top-16 left-[calc(var(--page-x-margin)*-1)] right-[calc(var(--page-x-margin)*-1)] md:-left-16 md:-right-16 -z-10 rounded-lg"
+                        className="bg-white/80 backdrop-blur-lg absolute -top-16 left-[calc(var(--page-x-margin)*-1)] right-[calc(var(--page-x-margin)*-1)] md:-left-16 md:-right-16 -z-10 rounded-lg"
                         topOffsetPx={64}
                         visible={isVideoMode}
                         fadeOutDelayMs={380}
