@@ -1,17 +1,9 @@
+import { timed } from "./printTiming";
 import { addLiningDigits } from "./liningDigits";
-import { setPrintMode, setPrintRenderer } from "./printMode";
+import { setPrintRenderer } from "./printMode";
 import { rasterScale } from "./printBands";
-import { getGL, PrintGL } from "./printGL";
+import { openPrinter, type Printer } from "./livePrinter";
 import { PrintLayers } from "./printLayers";
-import paper from "./paper.webp";
-
-// Next fingerprints the import under /_next/static/media, already allowed
-// by the edge rule. Missing or corrupt paper must not prevent startup.
-const atlas = new Image();
-atlas.src = paper.src;
-const decoded = atlas.decode().then(() =>
-    atlas.naturalWidth === 512 && atlas.naturalHeight === 1024 ? atlas : undefined
-).catch(() => undefined);
 
 const counters = () => ({ mirrorMs: 0, tilesPainted: 0, bytesUploaded: 0, bandsPrinted: 0, livePrinted: 0 });
 const debug = () => new URLSearchParams(location.search).get("stats") === "1";
@@ -22,18 +14,20 @@ export function startPrint(canvas: HTMLCanvasElement) {
     const events = new AbortController();
     const { signal } = events;
     const host = canvas.parentElement!;
-    const gl = getGL(canvas);
-    let gpu: PrintGL | undefined;
+    const hardware = new AbortController();
+    let gpu: Printer | undefined;
+    let started = false, fonts = false;
+    const recent: number[] = [];
+    let draws = 0, isolated = 0, maxDrawMs = 0, maxMainMs = 0;
+    let reason = "";
     let layers: PrintLayers | undefined;
     let frameId = 0, frames = 0, first = 0;
     let width = 0, height = 0;
-    let shaders = false, fonts = false, lost = false, stopped = false;
-    let hardware = false;
     let stats = debug();
     let locationKey = location.href;
 
     function wake() {
-        if (!frameId && !signal.aborted && !lost && !stopped) frameId = requestAnimationFrame(frame);
+        if (!frameId && !signal.aborted && started) frameId = requestAnimationFrame(frame);
     }
 
     function reset() {
@@ -49,76 +43,64 @@ export function startPrint(canvas: HTMLCanvasElement) {
         reset();
     }
 
-    function release() {
-        cancelAnimationFrame(frameId);
-        frameId = 0;
-        layers?.dispose();
-        gpu?.dispose();
-        layers = gpu = undefined;
-        shaders = false;
-        host.style.visibility = "hidden";
+    function native(why: string) {
+        if (signal.aborted || hardware.signal.aborted) return;
+        hardware.abort();
+        gpu = undefined;
+        reason = why;
+        started = true;
+        setPrintRenderer("software");
+        reset();
     }
 
-    function startupFailure(error: unknown) {
-        if (gl?.isContextLost()) return;
-        stopped = true;
-        release();
-        if (gl) console.warn("Live media unavailable; keeping native print.", error);
-        setPrintMode(false);
-    }
-
-    let tile: HTMLImageElement | undefined;
-    function compile() {
-        if (!gl) return startupFailure("No WebGL context");
-        try {
-            // Software GL can stall even a tiny print for several frames.
-            const info = gl.getExtension("WEBGL_debug_renderer_info");
-            const renderer = gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
-            hardware = !/swiftshader|llvmpipe|warp|basic render|software/i.test(renderer);
-            gpu = new PrintGL(gl, tile);
-            wake();
-        } catch (error) {
-            startupFailure(error);
+    // Measure upload + passes + handoff, not network, decode, or time a
+    // message spent waiting for the main thread. Ignore cold allocations.
+    function complete(ms: number, single: boolean) {
+        if (hardware.signal.aborted) return;
+        draws++;
+        if (single) isolated++;
+        maxDrawMs = Math.max(maxDrawMs, ms);
+        // Shader warmup and paired-target resize bursts can span several
+        // frames on Metal. Require at least 18 slow draws in a complete 24.
+        if (draws <= 3) return;
+        recent.push(ms);
+        if (recent.length > 24) recent.shift();
+        if (recent.length === 24 && recent.filter(t => t > 12).length >= 18) {
+            // Do not dispose the main fallback in the middle of its own loop.
+            queueMicrotask(() => native("sustained slow prints"));
         }
     }
 
     function frame() {
         frameId = 0;
-        if (!gpu || !gl || gl.isContextLost()) return;
-        if (!shaders) {
-            try {
-                if (!gpu.ready()) return wake();
-                shaders = true;
-                // Publish only after successful link. Give React a chance to
-                // mount the chosen player before indexing its media.
-                setPrintRenderer(hardware ? "hardware" : "software");
-                return wake();
-            } catch (error) {
-                return startupFailure(error);
-            }
-        }
         if (!fonts || !innerWidth || !innerHeight) return;
         if (process.env.NEXT_PUBLIC_BAKE_PRINT === "1") {
-            if (!tile || !hardware) throw Error("Ink bake requires WebKit GPU and paper atlas");
+            if (!gpu?.bake?.atlas) return;
             if (!("bakeAtoms" in window)) {
-                const linked = gpu;
+                const linked = gpu.bake;
                 void import("./bakeAtoms").then(m => m.installBaker(linked));
             }
             return;
         }
         const cost = counters();
+        const start = performance.now();
         try {
             if (!layers || width !== innerWidth || height !== innerHeight) {
                 width = innerWidth;
                 height = innerHeight;
                 layers?.dispose();
-                layers = new PrintLayers(gpu, wake, host, rasterScale(width, height));
+                layers = new PrintLayers(gpu, wake, host, gpu ? rasterScale(width, height) : 2);
             }
             layers.render(cost);
-            if (gl.isContextLost()) return;
             if (!first) first = performance.now();
             if (host.style.visibility !== "visible") host.style.visibility = "visible";
-            if (stats) host.dataset.printStats = JSON.stringify({ firstPrintMs: first, ...cost, frames: ++frames });
+            if (stats) {
+                const duration = performance.now() - start;
+                maxMainMs = Math.max(maxMainMs, duration);
+                performance.measure("print:frame", { start, duration });
+                host.dataset.printStats = JSON.stringify({ firstPrintMs: first, ...cost, frames: ++frames,
+                    engine: gpu?.kind ?? "native", adapter: gpu?.renderer, reason, draws, isolated, maxDrawMs, maxMainMs });
+            }
         } catch (error) {
             console.warn("Skipped a live media frame.", error);
         }
@@ -129,7 +111,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
             const target = record.target instanceof Element ? record.target : record.target.parentElement;
             if (!target?.isConnected || host.contains(target) || target.closest("[data-print-movie]")) continue;
             if (locationKey !== location.href) return navigate();
-            if (record.attributeName === "data-ink-mismatch") wake();
+            if (gpu && record.attributeName === "data-ink-mismatch") wake();
             if (target.closest(".case-video-controls, .rf-flip, .ink-phrases, .ink-window")) continue;
             if (record.type === "childList" || record.attributeName === "class" ||
                 record.attributeName === "aria-pressed" || record.attributeName === "data-figure-src") layers?.layout();
@@ -141,7 +123,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         attributeFilter: ["data-ink-mismatch", "class", "style", "aria-pressed", "data-figure-src"] });
     const resize = new ResizeObserver(() => layers?.layout());
     resize.observe(document.body);
-    window.addEventListener("scroll", () => layers?.scroll(), { passive: true, signal });
+    window.addEventListener("scroll", timed("scroll", () => layers?.scroll()), { passive: true, signal });
     window.addEventListener("resize", wake, { signal });
     document.fonts.addEventListener("loadingdone", reset, { signal });
     document.addEventListener("animationend", event => {
@@ -158,19 +140,9 @@ export function startPrint(canvas: HTMLCanvasElement) {
     }
     for (const type of ["loadeddata", "play", "playing", "pause", "seeked"]) {
         document.addEventListener(type, event => {
-            if (event.target instanceof HTMLVideoElement && !host.contains(event.target)) wake();
+            if (gpu && event.target instanceof HTMLVideoElement && !host.contains(event.target)) wake();
         }, { capture: true, signal });
     }
-    canvas.addEventListener("webglcontextlost", event => {
-        event.preventDefault();
-        lost = true;
-        release();
-    }, { signal });
-    canvas.addEventListener("webglcontextrestored", () => {
-        lost = false;
-        compile();
-    }, { signal });
-
     const ready = () => {
         if (fonts || signal.aborted) return;
         fonts = true;
@@ -179,16 +151,14 @@ export function startPrint(canvas: HTMLCanvasElement) {
     const deadline = window.setTimeout(ready, 1500);
     // The canvas-only lining faces are not selected by DOM text.
     void Promise.all([addLiningDigits(), document.fonts.ready]).then(ready);
-    if (!gl || gl.isContextLost()) setPrintMode(false);
-    else {
-        const timeout = window.setTimeout(() => { if (!signal.aborted && !lost && !stopped && !gpu) compile(); }, 1500);
-        void decoded.then(image => {
-            clearTimeout(timeout);
-            if (signal.aborted || lost || gpu || stopped) return;
-            tile = image;
-            compile();
-        });
-    }
+    void openPrinter(canvas, hardware.signal, complete, () => native("lost renderer")).then(printer => {
+        if (hardware.signal.aborted) return;
+        if (!printer) return native("no hardware WebGL");
+        gpu = printer;
+        started = true;
+        setPrintRenderer("hardware");
+        wake();
+    }).catch(() => native("startup failure"));
 
     return {
         navigate,
@@ -197,7 +167,10 @@ export function startPrint(canvas: HTMLCanvasElement) {
             clearTimeout(deadline);
             observer.disconnect();
             resize.disconnect();
-            release();
+            hardware.abort();
+            cancelAnimationFrame(frameId);
+            layers?.dispose();
+            host.style.visibility = "hidden";
         },
     };
 }

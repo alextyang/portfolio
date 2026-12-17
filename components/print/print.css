@@ -116,7 +116,7 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 
 /* Printing a translucent white fill over white and then compositing it
    over blue ink turns the panel too dark. Print the frosted tint itself.
-   Software GL has no blur, so the tint is opaque: no movie shows through. */
+   Native playback has no blur, so the tint is opaque: no movie shows through. */
 [data-print-foreground] [data-print-glass][data-print-glass] {
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
   backdrop-filter: none;
@@ -179,6 +179,32 @@ html[data-print-gl] [data-case-page] .case-video video {
   z-index: 2147483647;
   opacity: 0;
   filter: url(#case-print-paper);
+}
+
+/* The two phone figure tracks with staged AVC use full-width stacked
+   recordings (706/786 raster px), not the narrower portrait cap. Slides
+   use the staged media measure (578/658), centred between the edge strips.
+   Never stretch or crop the video to fake a key. Other widths keep proof. */
+@media (384px <= width < 448px) {
+  html[data-print-gl="software"] .case-pair :is(.case-video, .case-video-controls).case-portrait,
+  html[data-print-gl="software"] .figure-container:has(> .case-video video[src^="/case/cache/"]) > .case-portrait {
+    max-width: var(--figure-width);
+  }
+  html[data-print-gl="software"] .case-carousel-slide :is(.case-video, .case-video-controls) {
+    width: var(--media-measure);
+    margin-inline: calc((100% - var(--media-measure)) / 2);
+  }
+}
+
+/* Never hide the original behind a missing, late or rejected recording.
+   Only a validated plate takes over; no GL poster on the CPU tier. */
+html[data-print-gl="software"] [data-case-page] .case-video video:not([data-video-ink]) {
+  opacity: 1 !important;
+  filter: grayscale(1) url(#case-print-ink);
+}
+.case-image img[data-figure-proof] {
+  background: var(--figure-proof) center / 100% 100% no-repeat;
+  filter: grayscale(1) url(#case-print-ink);
 }
 
 html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }

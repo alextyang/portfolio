@@ -1,5 +1,3 @@
-import type { PrintGL } from "./printGL";
-
 export type Position = "document" | "fixed" | "sticky";
 
 export function positionRect(element: Element, mode: Position) {
@@ -17,15 +15,12 @@ export function clientRect(element: Element, rect: DOMRect, mode: Position) {
     return rect;
 }
 
-// Keep moving pictures out of the static mirror. One texture per visible
+// Keep moving pictures out of the static mirror. One callback per visible
 // decoder, advanced by decoded frame callbacks, not by the scroll clock.
 export class VideoPlane {
-    private texture?: WebGLTexture;
     private decoder?: HTMLVideoElement;
     private callback = 0;
-    private fresh = true;
     private url = "";
-    private failed = false;
     private rect = new DOMRect();
     private opacity = 0;
     private radius = 0;
@@ -33,7 +28,7 @@ export class VideoPlane {
     private mode: Position = "document";
     z = 0;
 
-    constructor(readonly element: HTMLVideoElement, private gpu: PrintGL, private wake: () => void) {}
+    constructor(readonly element: HTMLVideoElement, private wake: () => void) {}
 
     measure(mode: Position, z: number) {
         this.mode = mode;
@@ -55,8 +50,6 @@ export class VideoPlane {
         if (this.callback) this.decoder?.cancelVideoFrameCallback(this.callback);
         this.callback = 0;
         if (this.decoder !== this.element) this.decoder?.pause();
-        if (this.texture) this.gpu.release(this.texture);
-        this.texture = undefined;
     }
 
     private source() {
@@ -65,7 +58,6 @@ export class VideoPlane {
         if (source.currentSrc !== this.url) {
             this.dispose();
             this.url = source.currentSrc;
-            this.failed = false;
             if (new URL(this.url).origin === location.origin || source.crossOrigin) {
                 this.decoder = source;
             } else {
@@ -81,7 +73,7 @@ export class VideoPlane {
             }
         }
         const decoder = this.decoder;
-        if (!decoder || decoder.readyState < 2 || this.failed) return;
+        if (!decoder || decoder.readyState < 2) return;
         if (decoder !== source) {
             if (!decoder.seeking && Math.abs(decoder.currentTime - source.currentTime) > 0.15) {
                 decoder.currentTime = source.currentTime;
@@ -95,7 +87,6 @@ export class VideoPlane {
     }
 
     private onFrame = () => {
-        this.fresh = true;
         this.wake();
     };
 
@@ -107,26 +98,14 @@ export class VideoPlane {
         }
         const decoder = this.source();
         if (!decoder) return;
-        if (poster) this.fresh = true;
-        else if (typeof decoder.requestVideoFrameCallback === "function") {
+        if (!poster && typeof decoder.requestVideoFrameCallback === "function") {
             if (!this.callback) this.callback = decoder.requestVideoFrameCallback(() => {
                 this.callback = 0;
                 this.onFrame();
             });
-        } else if (!decoder.paused) this.onFrame();
+        } else if (!poster && !decoder.paused) this.onFrame();
 
-        if (this.fresh || !this.texture) {
-            this.texture ??= this.gpu.texture();
-            try {
-                stats.bytesUploaded += this.gpu.video(this.texture, decoder);
-            } catch {
-                // Unsupported formats and opaque responses simply leave paper.
-                this.failed = true;
-                this.suspend();
-                return;
-            }
-            this.fresh = false;
-        }
+        stats.bytesUploaded += decoder.videoWidth * decoder.videoHeight * 4;
         const crop: [number, number, number, number] = [0, 0, 1, 1];
         if (this.cover) {
             const ratio = rect.width / rect.height / (decoder.videoWidth / decoder.videoHeight);
@@ -135,7 +114,7 @@ export class VideoPlane {
             crop[0] = (1 - crop[2]) / 2;
             crop[1] = (1 - crop[3]) / 2;
         }
-        return { rect, texture: this.texture, radius: this.radius, opacity: this.opacity, crop };
+        return { rect, source: decoder, radius: this.radius, opacity: this.opacity, crop };
     }
 
     dispose() {

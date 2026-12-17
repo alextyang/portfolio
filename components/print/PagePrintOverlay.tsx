@@ -1,16 +1,28 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { Suspense, useLayoutEffect, useRef } from "react";
+import { preconnect } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { nativeAtoms } from "./nativeAtoms";
 import { inkTables } from "./inkTables";
-import { setPrintMode, usePagePrintMode } from "./printMode";
+import { setPrintRenderer, usePagePrintMode } from "./printMode";
 
 const load = () => import("./printEngine");
 const early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
     ? load() : null;
 
+// Keep this outside the search-param suspense boundary so the HTML
+// preload scanner can start the asset handshake before hydration.
 export function SitePrintOverlay() {
+    if (typeof window === "undefined" && process.env.PRINT_ATOM_BASE !== "" &&
+        process.env.NEXT_PUBLIC_BAKE_PRINT !== "1") {
+        const base = process.env.PRINT_ATOM_BASE ?? "https://assets.alexya.ng/print";
+        if (URL.canParse(base)) preconnect(new URL(base).origin, { crossOrigin: "anonymous" });
+    }
+    return <Suspense fallback={null}><PrintRuntime /></Suspense>;
+}
+
+function PrintRuntime() {
     // Atom decoding is independent of WebGL, including after startup failure.
     useLayoutEffect(nativeAtoms, []);
     const enabled = usePagePrintMode();
@@ -30,8 +42,9 @@ export function SitePrintOverlay() {
             if (disposed) started.dispose();
             else engine.current = started;
         }).catch(error => {
-            console.warn("Print engine could not load; showing the normal page.", error);
-            setPrintMode(false);
+            if (disposed) return;
+            console.warn("Live print unavailable; using native playback.", error);
+            setPrintRenderer("software");
         });
         return () => {
             disposed = true;

@@ -20,8 +20,8 @@ export function setPrintMode(enabled: boolean) {
     window.dispatchEvent(new Event(change));
 }
 
-// The root layout always renders data-print; setPrintMode(false) is only the
-// engine's startup-failure fallback so a failed engine never leaves blank paper.
+// Print mode and live hardware availability are independent. A failed or
+// demoted renderer keeps the same document, plates and interactive atoms.
 export function usePagePrintMode() {
     return useSyncExternalStore(
         subscribe,

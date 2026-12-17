@@ -1,7 +1,14 @@
 # Portfolio state
 
 - Production is https://alexya.ng, deployed by Vercel from `main` and fronted by Cloudflare.
-- Phase 4 (T-05) candidate, **not staged or deployed**. Home, Emails and Cache import their own
+- Phase 5 (T-06) candidate, **not deployed or signed off**. The ignored handoff is
+  `out/phase5/perf-print.mjs` and `out/phase5/site-prerender-phase5-final.md` (driver promotes under T-01).
+  Run `npm run build`, then `node out/phase5/perf-print.mjs --help`. The full run uses the configured
+  CDN, cold browser contexts, two viewports, three routes and four Chrome configurations. WebKit
+  lost its test context (37442) here. Physical Safari overscroll and toolbar checks remain open.
+  Cold exact-ink delay, software-composited scroll and some main print slices missed the strict
+  budget despite zero live draws on CPU. See the report for the individual measurements.
+- Phase 4 (T-05). Home, Emails and Cache import their own
   atom rules; only the two cases share `atoms.css`. Interaction states are decoded before use.
   Hover/focus swaps use CSS, wrapped links use one patch per fragment, and carousel slides stay
   mounted and inert offstage. Three printed phrases rotate under a clip reveal. Neither their
@@ -10,13 +17,25 @@
 - Phase 3 (T-04): real blue DOM proof on document-locked paper from SSR; no paper cover,
   bleed, navigation snapshot, static band renderer or band cache. Ordinary poster clicks still use
   client navigation. WebGL is for moving media, uncovered media sizes and isolated geometry misses.
-  Failure to start GL drops `data-print`; the native atoms and proof do not depend on that flag.
+  No WebGL, rejected software renderers, context loss and sustained slow draws keep
+  `data-print="1"`, set `data-print-gl="software"`, and use native playback and blue proof on paper.
+  The capability probe requires `failIfMajorPerformanceCaveat` and checks the unmasked renderer.
+  A rejected probe never instantiates PrintGL. CSS ink and interaction states remain independent.
+- On hardware, `livePrint.worker.ts` owns OffscreenCanvas WebGL. The main thread measures DOM boxes,
+  mirrors only isolated missing/mismatched inputs and exchanges ImageBitmaps with the worker.
+  One moving composite is in flight at a time. A second drawing buffer is created only for a second
+  simultaneous output so comparisons don't alternate target sizes on every draw. Without worker GL,
+  a strict hardware-only main-thread fallback uses the same LiveFrame passes. The offline atom baker
+  still uses synchronous GPU rendering. After three warm-up draws, 18 draws above 12 ms in a rolling
+  24 tear down live printing for this document. `?stats=1` exposes engine, adapter, timing and counts
+  on the overlay plus `print:*` User Timing entries. Durations include submission and bitmap export,
+  not display scan-out or a forced GPU finish.
 - `npm run bake:print` builds production in bake mode. Run `npm run build` afterwards for the visitor
   build. Generated `components/print/{widths.css,atoms*.css,atoms.json}` and the local faces in
   `app/fonts/` belong together. Re-bake after type, copy, layout, chart or shader changes.
   Phone prose floors the viewport to 8px steps from 320 to 440, minus 96px. From 746 up it is 650px.
   Extra layout keys handle intermediate widths and the stepped figure/plate tracks.
-- The live Phase 3 host is the default `https://assets.alexya.ng/print`. Set `PRINT_ATOM_BASE`
+- The staged atom host is the default `https://assets.alexya.ng/print`. Set `PRINT_ATOM_BASE`
   explicitly empty for proof-only or to the same staged base for both build and start. Use HTTPS
   or loopback, immutable WebPs and anonymous CORS. A server canary gates activation; a background
   worker checks each requested content address before CSS uses it. The Chrome Metal Phase 4 stage
@@ -28,7 +47,7 @@
   scrolling to zero reveals video with 56px of panel at the bottom. Previously visited history
   entries retain browser scroll restoration. The Center Centre heading uses a full-ink 2px rule so halftone printing keeps it continuous.
   The glass wrapper clips only on mobile; desktop overflow stays visible for the print mirror.
-  The home player waits for the engine's renderer check and successful shader link before mounting.
+  The home player waits for the tier decision (including successful shader link on hardware).
   The same check chooses the player and sets `data-print-gl` on the root:
   - Hardware GL (including Chrome Metal and WebKit on the reference Mac) prints the grey
     `https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4` live, with the animated intro,
@@ -37,9 +56,9 @@
     (`PrintLayers.frost`, `PrintGL.backdrop`): the stylesheet's `backdrop-filter` radius (16px) read from the
     computed style, the panel's rounded corners, mobile clipping and current opacity, inserted between the video and the
     native foreground. The video crop is composed into a target at 4 CSS px per texel and blurred by two 25-tap passes, so cost
-    follows panel area, not viewport pixels. A one-pixel white layer prints the 80% panel tint. Software GL uses an
+    follows panel area, not viewport pixels. A one-pixel white layer prints the 80% panel tint. Native playback uses an
     opaque paper tile (no movie shows through, no blur). The unprinted fallback has no `backdrop-filter` and is 90% white.
-  - Software GL (SwiftShader, llvmpipe, WARP, Basic Render or software renderer strings) plays native AVC
+  - CPU tier (including SwiftShader, llvmpipe, WARP, Basic Render and no WebGL) plays native AVC
     from `https://assets.alexya.ng/about/home-print-v2-<width>x<height>-h264.mp4` beneath native
     ink. The frost is a fixed tint. The rotating words use preprinted DOM layers; the movie never drives a live print. At mount, choose the first covering 2× raster: 780x1688, 860x1880,
     2880x1800 or 3840x2400. Centre on whole device pixels and only re-crop on resize. Larger views use
@@ -47,7 +66,7 @@
     WebKit rejected the 5K AVC decode test. Phone playback starts on the street or at the stream;
     desktop playback starts on the street. Only those entries have a clean nearby AVC seek point.
     Both play the full loop.
-  - No WebGL or failed startup: plain colour `https://assets.alexya.ng/about/about-loop-v2.mp4`.
+  - Only when explicitly outside print mode: plain colour `https://assets.alexya.ng/about/about-loop-v2.mp4`.
     Live and colour players choose among all eight chapter starts. The street dissolves directly
     into the lake sunrise. There is no fireplace or aspen sequence (3,984 frames, 30 fps, 132.8 s).
 
@@ -76,8 +95,9 @@
 - `npm run bake:paper` exports the page shader’s position-only gain and film to
   `components/print/paper.webp` (73,508 bytes, two periodic 512² planes, 256 CSS px per repeat).
   The live page and sharp media sample this atlas in document space; the native compositor
-  uses its decoded gain (the companion `paper-tile.webp`), not a second noise source. If it fails to decode, keep procedural paper
-  and the GL plate reader. The fingerprinted `/_next/static/media/` path is already allowed
+  uses its decoded gain (the companion `paper-tile.webp`), not a second noise source. If the atlas
+  fails to decode, live hardware prints keep procedural paper; native plates still use the CSS tile.
+  The fingerprinted `/_next/static/media/` path is already allowed
   by the Cloudflare rule. Existing hosted home-video encodes have not been replaced.
 - As of 2026-11-20 the Cloudflare cache rule "Portfolio: cache static site at Cloudflare before
   Vercel" was disabled. Restore it by enabling that rule under Cache Rules; the edge mitigation
@@ -100,7 +120,7 @@
   `components/print/risoSizes.json`. Each matching rounded 2× width uses its plate at 1:1 instead of
   loading the original for ink. A native image multiplies its ink into the shared paper inside
   the rounded clip. The edge file is still checked; native frames skip rim reconstruction. Width, tone, dimensions
-  and both files must match. Unmatched resting non-carousel frames retain the live path.
+  and both files must match. Unmatched resting non-carousel frames use live hardware or a tinted native proof on CPU.
   Re-run `npm run bake:print` for the additional native inspection and fitted carousel WebPs.
   Inspection translates the full intrinsic-resolution print inside the keyline, falling back to
   the original PNG when unverified. No-GL still supports decoded state ink and native-image proof.
@@ -110,10 +130,12 @@
   multiplied by `--print-paper` (rgb(237, 238, 242)) so white matches the print's white. The compositor
   animates opacity only, on an isolated still wrapper (`print.css` multiply overlay) or on the original
   video itself (`#case-print-paper` SVG filter). The fade never requests a GL pass.
-- Case motion: hardware GL retains the live sharp pass. Software GL uses verified 30 fps AVC
+- Case motion: hardware GL retains the live sharp pass. CPU uses matched 30 fps AVC
   plates only at matched widths. The original drives controls, sync and colour. Until the print is
-  playable (including a 404 or wrong size), show a sharp poster, refreshed on paused seek. No
-  WebGL keeps normal colour playback. The policy switch is `NativeMedia.preprinted`.
+  playable (including a 404 or wrong size), keep the native recording visible as a tinted proof.
+  At phone tracks 384–423 and 424–447, stacked recordings use the staged full figure width
+  and slide recordings use the centred media measure. The CPU path never generates a GL poster.
+  Hardware reuses the paused print until a seek.
   Rebuild with `npm run bake:case-video -- --all --retry`, then `npm run bake:case-manifest`.
   Stage **only** the files named in ignored `out/case-video/stage.json` at
   `https://assets.alexya.ng/about/case-print-<sha256>.mp4` with byte ranges. The browser manifest is

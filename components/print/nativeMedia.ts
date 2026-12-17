@@ -21,9 +21,7 @@ export class NativeMedia {
     private readonly stills = new Map<HTMLImageElement, Still>();
     private readonly motion = new Map<HTMLVideoElement, Motion>();
     // One policy switch. Hardware retains source cadence and exact live ink.
-    private readonly preprinted = document.documentElement.dataset.printGl === "software";
-
-    constructor(private host: HTMLElement, private wake: () => void) {}
+    constructor(private host: HTMLElement, private wake: () => void, private preprinted: boolean) {}
 
     private frame(src: string) {
         const frame = document.createElement("div");
@@ -79,7 +77,7 @@ export class NativeMedia {
         const file = files[src]?.[Math.round(box.width * 2)];
         let item = this.motion.get(source);
         // Give a matched AVC print one viewport to reach its first frame.
-        // A late start would force an expensive SwiftShader poster on scroll.
+        // Until validated the original remains visible as a tinted proof.
         const usable = file && box.bottom >= scrollY - innerHeight && box.top <= scrollY + 2 * innerHeight &&
             Math.abs(file.h - box.height * 2) <= 3 &&
             !source.closest(".case-carousel-slide")?.getAnimations().some(a => a.playState === "running");
@@ -95,6 +93,7 @@ export class NativeMedia {
                 visible => {
                     if ((frame.style.visibility === "hidden") === visible) {
                         frame.style.visibility = visible ? "" : "hidden";
+                        source.toggleAttribute("data-video-ink", visible);
                         this.wake();
                     }
                 }, video => video.videoWidth === file.w && video.videoHeight === file.h &&
@@ -113,6 +112,7 @@ export class NativeMedia {
     }
 
     private stop(source: HTMLVideoElement, item: Motion) {
+        source.removeAttribute("data-video-ink");
         item.player.dispose();
         item.frame.remove();
         this.motion.delete(source);

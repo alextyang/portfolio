@@ -118,12 +118,21 @@ const sharedPaper = /* glsl */ `
     }
 `;
 
-export function getGL(canvas: HTMLCanvasElement) {
-    const options = { alpha: true, antialias: false, depth: false, stencil: false };
+// The probe is the only context a rejected adapter may see. Never link
+// programs, upload pixels or retry with relaxed attributes on software.
+export function probe(canvas: HTMLCanvasElement | OffscreenCanvas) {
+    const options = { alpha: true, antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: true };
     for (const name of ["webgl2", "webgl"] as const) {
         try {
             const gl = canvas.getContext(name, options) as GL | null;
-            if (gl) return gl;
+            if (!gl || gl.isContextLost()) continue;
+            const info = gl.getExtension("WEBGL_debug_renderer_info");
+            const renderer = gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) as string;
+            if (!renderer || /swiftshader|llvmpipe|softpipe|\bwarp\b|basic render|software|swrast|lavapipe/i.test(renderer)) {
+                gl.getExtension("WEBGL_lose_context")?.loseContext();
+                return { renderer };
+            }
+            return { gl, renderer };
         } catch { /* Context creation can also throw under a browser GPU policy. */ }
     }
     return null;
@@ -141,7 +150,7 @@ export class PrintGL {
     private blurTargets?: { a: WebGLTexture; b: WebGLTexture; width: number; height: number };
     private gridWidth = 0;
     private gridHeight = 0;
-    constructor(private readonly gl: GL, readonly atlas?: HTMLImageElement) {
+    constructor(private readonly gl: GL, readonly atlas?: HTMLImageElement | ImageBitmap) {
         this.parallel = gl.getExtension("KHR_parallel_shader_compile");
         // Issue all compile/link requests before querying *any* link status.
         const paper = atlas ? sharedPaper : "";
@@ -222,11 +231,10 @@ export class PrintGL {
         return canvas.width * canvas.height * 4;
     }
 
-    video(texture: WebGLTexture, source: HTMLVideoElement) {
+    upload(texture: WebGLTexture, source: TexImageSource) {
         const gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-        return source.videoWidth * source.videoHeight * 4;
     }
 
     // Skip the normal print where a media pass will cover it. Leave the

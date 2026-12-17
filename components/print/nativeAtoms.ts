@@ -1,3 +1,4 @@
+import { timed } from "./printTiming";
 import { inkKey } from "./inkKey";
 import { actions, clearStates, imageURL, prepareStates, verified } from "./nativeStates";
 
@@ -8,6 +9,20 @@ function size(el: HTMLElement) {
 }
 
 type Entry = { generation: number; near: boolean; signature?: string };
+
+// Overlap the cold verification worker and first requests with hydration.
+// No proof is replaced here. The normal geometry and decode gates still run.
+if (typeof document !== "undefined" && document.documentElement.hasAttribute("data-atoms")) {
+    const warm = new IntersectionObserver(records => {
+        for (const { target, isIntersecting } of records) {
+            if (!isIntersecting) continue;
+            const url = imageURL(getComputedStyle(target).getPropertyValue("--ink-image").trim());
+            if (url) void verified(url);
+        }
+        warm.disconnect();
+    });
+    for (const el of document.querySelectorAll("[data-ink]")) warm.observe(el);
+}
 
 // CSS is both the responsive image picker and the browser-sized projection
 // of the manifest. Never import the full site index into a client bundle.
@@ -37,18 +52,22 @@ export function nativeAtoms() {
         reset(el);
         const url = imageURL(image);
         if (!w || !h || !item.near) { item.signature = undefined; return; }
+        const mismatch = () => {
+            // Never turn an interaction into a live print job.
+            if (token === item.generation && !signal.aborted && el.isConnected &&
+                !el.closest(actions) && !el.querySelector("a, .cursor-pointer")) el.dataset.inkMismatch = "";
+        };
         // Fractional line-height accumulation differs across layout engines.
         // A full line break or stale copy must never be hidden by older ink.
         if (!url || text !== "k" + content || Math.abs(Number(width) - w) > 0.75 ||
             Math.abs(Number(height) - h) > Math.max(1, Math.min(3, h * 0.005))) {
-            // Never turn a state change into a live print job.
-            if (!el.closest(actions) && !el.querySelector("a, .cursor-pointer")) el.dataset.inkMismatch = "";
-            return;
+            return mismatch();
         }
-        if (!await verified(url) || token !== item.generation || signal.aborted || !el.isConnected) return;
+        if (!await verified(url)) return mismatch();
+        if (token !== item.generation || signal.aborted || !el.isConnected) return;
         const ink = new Image();
         ink.src = url;
-        try { await ink.decode(); } catch { return; }
+        try { await ink.decode(); } catch { return mismatch(); }
         if (token !== item.generation || signal.aborted || !el.isConnected) return;
         const now = size(el);
         if (inkKey(el.textContent ?? "") !== content || now.width !== w || now.height !== h ||
@@ -61,14 +80,18 @@ export function nativeAtoms() {
             el.dataset.inkReady = "baked";
             prepareStates(el, ink.naturalWidth, ink.naturalHeight,
                 () => token === item.generation && !signal.aborted && el.isConnected);
-        }
+        } else mismatch();
     }
 
-    const boxes = new ResizeObserver(changes => {
-        for (const { target } of changes) void check(target as HTMLElement);
-    });
+    const boxes = new ResizeObserver(timed("atom-resize", (changes: ResizeObserverEntry[]) => {
+        for (const { target } of changes) {
+            const el = target as HTMLElement;
+            const item = entries.get(el);
+            if (item?.near || item?.signature) void check(el);
+        }
+    }));
     const groups = new Map<Element, boolean>();
-    const near = new IntersectionObserver(changes => {
+    const near = new IntersectionObserver(timed("atom-entry", (changes: IntersectionObserverEntry[]) => {
         for (const { target, isIntersecting } of changes) {
             if (target.matches(".case-carousel")) {
                 // A short first slide clips parked successors. Warm all of
@@ -85,7 +108,7 @@ export function nativeAtoms() {
             item.near = isIntersecting;
             if (isIntersecting) void check(el);
         }
-    }, { rootMargin: "100% 0px" });
+    }), { rootMargin: "100% 0px" });
     function scan() {
         for (const group of groups.keys()) if (!group.isConnected) {
             near.unobserve(group);
@@ -109,7 +132,7 @@ export function nativeAtoms() {
             boxes.observe(el);
         }
     }
-    const mutations = new MutationObserver(records => {
+    const mutations = new MutationObserver(timed("atom-changes", (records: MutationRecord[]) => {
         for (const record of records) {
             if (record.attributeName === "data-ink") scan();
             const node = record.target;
@@ -118,10 +141,10 @@ export function nativeAtoms() {
             if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].some(n =>
                 n instanceof Element && (n.matches("[data-ink]") || n.querySelector("[data-ink]")))) return scan();
         }
-    });
+    }));
     mutations.observe(document.body, { childList: true, characterData: true, subtree: true,
         attributes: true, attributeFilter: ["data-ink"] });
-    const refresh = () => entries.forEach((_, el) => void check(el));
+    const refresh = () => entries.forEach((item, el) => { if (item.near || item.signature) void check(el); });
     window.addEventListener("resize", refresh, { signal });
     document.fonts.addEventListener("loadingdone", refresh, { signal });
     void document.fonts.ready.then(() => { if (!signal.aborted) scan(); });

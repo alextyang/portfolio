@@ -194,6 +194,8 @@ export class PageMirror {
         ctx.restore();
     }
 
+    get loading() { return this.pending.size > 0; }
+
     async imagesReady() {
         const pending = Array.from(this.pending.keys(), key => this.images.get(key)!.decode());
         await Promise.all(pending);
@@ -216,6 +218,27 @@ export class PageMirror {
         }
         this.pending.get(src)?.add(owner);
         return image.complete && image.naturalWidth ? image : null;
+    }
+
+    // Resolve resting plates without allocating or painting a full-size
+    // mirror. A pending decode re-enters via invalidate(), never a frame loop.
+    resting(figure: HTMLImageElement, rect: DOMRect) {
+        const src = figure.dataset.figureSrc;
+        const plate = src && plates[src];
+        if (!this.native || !src || !plate || plate.tone !== figure.dataset.printFigure) return false;
+        const style = getComputedStyle(figure);
+        const inset = number(style.borderLeftWidth);
+        const area = new DOMRect(rect.x + inset, rect.y + inset, rect.width - 2 * inset, rect.height - 2 * inset);
+        const width = Math.round(area.width * 2);
+        if (style.objectFit !== "fill" || !plate.widths.includes(width)) return false;
+        const url = src.replace(".png", ".riso-" + width + ".png");
+        const rim = src.replace(".png", ".riso-edge.png");
+        const ink = this.image(url, figure), edges = this.image(rim, figure);
+        if (this.pending.has(url) || this.pending.has(rim)) return true;
+        const longest = Math.max(Number(figure.getAttribute("width")), Number(figure.getAttribute("height")));
+        return !!ink && !!edges && edges.naturalWidth === longest && ink.naturalWidth === width &&
+            Math.abs(ink.naturalHeight - area.height * 2) <= 1 &&
+            this.native.still(figure, ink, area, number(style.borderTopLeftRadius));
     }
 
     private paintReplaced(element: Element, rect: DOMRect, style: CSSStyleDeclaration) {
@@ -283,7 +306,7 @@ export class PageMirror {
         const w = Number(figure?.getAttribute("width")), h = Number(figure?.getAttribute("height"));
         let image: HTMLImageElement | null = null;
         let baked: HTMLImageElement | undefined;
-        if (media && w && h && original && plate && plate.tone === tone && d === 2 &&
+        if (!this.native && media && w && h && original && plate && plate.tone === tone && d === 2 &&
             style.objectFit === "fill" && plate.widths.includes(width)) {
             const url = original.replace(".png", ".riso-" + width + ".png");
             const rim = original.replace(".png", ".riso-edge.png");

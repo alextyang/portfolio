@@ -4,13 +4,19 @@ import type { PrintGL } from "./printGL";
 // The source includes whitespace around the box for outside list markers,
 // rules, descenders and the reconstruction kernel. Coordinates are local:
 // moving an article down the page must not change a single byte of its ink.
-export function printAtom(el: HTMLElement, mirror: PageMirror, gpu: PrintGL, box = el.getBoundingClientRect()) {
+export function mirrorAtom(el: HTMLElement, mirror: PageMirror, box = el.getBoundingClientRect()) {
     const { left, top, width, height } = box;
     const gutter = el.matches("ul,ol") ? 28 : 4;
     const w = Math.round((width + gutter + 4) * 2);
     const h = Math.round((height + 8) * 2);
     const rect = new DOMRect(0, 0, w / 2, h / 2);
     const src = mirror.paint({ left: left - gutter, top: top - 4, width: w / 2, height: h / 2, dpr: 2 }, el);
+    return { rect, src, w, h };
+}
+
+// The offline baker intentionally stays synchronous.
+export function printAtom(el: HTMLElement, mirror: PageMirror, gpu: PrintGL, box = el.getBoundingClientRect()) {
+    const { rect, src, w, h } = mirrorAtom(el, mirror, box);
     const texture = gpu.texture();
     const ink = document.createElement("canvas");
     ink.width = w;
