@@ -140,6 +140,10 @@ const figures = {
         </h2>
     ),
 
+    "Video of template population": () => (
+        <CaseVideo src="/case/emails/eta-template-population.mp4" width={2012} height={2302} />
+    ),
+
     "Gallery of email tool": () => (
         <div className="case-gallery">
             <div className="case-pair case-tool-primary">

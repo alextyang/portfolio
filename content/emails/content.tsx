@@ -24,7 +24,7 @@ Talking with the team and leadership, everyone was behind emails schedulable "at
 
 For those reasons, I set out to create a drop-in application that could take over the hands-on aspects of the work. By the end, it had become the most robust and most impactful piece of software I had created.
 
-FIGURE (Gallery of email tool)
+FIGURE (Video of template population)
 
 # The Scenic Route
 
@@ -163,4 +163,6 @@ I understood why nobody had built it already. The custom placeholders and integr
 Google Docs stayed the home for copy, Stripo for design, ActiveCampaign for delivery, Slack for review. The manual workflow stayed too, as a prerequisite to learning the assisted workflow.
 
 Two later developers learned that manual process first, moved to the app, and then maintained and took complete ownership over it, its templates, and configuration. That handoff is the result I care most about.
+
+FIGURE (Gallery of email tool)
 `;
