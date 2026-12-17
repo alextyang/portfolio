@@ -1,6 +1,6 @@
 import { addLiningDigits } from "./liningDigits";
 import { setPrintMode } from "./printMode";
-import { place, rasterScale, REACH } from "./printBands";
+import { place, rasterScale, REACH, SCROLL_BUDGET } from "./printBands";
 import { getGL, PrintGL } from "./printGL";
 import { PrintLayers } from "./printLayers";
 
@@ -57,6 +57,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
     let gpu: PrintGL | undefined;
     let layers: PrintLayers | undefined;
     let frameId = 0, idleId = 0, scrollTimer = 0;
+    let scrollId = 0, direction = 1, lastY = scrollY, printOnScroll = false;
     let first = 0, frames = 0, lastLog = 0;
     let width = 0, height = 0, dpr = 0;
     let shaders = false, fonts = false, lost = false, stopped = false;
@@ -113,6 +114,12 @@ export function startPrint(canvas: HTMLCanvasElement) {
     }
 
     function cancelWarm() {
+        cancelAnimationFrame(scrollId);
+        scrollId = 0;
+        cancelIdle();
+    }
+
+    function cancelIdle() {
         if (!idleId) return;
         if (hasIdle) window.cancelIdleCallback(idleId);
         else cancelAnimationFrame(idleId);
@@ -143,6 +150,10 @@ export function startPrint(canvas: HTMLCanvasElement) {
     function compile() {
         if (!gl) return startupFailure("No WebGL context");
         try {
+            // Software GL can stall even a tiny print for several frames.
+            const info = gl.getExtension("WEBGL_debug_renderer_info");
+            const renderer = gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+            printOnScroll = !/swiftshader|llvmpipe|warp|basic render|software/i.test(renderer);
             gpu = new PrintGL(gl);
             wake();
         } catch (error) {
@@ -175,17 +186,33 @@ export function startPrint(canvas: HTMLCanvasElement) {
             : requestAnimationFrame(() => next());
     }
 
+    // Do not wake a full layout/live-layer render to fill a static gap.
+    // Leave time for composition and count work already done in this frame.
+    function printScroll(time: number) {
+        scrollId = 0;
+        if (snapshot || !layers || lost || signal.aborted) return;
+        const until = Math.min(time + 12, performance.now() + SCROLL_BUDGET);
+        try {
+            if (layers.warm(counters(), until, direction)) scrollId = requestAnimationFrame(printScroll);
+        } catch (error) {
+            console.warn("Page print could not warm a strip; retaining paper.", error);
+        }
+    }
+
     function scroll() {
         viewX = scrollX;
         viewY = scrollY;
-        cancelWarm();
+        if (viewY !== lastY) direction = viewY > lastY ? 1 : -1;
+        lastY = viewY;
+        cancelIdle();
         clearTimeout(scrollTimer);
         scrollTimer = window.setTimeout(() => {
             scrollTimer = 0;
+            cancelWarm();
             prefetch();
         }, 150);
-        // No frame, layout scan or GL work for scrolling a static page.
         layers?.scroll();
+        if (printOnScroll && !snapshot && layers && !scrollId) scrollId = requestAnimationFrame(printScroll);
     }
 
     function animate() {
