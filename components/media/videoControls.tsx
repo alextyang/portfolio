@@ -15,6 +15,29 @@ function clock(time: number) {
     return `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, "0")}`;
 }
 
+const CLOCK_GLYPHS = "0123456789:\u2013";
+
+function PrintedClock({ value }: { value: string }) {
+    return (
+        <span className="case-video-time" aria-label={value}>
+            <span className="case-video-time-plain">{value}</span>
+            <span className="case-video-time-ink" aria-hidden="true">
+                {Array.from(value, (ch, idx) => {
+                    const g = CLOCK_GLYPHS.indexOf(ch);
+                    if (g < 0) return <span key={idx}>{ch}</span>;
+                    return (
+                        <span
+                            key={idx}
+                            className={ch === ":" ? "ink-clock-glyph is-colon" : "ink-clock-glyph"}
+                            style={{ "--g": g } as CSSProperties}
+                        />
+                    );
+                })}
+            </span>
+        </span>
+    );
+}
+
 export function VideoControls({ video, controls, toggle, seek, restart, className }: Props) {
     const bar = useRef<HTMLDivElement>(null);
     const [paused, setPaused] = useState(true);
@@ -77,7 +100,7 @@ export function VideoControls({ video, controls, toggle, seek, restart, classNam
                     </span>
                 ))}
             </button>
-            <span className="case-video-time">{elapsed}</span>
+            <PrintedClock value={elapsed} />
             <div className="case-video-seek" data-ink-action="">
                 <div className="case-video-rail" style={{ "--progress": progress } as CSSProperties}>
                     <span />
@@ -91,7 +114,7 @@ export function VideoControls({ video, controls, toggle, seek, restart, classNam
                         seek(next);
                     }} />
             </div>
-            <span className="case-video-time">{total}</span>
+            <PrintedClock value={total} />
             {restart && (
                 <button data-ink-action="" type="button" className="case-video-restart" onClick={restart} aria-controls={controls}
                     aria-label="Restart both videos">

@@ -149,15 +149,11 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
   mix-blend-mode: multiply;
 }
 
-/* Printing a translucent white fill over white and then compositing it
-   over blue ink turns the panel too dark. On native/no-GPU playback, use
-   native CSS frosted glass (backdrop-filter: blur(16px)) topped with the
-   printed paper + subtle halftone grain so the glass material and print
-   texture carry across the panel without WebGL. */
+/* On the unified zero-WebGL primary path, Tailwind's backdrop-blur-lg provides
+   native frosted glass (16px blur), topped with translucent paper tint + static
+   halftone and speckled paper grain so glass & print grain cover the panel. */
 html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass] {
-  background: rgb(237 238 242 / 78%);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgb(237 238 242 / 76%);
   overflow: hidden;
 }
 html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass]::before,
@@ -198,9 +194,11 @@ html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass]
 }
 
 [data-print-plate] > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
   filter: url(#case-print-ink);
-  transform-origin: 0 0;
-  transform: scale(0.5);
 }
 
 [data-print-plate] > div {
@@ -212,13 +210,12 @@ html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass]
 
 [data-print-plate] video {
   position: absolute;
-  left: 0;
-  top: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   max-width: none;
   max-height: none;
-  object-fit: none;
-  transform-origin: 0 0;
-  transform: scale(0.5);
+  object-fit: fill;
 }
 
 [data-print-plate] > div:not([data-rgb])::after {
@@ -460,6 +457,9 @@ html:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-visible)) i:no
   background: var(--fitted) 0 0 / 100% 100% no-repeat;
   mix-blend-mode: multiply;
 }
+.case-image[data-fitted="riso"] .ink-window::before {
+  filter: url(#case-print-ink);
+}
 .ink-inspector {
   display: block;
   opacity: 0;
@@ -468,3 +468,51 @@ html:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-visible)) i:no
 }
 .case-image[aria-pressed="true"] .ink-window::before { opacity: 0 }
 .case-image[aria-pressed="true"] .ink-inspector { opacity: 1 }
+
+/* Printed dynamic & interactive controls (zero live WebGL):
+   1. Video clock ticks use pre-rendered risograph ink glyph sprites.
+   2. Video scrub rail, Mantine SegmentedControl indicator, Mantine Tooltip
+      popups, and CasePoster hover cards match the riso blue & paper aesthetic. */
+.case-video-time-ink { display: none }
+html[data-print]:not([data-bake-ink]) .case-video-time-plain { display: none }
+html[data-print]:not([data-bake-ink]) .case-video-time-ink {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+}
+.ink-clock-glyph {
+  display: inline-block;
+  width: 8.5px;
+  height: 18px;
+  background-image: url("./clock-glyphs.webp");
+  background-size: 144px 18px;
+  background-position: calc(var(--g) * -12px - 1.75px) 0;
+  background-repeat: no-repeat;
+}
+.ink-clock-glyph.is-colon {
+  width: 4.5px;
+  background-position: calc(var(--g) * -12px - 3.75px) 0;
+}
+
+html[data-print]:not([data-bake-ink]) .case-video-rail {
+  background: rgb(45 56 138 / 32%);
+}
+html[data-print]:not([data-bake-ink]) .case-video-rail span {
+  background: var(--proof);
+}
+
+html[data-print]:not([data-bake-ink]) .mantine-SegmentedControl-indicator {
+  border-bottom: 2px solid var(--proof) !important;
+  background: rgb(45 56 138 / 7%) !important;
+}
+
+html[data-print]:not([data-bake-ink]) .mantine-Tooltip-tooltip {
+  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px !important;
+  color: var(--proof) !important;
+  border: 2px solid var(--proof) !important;
+  box-shadow: 0 6px 14px rgb(45 56 138 / 16%) !important;
+}
+
+html[data-print]:not([data-bake-ink]) a[data-print-src]:hover::after {
+  background: rgb(45 56 138 / 7%) url("./halftone-screen.webp") 0 0 / 128px 128px repeat !important;
+}

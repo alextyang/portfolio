@@ -4,11 +4,11 @@ import { type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import BackgroundVideoLoop from "./bgVideoLoop";
 
-// Play the smooth grayscale master underneath flat CSS blend overlays
-// (overlay halftone grain, screen riso blue, multiply paper texture).
-// Keeping ZERO CSS filters on <video> or its ancestors avoids macOS Safari
-// AVFoundation compositor breakouts that leave video unblended black-and-white.
-const source = "https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4";
+// Play the pre-toned grayscale master (exact plate.ts unsharp mask + gamma +
+// contrast + black/white cut, zero halftone noise for clean H.264 compression)
+// underneath flat Safari-safe CSS blend overlays (static halftone screen,
+// riso blue ink, speckled paper texture). Zero WebGL, zero CSS video filters.
+const source = "https://assets.alexya.ng/about/about-loop-tone-900p-v2.mp4";
 const chapters = [0, 18, 30.767, 44.667, 55.867, 85.867, 101.4, 119.867];
 
 export default function PrintedHomeVideo(props: Omit<ComponentProps<typeof BackgroundVideoLoop>, "source" | "chapterStarts">) {

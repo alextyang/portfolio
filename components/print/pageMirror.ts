@@ -220,8 +220,8 @@ export class PageMirror {
         return image.complete && image.naturalWidth ? image : null;
     }
 
-    // Resolve resting plates without allocating or painting a full-size
-    // mirror. A pending decode re-enters via invalidate(), never a frame loop.
+    // Resolve resting plates using the nearest covering baked width so every
+    // viewport width and DPR renders a crisp pre-printed plate (never blank).
     resting(figure: HTMLImageElement, rect: DOMRect): "ready" | "pending" | false {
         const src = figure.dataset.figureSrc;
         const plate = src && plates[src];
@@ -229,15 +229,17 @@ export class PageMirror {
         const style = getComputedStyle(figure);
         const inset = number(style.borderLeftWidth);
         const area = new DOMRect(rect.x + inset, rect.y + inset, rect.width - 2 * inset, rect.height - 2 * inset);
-        const width = Math.round(area.width * 2);
-        if (style.objectFit !== "fill" || !plate.widths.includes(width)) return false;
+        if (area.width <= 0 || area.height <= 0) return false;
+        const targetWidth = Math.round(area.width * 2);
+        const widths = [...plate.widths].sort((a, b) => a - b);
+        const width = widths.find(w => w >= targetWidth) ?? widths[widths.length - 1];
+        if (!width || style.objectFit !== "fill") return false;
         const url = src.replace(".png", ".riso-" + width + ".png");
-        const rim = src.replace(".png", ".riso-edge.png");
-        const ink = this.image(url, figure), edges = this.image(rim, figure);
-        if (this.pending.has(url) || this.pending.has(rim)) return "pending";
-        const longest = Math.max(Number(figure.getAttribute("width")), Number(figure.getAttribute("height")));
-        return !!ink && !!edges && edges.naturalWidth === longest && ink.naturalWidth === width &&
-            Math.abs(ink.naturalHeight - area.height * 2) <= 1 &&
+        const ink = this.image(url, figure);
+        if (this.pending.has(url)) return "pending";
+        if (!ink || !ink.naturalWidth || !ink.naturalHeight) return false;
+        const aspectDelta = Math.abs((ink.naturalWidth / ink.naturalHeight) - (area.width / area.height));
+        return aspectDelta <= 0.05 &&
             this.native.still(figure, ink, area, number(style.borderTopLeftRadius)) ? "ready" : false;
     }
 

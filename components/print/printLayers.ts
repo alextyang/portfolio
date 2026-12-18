@@ -30,7 +30,7 @@ export class PrintLayers {
     private disposed = false;
 
     constructor(private gpu: Printer | undefined, private wake: () => void, private host: HTMLElement, private dpr: number) {
-        if (dpr === 2) this.native = new NativeMedia(host, wake, !gpu);
+        this.native = new NativeMedia(host, wake, !gpu);
         this.mirror = new PageMirror(this.invalidate, this.native);
         this.visibility = new IntersectionObserver(changes => {
             for (const { target, isIntersecting } of changes) {
@@ -43,6 +43,17 @@ export class PrintLayers {
     scroll() {
         this.colour?.scroll();
         if (this.videos.size) this.wake();
+        // Ensure fast programmatic or flung scrolls mount nearby native stills
+        // and case videos even if IntersectionObserver batches late.
+        for (const source of this.stills.keys()) {
+            if (this.native?.hasStill(source)) continue;
+            const rect = this.bounds.get(source);
+            if (rect && rect.bottom >= scrollY - innerHeight && rect.top <= scrollY + 2 * innerHeight) {
+                this.dirty.add(source);
+                this.wake();
+            }
+        }
+        if (!this.gpu && this.active.size) this.wake();
     }
 
     invalidate = (element: Element) => {

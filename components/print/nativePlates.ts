@@ -1,15 +1,28 @@
 import { matchesImage } from "./nativeStates";
+import risoSizes from "./risoSizes.json";
+
+const plates: Record<string, { tone: string; widths: number[] }> = risoSizes;
 
 // The original screenshot is always a usable native-size fallback. Upgrade
-// only after the generated URL, tone selector and intrinsic size all match.
+// only after the generated URL, tone selector and intrinsic size all match;
+// for fluid carousel widths without an exact baked slide key, fall back to
+// the nearest covering pre-printed .riso-W.png plate rather than raw colour.
 export function preparePlates(source: HTMLImageElement) {
     const frame = source.parentElement!;
     const carousel = source.closest(".case-carousel");
     const width = Number(source.getAttribute("width"));
     const height = Number(source.getAttribute("height"));
-    const proof = 'url("' + source.dataset.figureSrc + '")';
+    const src = source.dataset.figureSrc ?? "";
+    const proof = 'url("' + src + '")';
     const enabled = document.documentElement.hasAttribute("data-atoms");
     let disposed = false, visible = false, raster = 0, started = false;
+    function fallbackRiso(targetWidth: number) {
+        const plate = plates[src];
+        if (!plate || plate.tone !== source.dataset.printFigure) return null;
+        const sorted = [...plate.widths].sort((a, b) => a - b);
+        const picked = sorted.find(w => w >= targetWidth) ?? sorted[sorted.length - 1];
+        return picked ? 'url("' + src.replace(".png", ".riso-" + picked + ".png") + '")' : null;
+    }
     function fit() {
         if (!carousel || !visible || disposed) return;
         const style = getComputedStyle(source);
@@ -24,8 +37,14 @@ export function preparePlates(source: HTMLImageElement) {
         const valid = enabled && Math.abs(Number(h) - 2 * (rect.height - 2 * border)) <= 1;
         void (valid ? matchesImage(url, w, Number(h)) : Promise.resolve(false)).then(ok => {
             if (disposed || raster !== w) return;
-            frame.style.setProperty("--fitted", ok ? url : proof);
-            frame.dataset.fitted = ok ? "baked" : "proof";
+            if (ok) {
+                frame.style.setProperty("--fitted", url);
+                frame.dataset.fitted = "baked";
+                return;
+            }
+            const riso = fallbackRiso(w);
+            frame.style.setProperty("--fitted", riso ?? proof);
+            frame.dataset.fitted = riso ? "riso" : "proof";
         });
     }
     function inspect() {

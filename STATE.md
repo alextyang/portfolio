@@ -1,13 +1,31 @@
 # Portfolio state
 
 - Production is https://alexya.ng, deployed by Vercel from `main` and fronted by Cloudflare.
-- Phase 5 (T-06) + T-01 harness (`scripts/perf-print.mjs`, report in
+- **Unified zero-WebGL primary path (current default):** Every visitor now renders on one
+  zero-WebGL / no-shader path (`data-print="1"`, `data-print-gl="software"`, zero WebGL contexts).
+  Optional main-thread WebGL shaders remain available via `?print=gpu` / `?print=gpu-main` (and
+  offline `NEXT_PUBLIC_BAKE_PRINT=1` ink baking); the slow `OffscreenCanvas` worker path is retired.
+  URL overrides (`?print=gpu|gpu-main|cpu|no-gpu|proof|off`) are preserved across internal links.
+- **Homepage pre-toned video + frosted glass:** The homepage plays the pre-toned grayscale master
+  `https://assets.alexya.ng/about/about-loop-tone-900p-v2.mp4` (`scripts/plate-tone.c`, 1600×900,
+  30 fps, 3,984 frames, 132.8 s, exact V2 chapter keyframes) under a filter-free Safari-safe blend
+  stack (`overlay` static halftone grain, `screen` riso blue, `multiply` speckled `paper-tile.webp`).
+  The frosted foreground panel uses native CSS `backdrop-blur-lg` (`blur(16px)` via Tailwind on
+  `GlassBackground` under `html[data-print]`) plus translucent paper tint, static halftone grain,
+  and speckled `paper-tile.webp`, working identically in Chrome and Safari with zero WebGL.
+- **Universal case media plates & dynamic UI:** `NativeMedia`, `PageMirror.resting()`, and
+  `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
+  arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.
+  Dynamic video timestamps use pre-rendered risograph glyph sprites (`components/print/clock-glyphs.webp`,
+  baked via `scripts/bake-clock-glyphs.mjs`), alongside printed styling for video scrub rails,
+  Mantine `SegmentedControl` indicators, tooltips, and `CasePoster` hover cards.
+  Full-colour case reveals use document-locked `paper-tile.webp` multiply overlays inside isolated
+  wrappers so full-colour white matches the printed paper grain seamlessly.
+- **Prior Phase 1–5 history (for reference):**
+  Phase 5 (T-06) + T-01 harness (`scripts/perf-print.mjs`, report in
   [docs/reports/site-prerender-phase5-final.md](docs/reports/site-prerender-phase5-final.md)):
   strict capability probe, WebGL-free CPU tier (`data-print="1"`, `data-print-gl="software"`),
-  OffscreenCanvas worker live engine on hardware with 12 ms governor, and batched native plate
-  positioning. Run `npm run build`, then `node scripts/perf-print.mjs --help`. Headless Playwright
-  WebKit lost its test context (37442) on this host; physical Safari overscroll and toolbar checks
-  and cold-CDN / software-compositor tuning remain documented in the report.
+  and batched native plate positioning. Run `npm run build`, then `node scripts/perf-print.mjs --help`.
 - Phase 4 (T-05). Home, Emails and Cache import their own
   atom rules; only the two cases share `atoms.css`. Interaction states are decoded before use.
   Hover/focus swaps use CSS, wrapped links use one patch per fragment, and carousel slides stay

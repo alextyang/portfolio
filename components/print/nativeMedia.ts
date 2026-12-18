@@ -45,8 +45,8 @@ export class NativeMedia {
             item?.frame.remove();
             const frame = this.frame(src);
             const image = ink.cloneNode(false) as HTMLImageElement;
-            image.style.width = ink.naturalWidth + "px";
-            image.style.height = ink.naturalHeight + "px";
+            image.style.width = "100%";
+            image.style.height = "100%";
             frame.append(image);
             item = { frame, src, ink };
             this.stills.set(source, item);
@@ -78,9 +78,11 @@ export class NativeMedia {
         for (const { source, item, rect, inset, objectFit, radius } of measured) {
             const w = rect ? rect.width - 2 * inset : 0;
             const h = rect ? rect.height - 2 * inset : 0;
+            const aspectDelta = w > 0 && h > 0 && item.ink.naturalHeight
+                ? Math.abs((item.ink.naturalWidth / item.ink.naturalHeight) - (w / h))
+                : 1;
             if (!source.isConnected || !rect || source.dataset.figureSrc !== item.src ||
-                objectFit !== "fill" || Math.round(w * 2) !== item.ink.naturalWidth ||
-                Math.abs(h * 2 - item.ink.naturalHeight) > 1) {
+                objectFit !== "fill" || aspectDelta > 0.05) {
                 item.frame.remove();
                 this.stills.delete(source);
             } else {
@@ -97,12 +99,17 @@ export class NativeMedia {
     movie(source: HTMLVideoElement, box?: DOMRect) {
         if (!this.preprinted || !box || !source.matches(".case-video video")) return false;
         const src = source.getAttribute("src") ?? "";
-        const file = files[src]?.[Math.round(box.width * 2)];
+        const map = files[src];
+        const targetW = Math.round(box.width * 2);
+        const widths = map ? Object.keys(map).map(Number).sort((a, b) => a - b) : [];
+        const picked = widths.find(w => w >= targetW) ?? widths[widths.length - 1];
+        const file = picked !== undefined ? map[String(picked)] : undefined;
         let item = this.motion.get(source);
+        const aspectDelta = file && box.height > 0 ? Math.abs((file.w / file.h) - (box.width / box.height)) : 1;
         // Give a matched AVC print one viewport to reach its first frame.
-        // Until validated the original remains visible as a tinted proof.
-        const usable = file && box.bottom >= scrollY - innerHeight && box.top <= scrollY + 2 * innerHeight &&
-            Math.abs(file.h - box.height * 2) <= 3 &&
+        // Until validated the original remains visible with CSS ink tint.
+        const usable = !!file && box.bottom >= scrollY - innerHeight && box.top <= scrollY + 2 * innerHeight &&
+            aspectDelta <= 0.06 &&
             !source.closest(".case-carousel-slide")?.getAnimations().some(a => a.playState === "running");
         if (item && (!usable || item.file !== file)) {
             this.stop(source, item);
@@ -120,7 +127,7 @@ export class NativeMedia {
                         this.wake();
                     }
                 }, video => video.videoWidth === file.w && video.videoHeight === file.h &&
-                    Math.abs(video.duration - source.duration) < 0.06);
+                    (!Number.isFinite(source.duration) || Math.abs(video.duration - source.duration) < 0.15));
             player.video.width = file.w;
             player.video.height = file.h;
             const tint = document.createElement("div");
