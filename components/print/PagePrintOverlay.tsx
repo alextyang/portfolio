@@ -5,7 +5,7 @@ import { preconnect } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { nativeAtoms } from "./nativeAtoms";
 import { inkTables } from "./inkTables";
-import { setPrintRenderer, usePagePrintMode } from "./printMode";
+import { printOverride, setPrintMode, setPrintRenderer, usePagePrintMode } from "./printMode";
 
 const load = () => import("./printEngine");
 const early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
@@ -23,8 +23,6 @@ export function SitePrintOverlay() {
 }
 
 function PrintRuntime() {
-    // Atom decoding is independent of WebGL, including after startup failure.
-    useLayoutEffect(nativeAtoms, []);
     const enabled = usePagePrintMode();
     const router = useRouter();
     const path = usePathname();
@@ -32,9 +30,25 @@ function PrintRuntime() {
     const canvas = useRef<HTMLCanvasElement>(null);
     const engine = useRef<ReturnType<typeof import("./printEngine").startPrint> | null>(null);
 
+    // Apply URL fallback overrides (?print=off|proof|cpu|gpu-main|gpu) before
+    // atoms or live WebGL start. Atom decoding remains independent of WebGL.
+    useLayoutEffect(() => {
+        const override = printOverride();
+        if (override === "off") {
+            delete document.documentElement.dataset.atoms;
+            setPrintMode(false);
+            return;
+        }
+        if (override === "proof") {
+            delete document.documentElement.dataset.atoms;
+            return;
+        }
+        return nativeAtoms();
+    }, []);
+
     useLayoutEffect(() => {
         const target = canvas.current;
-        if (!enabled || !target) return;
+        if (!enabled || !target || printOverride() === "off") return;
         let disposed = false;
         void (early ?? load()).then(({ startPrint }) => {
             if (disposed) return;
@@ -64,7 +78,13 @@ function PrintRuntime() {
             if (!link || link.origin !== location.origin || !link.pathname.startsWith("/case/") ||
                 link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
             event.preventDefault();
-            router.push(link.pathname + link.search + link.hash);
+            const current = new URLSearchParams(location.search);
+            const next = new URLSearchParams(link.search);
+            for (const key of ["print", "stats"]) {
+                if (current.has(key) && !next.has(key)) next.set(key, current.get(key)!);
+            }
+            const query = next.toString();
+            router.push(link.pathname + (query ? "?" + query : "") + link.hash);
         };
         document.addEventListener("click", openPoster);
         return () => document.removeEventListener("click", openPoster);

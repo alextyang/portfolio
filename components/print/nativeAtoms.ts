@@ -1,6 +1,7 @@
 import { timed } from "./printTiming";
 import { inkKey } from "./inkKey";
 import { actions, clearStates, imageURL, prepareStates, verified } from "./nativeStates";
+import { printOverride } from "./printMode";
 
 // The vertical marquee rotates a horizontal print through a quarter turn.
 function size(el: HTMLElement) {
@@ -12,7 +13,8 @@ type Entry = { generation: number; near: boolean; signature?: string };
 
 // Overlap the cold verification worker and first requests with hydration.
 // No proof is replaced here. The normal geometry and decode gates still run.
-if (typeof document !== "undefined" && document.documentElement.hasAttribute("data-atoms")) {
+if (typeof document !== "undefined" && document.documentElement.hasAttribute("data-atoms") &&
+    printOverride() !== "proof" && printOverride() !== "off") {
     const warm = new IntersectionObserver(records => {
         for (const { target, isIntersecting } of records) {
             if (!isIntersecting) continue;
@@ -31,6 +33,30 @@ export function nativeAtoms() {
     const entries = new Map<HTMLElement, Entry>();
     const events = new AbortController();
     const { signal } = events;
+    // Batch the initial above-the-fold ink atoms so the first screen crossfades
+    // smoothly in unison rather than popping block by block.
+    let initialDone = false;
+    const initialWaiting = new Set<HTMLElement>();
+    const initialQueue: Array<() => void> = [];
+    let initialTimer = 0;
+    const flushInitial = () => {
+        if (initialDone) return;
+        initialDone = true;
+        clearTimeout(initialTimer);
+        initialWaiting.clear();
+        const batch = initialQueue.splice(0);
+        if (batch.length && !signal.aborted) {
+            requestAnimationFrame(() => {
+                if (signal.aborted) return;
+                for (const apply of batch) apply();
+            });
+        }
+    };
+    const settleInitial = (el: HTMLElement) => {
+        if (initialDone) return;
+        initialWaiting.delete(el);
+        if (!initialWaiting.size) flushInitial();
+    };
     const reset = (el: HTMLElement) => {
         clearStates(el);
         delete el.dataset.inkReady;
@@ -39,23 +65,24 @@ export function nativeAtoms() {
     };
     async function check(el: HTMLElement): Promise<void> {
         const item = entries.get(el);
-        if (!item || !el.isConnected) return;
+        if (!item || !el.isConnected) { settleInitial(el); return; }
         const style = getComputedStyle(el);
         const image = style.getPropertyValue("--ink-image").trim();
         const [width, height, text] = style.getPropertyValue("--ink-box").trim().split(/\s+/);
         const { width: w, height: h } = size(el);
         const content = inkKey(el.textContent ?? "");
         const signature = [el.dataset.ink, image, w, h, content].join(" ");
-        if (signature === item.signature) return;
+        if (signature === item.signature) { settleInitial(el); return; }
         item.signature = signature;
         const token = ++item.generation;
         reset(el);
         const url = imageURL(image);
-        if (!w || !h || !item.near) { item.signature = undefined; return; }
+        if (!w || !h || !item.near) { item.signature = undefined; settleInitial(el); return; }
         const mismatch = () => {
             // Never turn an interaction into a live print job.
             if (token === item.generation && !signal.aborted && el.isConnected &&
                 !el.closest(actions) && !el.querySelector("a, .cursor-pointer")) el.dataset.inkMismatch = "";
+            settleInitial(el);
         };
         // Fractional line-height accumulation differs across layout engines.
         // A full line break or stale copy must never be hidden by older ink.
@@ -64,11 +91,11 @@ export function nativeAtoms() {
             return mismatch();
         }
         if (!await verified(url)) return mismatch();
-        if (token !== item.generation || signal.aborted || !el.isConnected) return;
+        if (token !== item.generation || signal.aborted || !el.isConnected) { settleInitial(el); return; }
         const ink = new Image();
         ink.src = url;
         try { await ink.decode(); } catch { return mismatch(); }
-        if (token !== item.generation || signal.aborted || !el.isConnected) return;
+        if (token !== item.generation || signal.aborted || !el.isConnected) { settleInitial(el); return; }
         const now = size(el);
         if (inkKey(el.textContent ?? "") !== content || now.width !== w || now.height !== h ||
             getComputedStyle(el).getPropertyValue("--ink-image").trim() !== image) {
@@ -77,9 +104,18 @@ export function nativeAtoms() {
         const pad = el.matches("ul,ol") ? 32 : 8;
         if (ink.naturalWidth === Math.round((Number(width) + pad) * 2) &&
             ink.naturalHeight === Math.round((Number(height) + 8) * 2)) {
-            el.dataset.inkReady = "baked";
-            prepareStates(el, ink.naturalWidth, ink.naturalHeight,
-                () => token === item.generation && !signal.aborted && el.isConnected);
+            const apply = () => {
+                if (token !== item.generation || signal.aborted || !el.isConnected) return;
+                el.dataset.inkReady = "baked";
+                prepareStates(el, ink.naturalWidth, ink.naturalHeight,
+                    () => token === item.generation && !signal.aborted && el.isConnected);
+            };
+            if (!initialDone && initialWaiting.has(el)) {
+                initialQueue.push(apply);
+                settleInitial(el);
+            } else {
+                apply();
+            }
         } else mismatch();
     }
 
@@ -125,11 +161,21 @@ export function nativeAtoms() {
             if (entries.has(el)) continue;
             const group = el.closest(".case-carousel");
             const warm = !!group && groups.get(group) === true;
+            if (!initialDone) {
+                const box = el.getBoundingClientRect();
+                if (box.width > 0 && box.height > 0 && box.top < innerHeight && box.bottom > 0) {
+                    initialWaiting.add(el);
+                }
+            }
             entries.set(el, { generation: 0, near: warm });
             if (warm) void check(el);
             if (group && !groups.has(group)) groups.set(group, false);
             near.observe(group ?? el);
             boxes.observe(el);
+        }
+        if (!initialDone) {
+            if (!initialWaiting.size) flushInitial();
+            else if (!initialTimer) initialTimer = window.setTimeout(flushInitial, 300);
         }
     }
     const mutations = new MutationObserver(timed("atom-changes", (records: MutationRecord[]) => {
@@ -149,6 +195,7 @@ export function nativeAtoms() {
     document.fonts.addEventListener("loadingdone", refresh, { signal });
     void document.fonts.ready.then(() => { if (!signal.aborted) scan(); });
     return () => {
+        clearTimeout(initialTimer);
         events.abort();
         mutations.disconnect();
         near.disconnect();

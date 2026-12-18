@@ -4,6 +4,18 @@ import { useSyncExternalStore } from "react";
 
 const change = "page-print-mode";
 
+export type PrintOverride = "gpu" | "gpu-main" | "cpu" | "proof" | "off" | null;
+
+// Explicit URL override (?print=gpu|gpu-main|cpu|no-gpu|proof|off) so every
+// rendering tier and fallback can be inspected directly in any browser.
+export function printOverride(): PrintOverride {
+    if (typeof location === "undefined") return null;
+    const value = new URLSearchParams(location.search).get("print");
+    if (value === "no-gpu" || value === "software" || value === "cpu") return "cpu";
+    if (value === "gpu" || value === "gpu-main" || value === "proof" || value === "off") return value;
+    return null;
+}
+
 function subscribe(onChange: () => void) {
     window.addEventListener(change, onChange);
     return () => window.removeEventListener(change, onChange);

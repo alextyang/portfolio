@@ -1,6 +1,7 @@
 import { timed } from "./printTiming";
 import { LiveFrame, type Frame, type Request, type Reply } from "./liveFrame";
 import { PrintGL, probe } from "./printGL";
+import { printOverride } from "./printMode";
 import paper from "./paper.webp";
 
 type Completion = (ms: number, isolated: boolean) => void;
@@ -16,7 +17,9 @@ export type Printer = {
 export async function openPrinter(canvas: HTMLCanvasElement, signal: AbortSignal,
     completed: Completion, demote: () => void): Promise<Printer | undefined> {
     const baking = process.env.NEXT_PUBLIC_BAKE_PRINT === "1";
-    if (!baking && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" &&
+    const override = baking ? null : printOverride();
+    if (override === "cpu" || override === "proof" || override === "off") return;
+    if (!baking && override !== "gpu-main" && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" &&
         typeof createImageBitmap === "function") {
         const result = await workerPrinter(signal, completed, demote).catch(() => null);
         // null = worker unavailable; undefined = software, never retry.

@@ -1,18 +1,18 @@
 /* First paint, scrolling and overscroll share a real document background.
    This is the decoded gain plane of paper.webp, not a second noise field. */
-html {
+html[data-print] {
   --print-paper: rgb(237, 238, 242);
   --media-paper: url("./paper-tile.webp");
   --proof: rgb(45 56 138);
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px repeat scroll;
 }
 
-html body {
+html[data-print] body {
   position: relative;
   background: transparent;
 }
 
-html:not([data-bake-ink]) body {
+html[data-print]:not([data-bake-ink]) body {
   --foreground: var(--proof);
   --text-copy: var(--proof);
   --text-heading: var(--proof);
@@ -21,6 +21,11 @@ html:not([data-bake-ink]) body {
   --border-color: rgb(45 56 138 / 18%);
   --underline-color-inline: rgb(45 56 138 / 52%);
   --background: var(--print-paper);
+}
+
+@keyframes ink-fade {
+  from { opacity: 0 }
+  to { opacity: 1 }
 }
 
 /* Print parked and alternate states in their real responsive boxes. */
@@ -78,12 +83,25 @@ html:not([data-bake-ink]) body {
 
 [data-page-print-overlay] [data-print-live] {
   z-index: 1;
+  animation: ink-fade 240ms ease-out;
 }
 
 /* The GL output is the background of the homepage, never a cover over
-   the DOM. When ready it already contains the panel blur and white tint. */
-body:has([data-home-page]) [data-page-print-overlay] { z-index: 0 }
+   the DOM. Keep the initial paint unified on paper, then gently fade in
+   the printed video and frosted panel together once the first frame is ready. */
+body:has([data-home-page]) [data-page-print-overlay] {
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 550ms ease;
+}
+body:has([data-home-page]) [data-page-print-overlay][data-video-ready] { opacity: 1 }
+body:has([data-home-page]) [data-page-print-overlay] [data-print-live] { animation: none }
 #page-content-container { z-index: 1 }
+/* Keep the panel visually seamless with paper on first paint without clearing
+   backdrop-filter or opacity, which PrintLayers.frost() reads on hardware GL. */
+html[data-print]:not([data-bake-ink]) [data-home-page] [data-print-glass][data-print-glass] {
+  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
+}
 [data-video-ready] ~ [data-home-page] [data-print-glass] { visibility: hidden }
 html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%) }
 [data-home-page]:has([data-print-glass].opacity-0) > .fixed,
@@ -129,6 +147,7 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
   overflow: hidden;
   background-image: var(--media-paper);
   background-size: 256px 256px;
+  animation: ink-fade 240ms ease-out;
 }
 
 [data-print-plate] > img,
@@ -231,22 +250,40 @@ html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(
 :is(ul,ol)[data-ink] { --ink-left: -28px }
 [data-ink="resume"], [data-ink="contact"] { --ink-top: -5px }
 
+[data-ink], [data-ink] * {
+  transition: color 240ms ease-out, border-color 240ms ease-out;
+}
+[data-ink] :is(svg,img),
+[data-ink] :is(svg,img) * {
+  transition: opacity 240ms ease-out;
+}
+
 [data-ink-ready]::before {
   content: "";
   position: absolute;
   inset: var(--ink-top) -4px -4px var(--ink-left);
   pointer-events: none;
   background: var(--live-ink, var(--ink-image)) 0 0 / 100% 100% no-repeat;
+  animation: ink-fade 240ms ease-out;
 }
 [data-ink-ready], [data-ink-ready] * {
   color: transparent !important;
   background-color: transparent !important;
   border-color: transparent !important;
   text-decoration-color: transparent !important;
-  -webkit-text-fill-color: transparent;
 }
 [data-ink-ready] :is(svg,img) { opacity: 0 !important }
 [data-ink-ready] :is(svg,img) * { opacity: 0 !important }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ink], [data-ink] *, [data-ink-ready]::before,
+  [data-print-plate], [data-page-print-overlay],
+  [data-page-print-overlay] [data-print-live],
+  [data-home-page] [data-print-glass] {
+    animation: none !important;
+    transition: none !important;
+  }
+}
 
 ::selection { background-color: rgb(45 56 138 / 24%) }
 

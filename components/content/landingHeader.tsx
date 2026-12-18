@@ -39,7 +39,7 @@ export default function LandingHeader({
         <div className="relative max-w-(--page-width) w-full bg-white/0">
             <div className="block px-4 md:px-0">
                 <h2 data-ink="name">Alexander Yang</h2>
-                <div className={"overflow-hidden " + introTransitionClass + " " + (showSubPagePanel ? "max-h-0 opacity-0 -mb-px" : "max-h-[36rem] sm:max-h-64 opacity-100")}>
+                <div className={"overflow-hidden " + introTransitionClass + " " + (showSubPagePanel ? "max-h-0 opacity-0 -mb-px" : "max-h-56 sm:max-h-32 opacity-100")}>
                     <p>
                         <span className="block" data-ink="intro-prefix">Hi! I&apos;m a full-stack developer using TypeScript and Next.js to build{" "}</span>
                         <WritingText texts={[
@@ -68,7 +68,7 @@ export default function LandingHeader({
                 </p>
             </div>
 
-            <div className={"relative overflow-hidden px-4 md:px-0 " + stackedPanelTransitionClass + " " + ((subPage === 'resume' || subPage === 'contact') ? 'mt-5 max-h-[140rem] sm:max-h-[84rem] opacity-100' : 'mt-0 max-h-0 opacity-0')}>
+            <div className={"relative overflow-hidden px-4 md:px-0 " + stackedPanelTransitionClass + " " + ((subPage === 'resume' || subPage === 'contact') ? 'mt-5 max-h-[90rem] sm:max-h-[56rem] opacity-100' : 'mt-0 max-h-0 opacity-0')}>
                 <div className={panelOpacityTransitionClass + " " + (subPage === 'resume' ? 'opacity-100 delay-75' : 'opacity-0 absolute inset-0 pointer-events-none')}>
                     <div data-ink={subPage === "resume" ? "resume" : undefined} className="border-t border-black/12 py-5">
                         <div className="flex flex-col sm:flex-row items-start justify-between gap-4 sm:gap-6">
