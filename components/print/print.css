@@ -129,12 +129,17 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
   z-index: auto;
   background: white;
 }
-[data-print-halftone-screen] {
+[data-print-halftone-dodge] {
   position: absolute;
   inset: 0;
-  background: url("./halftone-screen.webp") 0 0 / 128px 128px repeat;
-  mix-blend-mode: overlay;
-  opacity: 1;
+  background: url("./halftone-dodge.webp") 0 0 / 128px 128px repeat;
+  mix-blend-mode: color-dodge;
+}
+[data-print-halftone-burn] {
+  position: absolute;
+  inset: 0;
+  background: url("./halftone-burn.webp") 0 0 / 128px 128px repeat;
+  mix-blend-mode: color-burn;
 }
 [data-print-movie-ink] {
   position: absolute;
@@ -150,29 +155,14 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 }
 
 /* On the unified zero-WebGL primary path, Tailwind's backdrop-blur-lg provides
-   native frosted glass (16px blur), topped with translucent paper tint + static
-   halftone and speckled paper grain so glass & print grain cover the panel. */
+   native frosted glass (16px blur). Keep zero mix-blend-mode and zero
+   overflow:hidden on this element so Chrome and Safari blur the live video
+   cleanly behind it, while layering transparent-alpha riso paper speckles
+   directly in the background stack so print grain covers the frosted panel. */
 html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass] {
-  background: rgb(237 238 242 / 76%);
-  overflow: hidden;
-}
-html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass]::before,
-html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: inherit;
-}
-html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass]::before {
-  background: url("./halftone-screen.webp") 0 0 / 128px 128px repeat;
-  mix-blend-mode: overlay;
-  opacity: 0.35;
-}
-html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass]::after {
-  background: var(--media-paper) 0 0 / 256px 256px repeat;
-  mix-blend-mode: multiply;
-  opacity: 0.9;
+  background:
+    url("./paper-specks.webp") 0 0 / 256px 256px repeat,
+    rgb(237 238 242 / 76%);
 }
 
 /* The native keyline surrounds this rounded interior.
@@ -515,5 +505,5 @@ html[data-print]:not([data-bake-ink]) .mantine-Tooltip-tooltip {
 }
 
 html[data-print]:not([data-bake-ink]) a[data-print-src]:hover::after {
-  background: rgb(45 56 138 / 7%) url("./halftone-screen.webp") 0 0 / 128px 128px repeat !important;
+  background: rgb(45 56 138 / 6%) !important;
 }

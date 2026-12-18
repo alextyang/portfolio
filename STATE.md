@@ -6,13 +6,16 @@
   Optional main-thread WebGL shaders remain available via `?print=gpu` / `?print=gpu-main` (and
   offline `NEXT_PUBLIC_BAKE_PRINT=1` ink baking); the slow `OffscreenCanvas` worker path is retired.
   URL overrides (`?print=gpu|gpu-main|cpu|no-gpu|proof|off`) are preserved across internal links.
-- **Homepage pre-toned video + frosted glass:** The homepage plays the pre-toned grayscale master
-  `https://assets.alexya.ng/about/about-loop-tone-900p-v2.mp4` (`scripts/plate-tone.c`, 1600×900,
-  30 fps, 3,984 frames, 132.8 s, exact V2 chapter keyframes) under a filter-free Safari-safe blend
-  stack (`overlay` static halftone grain, `screen` riso blue, `multiply` speckled `paper-tile.webp`).
+- **Homepage full-bitrate video + crisp halftone + frosted glass:** The homepage plays the
+  original full-bitrate grayscale master `https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4`
+  (250 MB, 1600×900, 30 fps, 3,984 frames, 132.8 s, exact V2 chapter keyframes) under a filter-free
+  Safari-safe blend stack (`color-dodge` inverted `plate.ts` threshold `halftone-dodge.webp` +
+  `color-burn` dot-snap `halftone-burn.webp` + `screen` riso blue + `multiply` speckled
+  `paper-tile.webp`, baked by `scripts/bake-halftone-tiles.mjs`).
   The frosted foreground panel uses native CSS `backdrop-blur-lg` (`blur(16px)` via Tailwind on
-  `GlassBackground` under `html[data-print]`) plus translucent paper tint, static halftone grain,
-  and speckled `paper-tile.webp`, working identically in Chrome and Safari with zero WebGL.
+  `GlassBackground` under `html[data-print]`) layered with transparent-alpha `paper-specks.webp`
+  and `rgb(237 238 242 / 76%)` (zero `mix-blend-mode` on the glass element so `backdrop-filter`
+  blurs the live video cleanly in both Chrome and Safari).
 - **Universal case media plates & dynamic UI:** `NativeMedia`, `PageMirror.resting()`, and
   `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
   arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.
