@@ -4,9 +4,9 @@ import { type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import BackgroundVideoLoop from "./bgVideoLoop";
 
-// Play the smooth grayscale master through CSS ink + static paper texture
-// (see [data-print-movie] in print.css). Keeping grain in a static texture
-// avoids H.264 halftone compression artifacts and scales cleanly on resize.
+// Play the smooth grayscale master through a static periodic halftone screen
+// + pure CSS contrast/screen/multiply compositing (no SVG video filter, which
+// macOS Safari ignores on hardware-decoded video layers, and no WebGL).
 const source = "https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4";
 const chapters = [0, 18, 30.767, 44.667, 55.867, 85.867, 101.4, 119.867];
 
@@ -15,7 +15,12 @@ export default function PrintedHomeVideo(props: Omit<ComponentProps<typeof Backg
     // pass through WebGL.
     return createPortal(
         <div data-print-movie={props.visible ? "visible" : "hidden"} aria-hidden="true">
-            <BackgroundVideoLoop {...props} chapterStarts={chapters} source={source} />
+            <div data-print-movie-stage="">
+                <div data-print-movie-halftone="">
+                    <BackgroundVideoLoop {...props} chapterStarts={chapters} source={source} />
+                    <div data-print-halftone-screen="" />
+                </div>
+            </div>
         </div>,
         document.body,
     );
