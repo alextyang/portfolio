@@ -134,7 +134,7 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
   inset: 0;
   background: url("./halftone-screen.webp") 0 0 / 128px 128px repeat;
   mix-blend-mode: overlay;
-  opacity: 0.78;
+  opacity: 1;
 }
 [data-print-movie-ink] {
   position: absolute;
@@ -150,11 +150,33 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 }
 
 /* Printing a translucent white fill over white and then compositing it
-   over blue ink turns the panel too dark. Print the frosted tint itself.
-   Native playback has no blur, so the tint is opaque: no movie shows through. */
-[data-print-foreground] [data-print-glass][data-print-glass] {
-  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
-  backdrop-filter: none;
+   over blue ink turns the panel too dark. On native/no-GPU playback, use
+   native CSS frosted glass (backdrop-filter: blur(16px)) topped with the
+   printed paper + subtle halftone grain so the glass material and print
+   texture carry across the panel without WebGL. */
+html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass] {
+  background: rgb(237 238 242 / 78%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  overflow: hidden;
+}
+html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass]::before,
+html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass]::before {
+  background: url("./halftone-screen.webp") 0 0 / 128px 128px repeat;
+  mix-blend-mode: overlay;
+  opacity: 0.35;
+}
+html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass]::after {
+  background: var(--media-paper) 0 0 / 256px 256px repeat;
+  mix-blend-mode: multiply;
+  opacity: 0.9;
 }
 
 /* The native keyline surrounds this rounded interior.
