@@ -108,11 +108,12 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 [data-print-movie="hidden"] { visibility: hidden }
 
 /* Keep the native player outside the source document's stacking context.
-   Play smooth grayscale footage through a static periodic halftone screen
-   (opacity: 0.5 averages V and 1-threshold -> 0.5 + 0.5*(V - threshold)),
-   thresholded via standard CSS contrast(), tinted to riso blue with screen,
-   and multiplied into paper-tile.webp. Pure CSS (no SVG video filter) so
-   macOS Safari hardware video layers render crisp blue halftone dots. */
+   Play smooth grayscale footage with ZERO CSS filters on <video> or any
+   ancestor (macOS Safari hardware AVFoundation layers break out of filtered
+   groups), then composite three flat sibling layers on top:
+   1. static halftone/risograph grain (overlay)
+   2. risograph blue ink tint (screen)
+   3. document paper texture (multiply) */
 [data-print-movie] {
   pointer-events: none;
   overflow: hidden;
@@ -120,42 +121,32 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
   inset: 0;
   z-index: 0;
   isolation: isolate;
-  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
-}
-[data-print-movie-stage] {
-  position: absolute;
-  inset: 0;
-  isolation: isolate;
-  mix-blend-mode: multiply;
-}
-[data-print-movie-stage]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: rgb(52 65 152);
-  mix-blend-mode: screen;
-}
-[data-print-movie-halftone] {
-  position: absolute;
-  inset: 0;
-  isolation: isolate;
   background: white;
-  filter: contrast(12);
 }
-[data-print-movie-halftone] > div:first-child {
+[data-print-movie] > div:first-child {
   position: absolute;
   inset: 0;
   z-index: auto;
   background: white;
 }
-[data-print-movie] video {
-  filter: contrast(1.45) brightness(0.95);
-}
 [data-print-halftone-screen] {
   position: absolute;
   inset: 0;
   background: url("./halftone-screen.webp") 0 0 / 128px 128px repeat;
-  opacity: 0.5;
+  mix-blend-mode: overlay;
+  opacity: 0.78;
+}
+[data-print-movie-ink] {
+  position: absolute;
+  inset: 0;
+  background: rgb(45 56 138);
+  mix-blend-mode: screen;
+}
+[data-print-movie-paper] {
+  position: absolute;
+  inset: 0;
+  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
+  mix-blend-mode: multiply;
 }
 
 /* Printing a translucent white fill over white and then compositing it
