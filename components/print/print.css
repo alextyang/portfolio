@@ -479,19 +479,20 @@ html[data-print]:not([data-bake-ink]) .case-video-time-ink {
   display: inline-flex;
   align-items: center;
   height: 18px;
+  opacity: 0.78;
 }
 .ink-clock-glyph {
   display: inline-block;
   width: 8.5px;
   height: 18px;
   background-image: url("./clock-glyphs.webp");
-  background-size: 144px 18px;
-  background-position: calc(var(--g) * -12px - 1.75px) 0;
+  background-size: 144px 72px;
+  background-position: calc(var(--g) * -12px - 1.75px) calc(var(--v, 0) * -18px);
   background-repeat: no-repeat;
 }
 .ink-clock-glyph.is-colon {
   width: 4.5px;
-  background-position: calc(var(--g) * -12px - 3.75px) 0;
+  background-position: calc(var(--g) * -12px - 3.75px) calc(var(--v, 0) * -18px);
 }
 
 html[data-print]:not([data-bake-ink]) .case-video-rail {

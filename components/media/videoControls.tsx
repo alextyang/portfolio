@@ -17,7 +17,13 @@ function clock(time: number) {
 
 const CLOCK_GLYPHS = "0123456789:\u2013";
 
-function PrintedClock({ value }: { value: string }) {
+function hashSeed(text: string) {
+    let h = 0;
+    for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+    return Math.abs(h);
+}
+
+function PrintedClock({ value, seed }: { value: string; seed: number }) {
     return (
         <span className="case-video-time" aria-label={value}>
             <span className="case-video-time-plain">{value}</span>
@@ -25,11 +31,14 @@ function PrintedClock({ value }: { value: string }) {
                 {Array.from(value, (ch, idx) => {
                     const g = CLOCK_GLYPHS.indexOf(ch);
                     if (g < 0) return <span key={idx}>{ch}</span>;
+                    // Distinct variant (0..3) per position, clock slot, and player
+                    // without flickering stationary digits as seconds advance.
+                    const v = (seed + idx * 3) & 3;
                     return (
                         <span
                             key={idx}
                             className={ch === ":" ? "ink-clock-glyph is-colon" : "ink-clock-glyph"}
-                            style={{ "--g": g } as CSSProperties}
+                            style={{ "--g": g, "--v": v } as CSSProperties}
                         />
                     );
                 })}
@@ -83,6 +92,7 @@ export function VideoControls({ video, controls, toggle, seek, restart, classNam
     const action = `${paused ? "Play" : "Pause"} ${subject}`;
     const elapsed = clock(time), total = duration ? clock(duration) : "–:––";
     const progress = duration ? Math.min(time / duration, 1) : 0;
+    const playerSeed = hashSeed(controls);
 
     // A typeset line, like the caption: state word, elapsed, a hairline
     // timeline and the length. No boxes; the frame stays the only outline.
@@ -100,7 +110,7 @@ export function VideoControls({ video, controls, toggle, seek, restart, classNam
                     </span>
                 ))}
             </button>
-            <PrintedClock value={elapsed} />
+            <PrintedClock value={elapsed} seed={playerSeed} />
             <div className="case-video-seek" data-ink-action="">
                 <div className="case-video-rail" style={{ "--progress": progress } as CSSProperties}>
                     <span />
@@ -114,7 +124,7 @@ export function VideoControls({ video, controls, toggle, seek, restart, classNam
                         seek(next);
                     }} />
             </div>
-            <PrintedClock value={total} />
+            <PrintedClock value={total} seed={playerSeed + 1} />
             {restart && (
                 <button data-ink-action="" type="button" className="case-video-restart" onClick={restart} aria-controls={controls}
                     aria-label="Restart both videos">
