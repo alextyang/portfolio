@@ -296,12 +296,14 @@
     "T-09"
    ],
    "review_required": true,
-   "status": "in_progress",
+   "status": "verified",
    "worker_id": "w-17aad705",
-   "verified_sha": null,
-   "verified_by": null,
+   "verified_sha": "42f63d7547754a6796b15025a28f5631a8f9d5cf",
+   "verified_by": "ops spec reconcile",
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:15:06.925524Z"
+   "updated_at": "2026-12-19T09:10:49.843754Z",
+   "verified_at": "2026-12-19T09:10:49.843754Z",
+   "reconciled_reason": "Merged to main, Production deploy 8684631588 succeeded; combined build checked in Chromium (print audit 0 unprinted on /, /case/emails, /case/cache; plain glyph only; toggle on/off) and MacBook Safari (print page loads, scrolls, toggles)"
   },
   {
    "id": "T-11",
@@ -327,12 +329,14 @@
     "T-04"
    ],
    "review_required": true,
-   "status": "in_progress",
+   "status": "verified",
    "worker_id": "w-b24cd167",
-   "verified_sha": null,
-   "verified_by": null,
+   "verified_sha": "2a4271c36e60faa688dc6a0babfa313492bf62de",
+   "verified_by": "ops spec reconcile",
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:43:26.854082Z"
+   "updated_at": "2026-12-19T09:10:50.267927Z",
+   "verified_at": "2026-12-19T09:10:50.267927Z",
+   "reconciled_reason": "Merged to main, Production deploy 8684631588 succeeded; combined build checked in Chromium (print audit 0 unprinted on /, /case/emails, /case/cache; plain glyph only; toggle on/off) and MacBook Safari (print page loads, scrolls, toggles)"
   },
   {
    "id": "T-12",
@@ -359,11 +363,14 @@
     "T-10"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "d256a43f6edcaaa4312e02cd62f814ce8d38d409",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:10:50.676764Z",
+   "verified_at": "2026-12-19T09:10:50.676764Z",
+   "reconciled_reason": "Merged to main, Production deploy 8684631588 succeeded; combined build checked in Chromium (print audit 0 unprinted on /, /case/emails, /case/cache; plain glyph only; toggle on/off) and MacBook Safari (print page loads, scrolls, toggles)"
   },
   {
    "id": "T-13",
@@ -387,11 +394,14 @@
     "T-11"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "a42fbe33111e3bd678bd09d7d03a91c61a7dbe85",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:10:51.066832Z",
+   "verified_at": "2026-12-19T09:10:51.066832Z",
+   "reconciled_reason": "Merged to main, Production deploy 8684631588 succeeded; combined build checked in Chromium (print audit 0 unprinted on /, /case/emails, /case/cache; plain glyph only; toggle on/off) and MacBook Safari (print page loads, scrolls, toggles)"
   },
   {
    "id": "T-14",
@@ -417,11 +427,14 @@
     "T-13"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "5633199407da33276fd193f6973109ad4905f88c",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:10:51.421725Z",
+   "verified_at": "2026-12-19T09:10:51.421725Z",
+   "reconciled_reason": "Merged to main, Production deploy 8684631588 succeeded; combined build checked in Chromium (print audit 0 unprinted on /, /case/emails, /case/cache; plain glyph only; toggle on/off) and MacBook Safari (print page loads, scrolls, toggles)"
   },
   {
    "id": "T-15",
@@ -452,7 +465,7 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:48:25.529093Z"
+   "updated_at": "2026-12-19T09:06:04.150494Z"
   },
   {
    "id": "T-16",
@@ -587,11 +600,14 @@
     "T-14"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "c0aafd3eabfc1438f42f1325a65193bf330bf1c1",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:10:51.862490Z",
+   "verified_at": "2026-12-19T09:10:51.862490Z",
+   "reconciled_reason": "Merged to main, Production deploy 8684631588 succeeded; combined build checked in Chromium (print audit 0 unprinted on /, /case/emails, /case/cache; plain glyph only; toggle on/off) and MacBook Safari (print page loads, scrolls, toggles)"
   },
   {
    "id": "T-21",
@@ -728,11 +744,14 @@
     "T-15"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "fa89bb8fdbd5c420defb89a42396f8def45f28b9",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:10:52.329769Z",
+   "verified_at": "2026-12-19T09:10:52.329769Z",
+   "reconciled_reason": "Merged to main, Production deploy 8684631588 succeeded; combined build checked in Chromium (print audit 0 unprinted on /, /case/emails, /case/cache; plain glyph only; toggle on/off) and MacBook Safari (print page loads, scrolls, toggles)"
   },
   {
    "id": "T-26",
@@ -879,5 +898,5 @@
    "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
   }
  ],
- "updated_at": 1797670140.131
+ "updated_at": 1797671498.326
 }

@@ -29,19 +29,19 @@
 - [x] **T-09**: Homepage poster glyph shader (Alex): restore GlyphImageHoverNoiseMesh on the homepage posters in plain mode, printed live underneath the print shader in print mode (`status=verified | role=implementer | sha=5a147dcbac | verification=reconciled | worker=w-02e032a9`)
   - spec_refs: product/spec.md#homepage-poster-glyph-shader
   - allow_paths: components/**, AGENTS.md, STATE.md, docs/reports/**
-- [ ] **T-10**: Glyph shader plain-only and smooth print/page transitions (Alex): no glyph in print mode; crossfade print toggle and page navigation (`status=in_progress | role=implementer | worker=w-17aad705`)
+- [x] **T-10**: Glyph shader plain-only and smooth print/page transitions (Alex): no glyph in print mode; crossfade print toggle and page navigation (`status=verified | role=implementer | sha=42f63d7547 | verification=reconciled | worker=w-17aad705`)
   - spec_refs: product/spec.md#smooth-transitions, product/spec.md#homepage-poster-glyph-shader
   - allow_paths: components/**, app/layout.tsx, app/template.tsx, STATE.md, docs/reports/**, AGENTS.md
-- [ ] **T-11**: Plain-mode type and tone (Alex): undo print-motivated weight/darkness increases outside print mode (`status=in_progress | role=implementer | worker=w-b24cd167`)
+- [x] **T-11**: Plain-mode type and tone (Alex): undo print-motivated weight/darkness increases outside print mode (`status=verified | role=implementer | sha=2a4271c36e | verification=reconciled | worker=w-b24cd167`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, components/**, content/**, app/**/*.tsx, STATE.md, docs/reports/**
-- [ ] **T-12**: Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files; no overscroll rubber-band on any page (`status=pending | role=implementer`)
+- [x] **T-12**: Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files; no overscroll rubber-band on any page (`status=verified | role=implementer | sha=d256a43f6e | verification=reconciled`)
   - spec_refs: product/spec.md#everything-through-the-shader, product/spec.md#no-overscroll-bounce
   - allow_paths: components/**, content/**, app/globals.css, app/layout.tsx, STATE.md, docs/reports/**
-- [ ] **T-13**: Plain-mode posters (Alex): transparent poster white, hover outline instead of hover background, tighter gap above the poster info stack (`status=pending | role=implementer`)
+- [x] **T-13**: Plain-mode posters (Alex): transparent poster white, hover outline instead of hover background, tighter gap above the poster info stack (`status=verified | role=implementer | sha=a42fbe3311 | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: components/**, app/globals.css, STATE.md, docs/reports/**
-- [ ] **T-14**: Plain-mode lines (Alex): remove lines added or made solid for print mode, outside print mode (`status=pending | role=implementer`)
+- [x] **T-14**: Plain-mode lines (Alex): remove lines added or made solid for print mode, outside print mode (`status=verified | role=implementer | sha=5633199407 | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, app/**/*.tsx, components/**, content/**, STATE.md, docs/reports/**
 - [ ] **T-15**: Plain-mode charts (Alex): contemporary, sleek, readable chart style with meaningful colour outside print mode; stat-led subheader for each Emails results chart section in both modes (`status=in_progress | role=implementer | worker=w-da88ae38`)
@@ -59,7 +59,7 @@
 - [ ] **T-19**: Tabs for the Emails Pages 1-3 carousel (Alex): a tab row at the top of the section in both modes, alongside the side bumpers (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-charts
   - allow_paths: components/**, content/**, app/globals.css, STATE.md, docs/reports/**
-- [ ] **T-20**: More space above first- and second-level headings (Alex), both modes (`status=pending | role=implementer`)
+- [x] **T-20**: More space above first- and second-level headings (Alex), both modes (`status=verified | role=implementer | sha=c0aafd3eab | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, STATE.md, docs/reports/**
 - [x] **T-21**: Rename the Emails section 'Turning Manual to Automagically' to 'Crafting a Wizard' (Alex) (`status=verified | role=implementer | sha=a4ac00428a | verification=reconciled | worker=w-896aa7ba`)
@@ -74,7 +74,7 @@
 - [x] **T-24**: Remove the intro paragraph under the Emails 'Crafting a Wizard' heading (Alex) (`status=verified | role=implementer | sha=b9372476cf | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, STATE.md
-- [ ] **T-25**: Calmer spacing in the Emails Results section (Alex), both modes (`status=pending | role=implementer`)
+- [x] **T-25**: Calmer spacing in the Emails Results section (Alex), both modes (`status=verified | role=implementer | sha=fa89bb8fdb | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-charts
   - allow_paths: app/globals.css, content/**, STATE.md, docs/reports/**
 - [ ] **T-26**: Emails tool collage behind a collapsed disclosure (Alex), both modes; videos load only when opened (`status=pending | role=implementer`)
