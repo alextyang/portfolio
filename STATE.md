@@ -1,12 +1,25 @@
 # Portfolio state
 
 - Production is https://alexya.ng, deployed by Vercel from `main` and fronted by Cloudflare.
-- **Unified zero-WebGL primary path (current default):** Every visitor now renders on one
-  zero-WebGL / no-shader path (`data-print="1"`, `data-print-gl="software"`, zero WebGL contexts).
-  Optional main-thread WebGL shaders remain available via `?print=gpu` / `?print=gpu-main` (and
-  offline `NEXT_PUBLIC_BAKE_PRINT=1` ink baking); the slow `OffscreenCanvas` worker path is retired.
-  URL overrides (`?print=gpu|gpu-main|cpu|no-gpu|proof|off`) are preserved across internal links.
-- **Homepage video + halftone + frosted glass:** The homepage plays the grayscale master
+- **Plain default (current default):** Every page renders as the plain, unfiltered site by default:
+  server HTML emits no `data-print` and no `data-atoms` on `<html>` (pages stay static), with no
+  preconnect to the print asset host, no `printEngine` import, no WebGL context, and no atom image
+  requests. Print mode is opt-in via `?print=` URL parameters (`components/print/printMode.ts`):
+  - no param or `?print=off` → plain.
+  - `?print=on` or `?print=baked` → today's zero-WebGL prebaked print (`data-print="1"`,
+    `data-print-gl="software"`, `data-atoms` when the server's cached `inkAvailable()` probe exposes
+    `data-atoms-available`).
+  - `?print=gpu` / `?print=gpu-main` → optional main-thread WebGL shaders (with offline
+    `NEXT_PUBLIC_BAKE_PRINT=1` ink baking); `?print=cpu` / `?print=no-gpu` / `?print=software` →
+    zero-WebGL prebaked print; `?print=proof` → DOM proof without atoms.
+  - A tiny inline `<head>` script applies the matching `data-print` attributes before first paint
+    when a `?print=` opt-in param is present; `print` and `stats` params carry across internal links.
+- **Plain homepage video + posters:** Plain mode plays the colour master
+  `https://assets.alexya.ng/about/about-loop-v2.mp4` behind the 90% white panel. While the video
+  loads and seeks to its random chapter start, `BackgroundVideoLoop` shows a statically imported
+  WebP still for that chapter from `components/media/homePosters/` (served from `/_next/static/media/`,
+  desktop 1600w and phone 960w, all 8 chapters, each under 80 KB).
+- **Prebaked print homepage video + halftone + frosted glass (`?print=on|baked|cpu`):** The homepage plays the grayscale master
   `https://assets.alexya.ng/about/about-loop-print-900p-v3.mp4` (v2 frames with a luma-only 3×3
   unsharp mask so dark areas keep shading; x264 slow/film CRF 16, 18.3 Mbps, 303.8 MB, 1600×900,
   30 fps, 3,984 frames, 132.8 s, v2's 69 keyframes forced). It sits under a filter-free Safari-safe
@@ -96,7 +109,8 @@
     WebKit rejected the 5K AVC decode test. Phone playback starts on the street or at the stream;
     desktop playback starts on the street. Only those entries have a clean nearby AVC seek point.
     Both play the full loop.
-  - Only when explicitly outside print mode: plain colour `https://assets.alexya.ng/about/about-loop-v2.mp4`.
+  - In plain mode (the default): plain colour `https://assets.alexya.ng/about/about-loop-v2.mp4`
+    with matching per-chapter WebP poster stills from `components/media/homePosters/`.
     Live and colour players choose among all eight chapter starts. The street dissolves directly
     into the lake sunrise. There is no fireplace or aspen sequence (3,984 frames, 30 fps, 132.8 s).
 

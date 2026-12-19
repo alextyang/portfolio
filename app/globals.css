@@ -365,7 +365,7 @@ code {
   background: currentColor;
 }
 
-.case-video-seek:has(:focus-visible) { outline: 1px solid var(--proof) }
+.case-video-seek:has(:focus-visible) { outline: 1px solid var(--proof, var(--text-copy)) }
 
 .case-portrait {
   max-width: var(--media-measure);

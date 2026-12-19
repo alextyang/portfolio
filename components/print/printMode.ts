@@ -4,16 +4,32 @@ import { useSyncExternalStore } from "react";
 
 const change = "page-print-mode";
 
-export type PrintOverride = "gpu" | "gpu-main" | "cpu" | "proof" | "off" | null;
+export type PrintOverride = "on" | "baked" | "gpu" | "gpu-main" | "cpu" | "proof" | "off" | null;
 
-// Explicit URL override (?print=gpu|gpu-main|cpu|no-gpu|proof|off) so every
-// rendering tier and fallback can be inspected directly in any browser.
+// Explicit URL override (?print=on|baked|gpu|gpu-main|cpu|no-gpu|software|proof|off).
 export function printOverride(): PrintOverride {
     if (typeof location === "undefined") return null;
     const value = new URLSearchParams(location.search).get("print");
     if (value === "no-gpu" || value === "software" || value === "cpu") return "cpu";
-    if (value === "gpu" || value === "gpu-main" || value === "proof" || value === "off") return value;
+    if (
+        value === "on" ||
+        value === "baked" ||
+        value === "gpu" ||
+        value === "gpu-main" ||
+        value === "proof" ||
+        value === "off"
+    ) {
+        return value;
+    }
     return null;
+}
+
+// Single source of truth for whether print mode should be active.
+// T-03 will consult the saved localStorage choice when printOverride() is null.
+export function printRequested(): boolean {
+    if (process.env.NEXT_PUBLIC_BAKE_PRINT === "1") return true;
+    const override = printOverride();
+    return override !== null && override !== "off";
 }
 
 function subscribe(onChange: () => void) {
@@ -21,15 +37,45 @@ function subscribe(onChange: () => void) {
     return () => window.removeEventListener(change, onChange);
 }
 
-export function setPrintMode(enabled: boolean) {
+type Renderer = "hardware" | "software";
+
+export function setPrintMode(enabled: boolean, options?: { renderer?: Renderer; atoms?: boolean }) {
     const root = document.documentElement;
-    if (enabled === root.hasAttribute("data-print")) return;
-    if (enabled) root.dataset.print = "1";
-    else {
-        delete root.dataset.print;
-        delete root.dataset.printGl;
+    let changed = false;
+
+    if (enabled) {
+        if (!root.hasAttribute("data-print")) {
+            root.dataset.print = "1";
+            changed = true;
+        }
+        const wantsAtoms = options?.atoms ?? (printOverride() !== "proof" && root.hasAttribute("data-atoms-available"));
+        if (wantsAtoms && !root.hasAttribute("data-atoms")) {
+            root.dataset.atoms = "";
+            changed = true;
+        } else if (!wantsAtoms && root.hasAttribute("data-atoms")) {
+            delete root.dataset.atoms;
+            changed = true;
+        }
+        if (options?.renderer && root.dataset.printGl !== options.renderer) {
+            root.dataset.printGl = options.renderer;
+            changed = true;
+        }
+    } else {
+        if (root.hasAttribute("data-print")) {
+            delete root.dataset.print;
+            changed = true;
+        }
+        if (root.hasAttribute("data-print-gl")) {
+            delete root.dataset.printGl;
+            changed = true;
+        }
+        if (root.hasAttribute("data-atoms")) {
+            delete root.dataset.atoms;
+            changed = true;
+        }
     }
-    window.dispatchEvent(new Event(change));
+
+    if (changed) window.dispatchEvent(new Event(change));
 }
 
 // Print mode and live hardware availability are independent. A failed or
@@ -38,12 +84,10 @@ export function usePagePrintMode() {
     return useSyncExternalStore(
         subscribe,
         () => document.documentElement.hasAttribute("data-print"),
-        // Do not even import the poster WebGL scene until hydration resolves.
+        // Wait for hydration so plain and ?print=on both avoid mismatches.
         () => null,
     );
 }
-
-type Renderer = "hardware" | "software";
 
 export function setPrintRenderer(renderer: Renderer) {
     const root = document.documentElement;

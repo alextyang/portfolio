@@ -80,6 +80,7 @@ export default function HomePageClient({
                     source={renderer === "off" ? videoModeColorSource : videoModePrintSource}
                     chapterStarts={videoModeChapterStarts}
                     visible={isVideoMode}
+                    showPoster={renderer === "off"}
                 />
             )}
 

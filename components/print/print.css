@@ -294,24 +294,24 @@ html[data-print-gl] [data-case-page] .case-video-colour::after {
   filter: grayscale(1) url(#case-print-ink);
 }
 
-html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }
+html[data-print]:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }
 
 /* Exactly one print per semantic block. Preserve all original line boxes,
    list markers, links, copy and native selection. The backing extends past
    the border box by the kernel gutter used by printAtom(). */
-[data-ink]:not([data-ink="video-playhead"]) { position: relative }
-[data-ink] {
+html[data-print] [data-ink]:not([data-ink="video-playhead"]) { position: relative }
+html[data-print] [data-ink] {
   --ink-left: -4px;
   --ink-top: -4px;
 }
-:is(ul,ol)[data-ink] { --ink-left: -28px }
-[data-ink="resume"], [data-ink="contact"] { --ink-top: -5px }
+html[data-print] :is(ul,ol)[data-ink] { --ink-left: -28px }
+html[data-print] [data-ink="resume"], html[data-print] [data-ink="contact"] { --ink-top: -5px }
 
-[data-ink], [data-ink] * {
+html[data-print] [data-ink], html[data-print] [data-ink] * {
   transition: color 240ms ease-out, border-color 240ms ease-out;
 }
-[data-ink] :is(svg,img),
-[data-ink] :is(svg,img) * {
+html[data-print] [data-ink] :is(svg,img),
+html[data-print] [data-ink] :is(svg,img) * {
   transition: opacity 240ms ease-out;
 }
 
@@ -342,7 +342,7 @@ html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(
   }
 }
 
-::selection { background-color: rgb(45 56 138 / 24%) }
+html[data-print] ::selection { background-color: rgb(45 56 138 / 24%) }
 
 /* A disabled script cannot observe a failed image. Composite over proof
    rather than ever leaving a link preview or a missing file blank. */
@@ -360,13 +360,13 @@ html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(
 /* The focus ring stays native and independent of the print. A failed
    alternate keeps the normal ink plus the same proof emphasis. */
 .ink-tab { display: block }
-:is([data-ink-action], .mantine-SegmentedControl-label, [data-ink] a, [data-ink] .cursor-pointer):focus-visible {
+html[data-print] :is([data-ink-action], .mantine-SegmentedControl-label, [data-ink] a, [data-ink] .cursor-pointer):focus-visible {
   outline: 2px solid var(--proof);
   outline-offset: 3px;
 }
-:is([data-ink-action], .mantine-SegmentedControl-label):is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) [data-ink]:not([data-print-poster], [data-ink="video-playhead"]),
-.mantine-SegmentedControl-control:has(input:focus-visible) .ink-tab,
-[data-ink] :is(a, .cursor-pointer):is(:hover, :focus-visible, [data-force-ink]) {
+html[data-print] :is([data-ink-action], .mantine-SegmentedControl-label):is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) [data-ink]:not([data-print-poster], [data-ink="video-playhead"]),
+html[data-print] .mantine-SegmentedControl-control:has(input:focus-visible) .ink-tab,
+html[data-print] [data-ink] :is(a, .cursor-pointer):is(:hover, :focus-visible, [data-force-ink]) {
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-thickness: 1.5px;
@@ -384,8 +384,8 @@ html:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(
   inset: -2px -1px;
   background-color: var(--text-copy);
 }
-html:not([data-bake-ink]) [data-ink-action]:is(:hover, :focus-visible) [data-print-poster]:not([data-over]) { opacity: .85 }
-html:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-visible)) i:not([data-over]) { transform: scaleY(1.35) }
+html[data-print]:not([data-bake-ink]) [data-ink-action]:is(:hover, :focus-visible) [data-print-poster]:not([data-over]) { opacity: .85 }
+html[data-print]:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-visible)) i:not([data-over]) { transform: scaleY(1.35) }
 
 /* Decoded, matched layers are ready before the first pointer event.
    The selectors only change opacity; no input handler touches these. */
@@ -485,7 +485,7 @@ html:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-visible)) i:no
   background: white;
 }
 .case-image[data-fitted] .ink-window::after,
-.case-image[aria-pressed="true"] .ink-window::after {
+html[data-print] .case-image[aria-pressed="true"] .ink-window::after {
   content: "";
   position: absolute;
   inset: 0;

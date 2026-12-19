@@ -17,15 +17,15 @@ export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: 
     // preload scanner fetch a multi-megapixel original behind the print.
     // The mirror requests one asset for the actual box. On no-GL, restore
     // the ordinary image element. Zoom never changes the mirror source.
-    const print = usePagePrintMode() !== false;
+    const print = usePagePrintMode() === true;
     const spacer = `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`;
     const [detail, setDetail] = useState<Point | null>(null);
     const drag = useRef<{ start: Point; origin: Point; moved: boolean } | null>(null);
 
     const source = useRef<HTMLImageElement>(null);
     useEffect(() => {
-        if (source.current && process.env.NEXT_PUBLIC_BAKE_PRINT !== "1") return preparePlates(source.current);
-    }, [src, width, height, dark]);
+        if (print && source.current && process.env.NEXT_PUBLIC_BAKE_PRINT !== "1") return preparePlates(source.current);
+    }, [print, src, width, height, dark]);
 
     function pan(box: HTMLButtonElement, origin: Point, dx: number, dy: number) {
         const port = box.querySelector<HTMLElement>(".ink-window")!;

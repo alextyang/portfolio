@@ -5,24 +5,17 @@ import { preconnect } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { nativeAtoms } from "./nativeAtoms";
 import { inkTables } from "./inkTables";
-import { printOverride, setPrintMode, setPrintRenderer, usePagePrintMode } from "./printMode";
+import { printOverride, printRequested, setPrintMode, setPrintRenderer, usePagePrintMode } from "./printMode";
 
 const load = () => import("./printEngine");
 const early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
     ? load() : null;
 
-// Keep this outside the search-param suspense boundary so the HTML
-// preload scanner can start the asset handshake before hydration.
-export function SitePrintOverlay() {
-    if (typeof window === "undefined" && process.env.PRINT_ATOM_BASE !== "" &&
-        process.env.NEXT_PUBLIC_BAKE_PRINT !== "1") {
-        const base = process.env.PRINT_ATOM_BASE ?? "https://assets.alexya.ng/print";
-        if (URL.canParse(base)) preconnect(new URL(base).origin, { crossOrigin: "anonymous" });
-    }
-    return <Suspense fallback={null}><PrintRuntime /></Suspense>;
+export function SitePrintOverlay({ atomOrigin = null }: { atomOrigin?: string | null }) {
+    return <Suspense fallback={null}><PrintRuntime atomOrigin={atomOrigin} /></Suspense>;
 }
 
-function PrintRuntime() {
+function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
     const enabled = usePagePrintMode();
     const router = useRouter();
     const path = usePathname();
@@ -30,25 +23,27 @@ function PrintRuntime() {
     const canvas = useRef<HTMLCanvasElement>(null);
     const engine = useRef<ReturnType<typeof import("./printEngine").startPrint> | null>(null);
 
-    // Apply URL fallback overrides (?print=off|proof|cpu|gpu-main|gpu) before
-    // atoms or live WebGL start. Atom decoding remains independent of WebGL.
+    // Apply print opt-in / URL overrides before atoms or live WebGL start.
+    // Plain mode has no preconnect, no atom requests, and no printEngine import.
     useLayoutEffect(() => {
-        const override = printOverride();
-        if (override === "off") {
-            delete document.documentElement.dataset.atoms;
+        if (!printRequested()) {
             setPrintMode(false);
             return;
         }
-        if (override === "proof") {
-            delete document.documentElement.dataset.atoms;
-            return;
-        }
-        return nativeAtoms();
-    }, []);
+        const override = printOverride();
+        const wantsAtoms = override !== "proof" && document.documentElement.hasAttribute("data-atoms-available");
+        const isGpu = override === "gpu" || override === "gpu-main";
+        setPrintMode(true, {
+            atoms: wantsAtoms,
+            renderer: isGpu ? undefined : "software",
+        });
+        if (wantsAtoms && atomOrigin) preconnect(atomOrigin, { crossOrigin: "anonymous" });
+        if (wantsAtoms) return nativeAtoms();
+    }, [atomOrigin]);
 
     useLayoutEffect(() => {
         const target = canvas.current;
-        if (!enabled || !target || printOverride() === "off") return;
+        if (!enabled || !target || !printRequested()) return;
         let disposed = false;
         void (early ?? load()).then(({ startPrint }) => {
             if (disposed) return;
@@ -67,27 +62,31 @@ function PrintRuntime() {
         };
     }, [enabled]);
 
-    // The posters are plain anchors. A document load would tear down the
-    // root overlay. Leave downloads, other tabs and modified clicks native.
+    // Preserve ?print= and ?stats= across internal links, and keep poster
+    // navigation client-side in print mode so the root overlay stays mounted.
     useLayoutEffect(() => {
-        if (!enabled) return;
-        const openPoster = (event: MouseEvent) => {
+        const handleInternalLink = (event: MouseEvent) => {
             if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
                 event.altKey || event.shiftKey || !(event.target instanceof Element)) return;
-            const link = event.target.closest<HTMLAnchorElement>("a[data-print-src][href]");
-            if (!link || link.origin !== location.origin || !link.pathname.startsWith("/case/") ||
+            const link = event.target.closest<HTMLAnchorElement>("a[href]");
+            if (!link || link.origin !== location.origin ||
                 link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
-            event.preventDefault();
+            const isInternalPage = link.pathname === "/" || link.pathname.startsWith("/case/");
+            if (!isInternalPage) return;
             const current = new URLSearchParams(location.search);
+            const carry = ["print", "stats"].filter(key => current.has(key));
+            const isPoster = link.matches("a[data-print-src]") && link.pathname.startsWith("/case/");
+            if (!carry.length && !(enabled && isPoster)) return;
+            event.preventDefault();
             const next = new URLSearchParams(link.search);
-            for (const key of ["print", "stats"]) {
-                if (current.has(key) && !next.has(key)) next.set(key, current.get(key)!);
+            for (const key of carry) {
+                if (!next.has(key)) next.set(key, current.get(key)!);
             }
             const query = next.toString();
             router.push(link.pathname + (query ? "?" + query : "") + link.hash);
         };
-        document.addEventListener("click", openPoster);
-        return () => document.removeEventListener("click", openPoster);
+        document.addEventListener("click", handleInternalLink);
+        return () => document.removeEventListener("click", handleInternalLink);
     }, [enabled, router]);
 
     useLayoutEffect(() => {

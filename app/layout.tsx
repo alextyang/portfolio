@@ -110,17 +110,30 @@ async function inkAvailable() {
   return false;
 }
 
+// Set print attributes before first paint only when a ?print= opt-in param is present.
+// Server HTML stays plain so pages remain static and default visits have zero print CSS.
+const PRINT_BOOT_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search).get("print");if(p==="on"||p==="baked"||p==="cpu"||p==="no-gpu"||p==="software"||p==="gpu"||p==="gpu-main"||p==="proof"){var r=document.documentElement;r.dataset.print="1";if(p!=="gpu"&&p!=="gpu-main"&&p!=="proof")r.dataset.printGl="software";if(p!=="proof"&&r.hasAttribute("data-atoms-available"))r.dataset.atoms=""}}catch(e){}})()`;
+
 export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const atomsAvailable = await inkAvailable();
+  const atomOrigin = atomsAvailable && URL.canParse(PRINT_ATOM_BASE) ? new URL(PRINT_ATOM_BASE).origin : null;
+  const baking = process.env.NEXT_PUBLIC_BAKE_PRINT === "1";
+
   return (
-    <html lang="en" data-print="1" data-atoms={await inkAvailable() ? "" : undefined}
+    <html lang="en"
+      data-print={baking ? "1" : undefined}
+      data-atoms-available={atomsAvailable ? "" : undefined}
       className={`${baskervville.variable} ${atkinson.variable} ${mono.variable} ${lining.variable}`}
       {...mantineHtmlProps}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: PRINT_BOOT_SCRIPT }} />
+      </head>
       <body className="antialiased">
-        <Suspense fallback={null}><SitePrintOverlay /></Suspense>
+        <Suspense fallback={null}><SitePrintOverlay atomOrigin={atomOrigin} /></Suspense>
         <MantineProvider theme={theme}>
           {children}
         </MantineProvider>
