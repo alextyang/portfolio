@@ -610,11 +610,12 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
+   "status": "in_progress",
+   "worker_id": "w-896aa7ba",
    "verified_sha": null,
    "verified_by": null,
-   "blocked_reason": null
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:02:54.345162Z"
   },
   {
    "id": "T-22",
@@ -664,7 +665,33 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-24",
+   "title": "Remove the intro paragraph under the Emails 'Crafting a Wizard' heading (Alex)",
+   "spec_refs": [
+    "product/spec.md#plain-mode-type-and-tone"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "content/**",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-21"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797667365.636
+ "updated_at": 1797667387.054
 }
