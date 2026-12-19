@@ -122,7 +122,7 @@
   },
   {
    "id": "T-05",
-   "title": "Phase 4: measure the print mode budget on Mac Safari/Chrome and a phone; pre-bake only rows that miss it",
+   "title": "Phase 4: measure the live print budget on Mac Safari/Chrome and a phone; fix misses in the shader path (no pre-baking in live mode, per Alex)",
    "spec_refs": [
     "product/spec.md#measured-pre-baking"
    ],
@@ -140,7 +140,7 @@
     "node scripts/perf-print.mjs --help"
    ],
    "depends_on": [
-    "T-04"
+    "T-12"
    ],
    "review_required": true,
    "status": "pending",
@@ -331,7 +331,37 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-12",
+   "title": "Everything through the shader (Alex): in live print mode every visible element, colour media included, is drawn by the print shader; no raw colour layers, unprinted elements or pre-rendered print files",
+   "spec_refs": [
+    "product/spec.md#everything-through-the-shader"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "components/**",
+    "content/**",
+    "app/globals.css",
+    "app/layout.tsx",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-10"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797665912.991
+ "updated_at": 1797666314.472
 }

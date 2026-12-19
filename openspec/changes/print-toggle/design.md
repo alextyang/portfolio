@@ -140,5 +140,13 @@ both modes share `print.css` rules scoped by `data-print-gl`. After the footer l
 - **Smooth transitions:** "print and page transitions need to be smooth, not hard cuts." Toggling print crossfades
   between plain and printed; page navigation keeps the outgoing page (printed or plain) on screen until the incoming
   page is ready, then fades, with no blank or unprinted frame.
-- **Case-study print look:** "print mode seems to not use a real shader in the case studies." Open question to Alex
-  (what reads as not-a-shader); no task until answered.
+- **Everything through the shader:** Alex, on the case studies: "Are you pre-rendering it? Or are you running the
+  shader? Because I see tons of things that aren't being processed by the shader, despite me telling you to just use
+  the shader." An audit of live mode on main (`5a147dc`) found these bypassing the shader: the colour screenshot and
+  video layers (`.case-video-colour`, `.ink-colour`, raw media at 80 to 100% over the print), untagged elements
+  (carousel arrows, the Return arrow icon, the Emails split-flap hours counter, video control labels), and the
+  opt-in model itself (only `[data-ink]` elements print). Live mode becomes "everything through the shader": colour
+  media get their colour from a shader colour pass (mostly full colour, paper white, a slight print), every visible
+  element prints without opt-in tags, moving or animating elements reprint while they change, and live mode loads no
+  pre-rendered print files. This supersedes §5's pre-baking for live mode: budget misses are fixed in the shader path.
+  The footer printer art stays pre-baked (Alex's footer request); `?print=baked` stays as the separate kept mode.
