@@ -295,7 +295,6 @@ html[data-print-gl] [data-case-page] .case-video-colour::after {
 }
 
 html[data-print]:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }
-html[data-print]:not([data-bake-ink]) .site-footer-rule { border-top-color: rgb(45 56 138 / 28%) }
 /* On mobile, HomePageClient clips [data-print-glass] to #page-content-container;
    continue the exact same frosted tint under the z=2 print overlays behind the footer. */
 @media (max-width: 639.98px) {

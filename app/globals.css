@@ -814,7 +814,7 @@ code {
 
 .printer-switch:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: 6px;
+  outline-offset: 8px;
 }
 
 .printer-switch:disabled {
@@ -822,46 +822,94 @@ code {
   opacity: 0.5;
 }
 
-.printer-switch .printer-drum {
-  transition: transform 220ms ease-out;
+.printer-switch:hover:not(:disabled) .printer-label {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
 }
 
-.printer-switch:hover:not(:disabled) .printer-drum {
-  transform: rotate(12deg);
+/* Fixed 220x88 CSS px box matching the 1x/2x/3x baked images so the
+   halftone dot grid is never resampled or moved. */
+.printer-art-stack {
+  position: relative;
+  display: block;
+  width: 220px;
+  height: 88px;
+  flex: none;
 }
 
-.printer-switch[data-printing="true"] .printer-drum {
-  animation: printer-drum-turn 900ms cubic-bezier(0.4, 0, 0.2, 1);
+.printer-img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 220px;
+  height: 88px;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
 }
 
-.printer-switch[data-printing="true"] .printer-sheet {
-  animation: printer-sheet-feed 900ms cubic-bezier(0.4, 0, 0.2, 1);
+/* Default (plain mode / off): show outline, clip filled image away. */
+.printer-img-off {
+  clip-path: inset(0 0 0 0);
 }
 
-@keyframes printer-drum-turn {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+.printer-img-on {
+  clip-path: inset(0 100% 0 0);
 }
 
-/* Axonometric feed sheet path deltas matching AXON_PAPER_PATH in printerArt.tsx:
-   (79.3, 24.3) -> (114.8, 57) -> (140.8, 58) -> (204.9, 109) -> (225.6, 121). */
-@keyframes printer-sheet-feed {
-  0% { transform: translate(0px, 0px); }
-  24% { transform: translate(35.5px, 32.7px); }
-  42% { transform: translate(61.5px, 33.7px); }
-  82% { transform: translate(125.6px, 84.7px); }
-  100% { transform: translate(146.3px, 96.7px); }
+/* Print mode on (matches html[data-print] before React hydrates as well). */
+html[data-print] .printer-switch:not([data-anim]) .printer-img-off,
+.printer-switch[data-state="on"]:not([data-anim]) .printer-img-off {
+  clip-path: inset(0 0 0 100%);
+}
+
+html[data-print] .printer-switch:not([data-anim]) .printer-img-on,
+.printer-switch[data-state="on"]:not([data-anim]) .printer-img-on {
+  clip-path: inset(0 0 0 0);
+}
+
+/* Sweep left-to-right (clip-path only, no transform or resampling). */
+.printer-switch[data-anim="to-on"] .printer-img-off {
+  animation: printer-sweep-off-out 900ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.printer-switch[data-anim="to-on"] .printer-img-on {
+  animation: printer-sweep-on-in 900ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Sweep right-to-left when turning print mode off. */
+.printer-switch[data-anim="to-off"] .printer-img-off {
+  animation: printer-sweep-off-in 900ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.printer-switch[data-anim="to-off"] .printer-img-on {
+  animation: printer-sweep-on-out 900ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes printer-sweep-on-in {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes printer-sweep-off-out {
+  from { clip-path: inset(0 0 0 0); }
+  to { clip-path: inset(0 0 0 100%); }
+}
+
+@keyframes printer-sweep-on-out {
+  from { clip-path: inset(0 0 0 0); }
+  to { clip-path: inset(0 100% 0 0); }
+}
+
+@keyframes printer-sweep-off-in {
+  from { clip-path: inset(0 0 0 100%); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .printer-switch .printer-drum,
-  .printer-switch:hover:not(:disabled) .printer-drum {
-    transition: none;
-    transform: none;
-  }
-
-  .printer-switch[data-printing="true"] .printer-drum,
-  .printer-switch[data-printing="true"] .printer-sheet {
+  .printer-switch[data-anim] .printer-img-off,
+  .printer-switch[data-anim] .printer-img-on {
     animation: none;
   }
 }

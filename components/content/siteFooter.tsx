@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PrinterArtB } from "./printerArt";
+import { PRINTER_DISPLAY_HEIGHT, PRINTER_DISPLAY_WIDTH } from "./printerArt";
 import { togglePrintMode, usePagePrintMode } from "../print/printMode";
 
 const ANIMATION_MS = 900;
@@ -34,7 +34,7 @@ export function SiteFooter() {
     const mountedRef = useRef(true);
 
     const [hardwareSupported, setHardwareSupported] = useState<boolean | null>(null);
-    const [printing, setPrinting] = useState(false);
+    const [anim, setAnim] = useState<"to-on" | "to-off" | null>(null);
 
     const ensureHardwareCheck = useCallback(async () => {
         if (hardwareSupported !== null) return hardwareSupported;
@@ -74,22 +74,23 @@ export function SiteFooter() {
     const unsupported = hardwareSupported === false;
 
     const handleToggle = async () => {
-        if (printing || unsupported) return;
+        if (anim !== null || unsupported) return;
         const ok = await ensureHardwareCheck();
         if (!ok || !mountedRef.current) return;
 
+        const nextOn = !document.documentElement.hasAttribute("data-print");
         const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         if (reduceMotion) {
-            togglePrintMode();
+            togglePrintMode(nextOn);
             return;
         }
 
-        setPrinting(true);
+        setAnim(nextOn ? "to-on" : "to-off");
         timerRef.current = window.setTimeout(() => {
             timerRef.current = null;
             if (!mountedRef.current) return;
-            setPrinting(false);
-            togglePrintMode();
+            togglePrintMode(nextOn);
+            setAnim(null);
         }, ANIMATION_MS);
     };
 
@@ -98,48 +99,65 @@ export function SiteFooter() {
     return (
         <footer
             ref={footerRef}
-            className="site-footer relative w-full px-(--page-x-margin) pt-16 pb-14"
+            className="site-footer relative w-full px-(--page-x-margin) py-20 sm:py-28"
         >
-            <div className="site-footer-rule relative z-3 mx-auto flex w-full max-w-(--page-width) flex-col items-start gap-6 border-t border-black/15 pt-8 sm:flex-row sm:items-end sm:justify-between">
-                <div className="flex flex-col items-start">
-                    <button
-                        type="button"
-                        data-ink-action=""
-                        data-print-unavailable={unsupported ? "" : undefined}
-                        data-printing={printing ? "true" : undefined}
-                        aria-pressed={isOn}
-                        aria-describedby={unsupported ? NOTE_ID : undefined}
-                        disabled={unsupported}
-                        onPointerEnter={() => { void ensureHardwareCheck(); }}
-                        onFocus={() => { void ensureHardwareCheck(); }}
-                        onClick={() => { void handleToggle(); }}
-                        className="printer-switch flex flex-col items-start gap-2 bg-transparent p-0 text-left text-(--text-copy)"
-                    >
-                        <PrinterArtB className="-ml-[30px] block h-auto w-[192px] sm:-ml-[34px] sm:w-[220px]" />
-                        <span
-                            data-ink={isOn ? "footer-print-on" : "footer-print-off"}
-                            className="sans small"
-                        >
-                            {label}
-                        </span>
-                    </button>
-                    {unsupported && (
-                        <p
-                            id={NOTE_ID}
-                            data-ink="footer-print-note"
-                            className="sans small mt-1! mb-0! opacity-60"
-                        >
-                            Print mode needs hardware graphics
-                        </p>
-                    )}
-                </div>
-
-                <p
-                    data-ink="footer-copyright"
-                    className="sans small m-0! opacity-60"
+            <div className="relative z-3 mx-auto flex w-full max-w-(--page-width) flex-col items-center justify-center">
+                <button
+                    type="button"
+                    data-ink-action=""
+                    data-print-unavailable={unsupported ? "" : undefined}
+                    data-state={isOn ? "on" : "off"}
+                    data-anim={anim ?? undefined}
+                    aria-pressed={isOn}
+                    aria-describedby={unsupported ? NOTE_ID : undefined}
+                    disabled={unsupported}
+                    onPointerEnter={() => { void ensureHardwareCheck(); }}
+                    onFocus={() => { void ensureHardwareCheck(); }}
+                    onClick={() => { void handleToggle(); }}
+                    className="printer-switch flex flex-col items-center gap-3 bg-transparent p-0 text-center text-(--text-copy)"
                 >
-                    © 2026 Alexander Yang
-                </p>
+                    <span className="printer-art-stack" aria-hidden="true">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src="/footer/printer-off-1x.webp"
+                            srcSet="/footer/printer-off-1x.webp 1x, /footer/printer-off-2x.webp 2x, /footer/printer-off-3x.webp 3x"
+                            width={PRINTER_DISPLAY_WIDTH}
+                            height={PRINTER_DISPLAY_HEIGHT}
+                            alt=""
+                            decoding="sync"
+                            loading="eager"
+                            draggable={false}
+                            className="printer-img printer-img-off"
+                        />
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src="/footer/printer-on-1x.webp"
+                            srcSet="/footer/printer-on-1x.webp 1x, /footer/printer-on-2x.webp 2x, /footer/printer-on-3x.webp 3x"
+                            width={PRINTER_DISPLAY_WIDTH}
+                            height={PRINTER_DISPLAY_HEIGHT}
+                            alt=""
+                            decoding="sync"
+                            loading="eager"
+                            draggable={false}
+                            className="printer-img printer-img-on"
+                        />
+                    </span>
+                    <span
+                        data-ink={isOn ? "footer-print-on" : "footer-print-off"}
+                        className="printer-label sans small"
+                    >
+                        {label}
+                    </span>
+                </button>
+                {unsupported && (
+                    <p
+                        id={NOTE_ID}
+                        data-ink="footer-print-note"
+                        className="sans small mt-2! mb-0! text-center opacity-60"
+                    >
+                        Print mode needs hardware graphics
+                    </p>
+                )}
             </div>
         </footer>
     );
