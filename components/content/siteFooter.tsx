@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PRINTER_DISPLAY_HEIGHT, PRINTER_DISPLAY_WIDTH } from "./printerArt";
-import { togglePrintMode, usePagePrintMode } from "../print/printMode";
+import { togglePrintMode, usePagePrintMode, usePrintDisableReason } from "../print/printMode";
 import printerOff1x from "./footer/printer-off-1x.webp";
 import printerOff2x from "./footer/printer-off-2x.webp";
 import printerOff3x from "./footer/printer-off-3x.webp";
@@ -33,6 +33,7 @@ function checkHardwareWebGL(): Promise<boolean> {
 
 export function SiteFooter() {
     const printMode = usePagePrintMode();
+    const disableReason = usePrintDisableReason();
     const isOn = printMode === true;
 
     const footerRef = useRef<HTMLElement>(null);
@@ -77,7 +78,7 @@ export function SiteFooter() {
         return () => observer.disconnect();
     }, [ensureHardwareCheck, hardwareSupported]);
 
-    const unsupported = hardwareSupported === false;
+    const unsupported = hardwareSupported === false || disableReason !== null;
 
     const handleToggle = async () => {
         if (anim !== null || unsupported) return;
@@ -161,7 +162,7 @@ export function SiteFooter() {
                         data-ink="footer-print-note"
                         className="sans small mt-2! mb-0! text-center opacity-60"
                     >
-                        Print mode needs hardware graphics
+                        {disableReason ?? "Print mode needs hardware graphics"}
                     </p>
                 )}
             </div>

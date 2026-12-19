@@ -39,10 +39,10 @@ export class VideoPlane {
         this.cover = style.objectFit === "cover";
         this.opacity = style.visibility === "visible" ? 1 : 0;
         for (let node: Element | null = this.element; node; node = node.parentElement) {
-            // The source's own opacity is the colour crossfade, not ink.
-            if (node !== this.element || !node.matches(".case-video video")) {
-                this.opacity *= Number(getComputedStyle(node).opacity);
-            }
+            // The source and its colour wrapper carry the colour-over-print
+            // opacity; keep the printed riso video layer fully opaque.
+            if (node.matches(".case-video video, .case-video-colour")) continue;
+            this.opacity *= Number(getComputedStyle(node).opacity);
         }
     }
 

@@ -1,128 +1,319 @@
-import { NativeMedia } from "./nativeMedia";
 import { MediaColour } from "./mediaColour";
 import { PageMirror } from "./pageMirror";
 import { mirrorAtom } from "./atomPrinter";
-import { intersect, pad, place, type Stats } from "./printBands";
+import { intersect, pad, place, RASTER, type Stats } from "./printBands";
 import type { MediaBox } from "./printGL";
 import type { Input, Frost } from "./liveFrame";
 import type { Printer } from "./livePrinter";
 import { positionRect, VideoPlane, type Position } from "./videoPlane";
 
-type Region = { rect: DOMRect; fixed: boolean; video?: MediaBox };
+type Region = { rect: DOMRect; fixed: boolean; video?: MediaBox; source?: HTMLVideoElement };
 
+type InkEntry = {
+    generation: number;
+    states: Map<string, { url: string; shared?: boolean }>;
+    origin: { x: number; y: number } | null;
+    width: number;
+    height: number;
+    content: string;
+    activeState: string;
+    initial: boolean;
+    printing: boolean;
+    skipped: boolean;
+};
+
+type StillEntry = {
+    canvas: HTMLCanvasElement | null;
+    src: string;
+    rect: DOMRect;
+    carousel: boolean;
+    fittedUrl?: string;
+    generation: number;
+    printing: boolean;
+    done: boolean;
+};
+
+const IDLE_BUDGET_MS = 8;
+const INITIAL_FLUSH_MS = 350;
+const INTERACTIVE_OWNER = "[data-ink-action], .mantine-SegmentedControl-label";
+const hasIdle = typeof window !== "undefined" &&
+    typeof window.requestIdleCallback === "function" &&
+    typeof window.cancelIdleCallback === "function";
+
+function snapDoc(n: number) {
+    return Math.round(n * RASTER) / RASTER;
+}
+
+function elementSignature(el: HTMLElement) {
+    const img = el.matches("[data-print-poster]") ? el.querySelector("img") : null;
+    return img ? (img.currentSrc || img.getAttribute("src") || "") : (el.textContent ?? "");
+}
+
+function waitImage(img: HTMLImageElement, done: () => void) {
+    const finish = () => {
+        img.removeEventListener("load", finish);
+        img.removeEventListener("error", finish);
+        done();
+    };
+    img.addEventListener("load", finish, { once: true });
+    img.addEventListener("error", finish, { once: true });
+}
+
+// Simple live shader renderer:
+//   - Static ink ([data-ink]): mirrorAtom -> PrintGL.draw(..., { atom: true }) -> --live-ink blob URL.
+//     Printed once in <= 8 ms idle slices (in-view first, then by distance). Hover/focus/active states
+//     print on first use with the exact same document origin so grain never moves, and are cached.
+//   - Still media (case screenshots): printed once from the original image via riso.ts into a canvas
+//     (or --fitted blob URL inside carousel slides), never fetching prebaked .riso-W.png plates.
+//   - Moving media (home video & case videos): printed every frame from <video> via VideoPlane while
+//     visible and playing, with the home frosted glass panel blurred underneath in the same pass.
 export class PrintLayers {
     private readonly mirror: PageMirror;
     private readonly live: HTMLCanvasElement[] = [];
-    private readonly visibility: IntersectionObserver;
-    private readonly active = new Set<HTMLVideoElement>();
-    private readonly liveInk = new Map<HTMLElement, string>();
-    private busy = false;
-    private queued = false;
+    private readonly liveVideos = new Set<HTMLVideoElement>();
     private readonly posters = new Map<HTMLVideoElement, { canvas: HTMLCanvasElement; src: string; time: number }>();
     private readonly videos = new Map<HTMLVideoElement, VideoPlane>();
     private readonly bounds = new WeakMap<Element, DOMRect>();
-    private readonly stills = new Map<HTMLImageElement, HTMLCanvasElement | null>();
-    private readonly dirty = new Set<HTMLImageElement>();
+    private readonly inkEntries = new Map<HTMLElement, InkEntry>();
+    private readonly inkQueue = new Set<HTMLElement>();
+    private readonly edgeCache = new Map<string, string>();
+    private readonly waitingImages = new WeakSet<HTMLImageElement>();
+    private readonly stills = new Map<HTMLImageElement, StillEntry>();
+    private readonly stillQueue = new Set<HTMLImageElement>();
+    private readonly resizeObserver: ResizeObserver;
+    private readonly visibility: IntersectionObserver;
+    private readonly initialWaiting = new Set<HTMLElement>();
+    private readonly initialApply: Array<() => void> = [];
+    private initialDone = false;
+    private initialTimer = 0;
+    private sliceHandle = 0;
+    private sliceIsIdle = false;
     private rescan = true;
     private colour?: MediaColour;
-    private readonly native?: NativeMedia;
-    private readonly pending = new Set<HTMLElement>();
     private disposed = false;
+    private maxSliceMs = 0;
+    private staticPrinted = 0;
+    private stillsPrinted = 0;
+    private videoFrames = 0;
 
-    constructor(private gpu: Printer | undefined, private wake: () => void, private host: HTMLElement, private dpr: number) {
-        this.native = new NativeMedia(host, wake, !gpu);
-        this.mirror = new PageMirror(this.invalidate, this.native);
+    constructor(private gpu: Printer, private wake: () => void, private host: HTMLElement) {
+        this.mirror = new PageMirror(this.invalidate, undefined, true);
+        this.resizeObserver = new ResizeObserver(changes => {
+            for (const { target } of changes) {
+                if (!(target instanceof HTMLElement) || !target.hasAttribute("data-ink")) continue;
+                const entry = this.inkEntries.get(target);
+                if (!entry) continue;
+                const box = this.measureInkBox(target);
+                if (box.width > 0 && box.height > 0 &&
+                    (Math.abs(box.width - entry.width) > 0.25 || Math.abs(box.height - entry.height) > 0.25)) {
+                    this.resetInkEntry(target, entry, true);
+                    this.inkQueue.add(target);
+                }
+            }
+            this.scheduleSlice();
+        });
         this.visibility = new IntersectionObserver(changes => {
             for (const { target, isIntersecting } of changes) {
-                if (target instanceof HTMLImageElement && isIntersecting) this.dirty.add(target);
+                if (target instanceof HTMLVideoElement && isIntersecting) this.wake();
             }
-            this.wake();
         }, { rootMargin: "100% 0px" });
+    }
+
+    metrics() {
+        return {
+            maxSliceMs: +this.maxSliceMs.toFixed(2),
+            staticPrinted: this.staticPrinted,
+            stillsPrinted: this.stillsPrinted,
+            videoFrames: this.videoFrames,
+            pendingInk: this.inkQueue.size,
+            pendingStills: this.stillQueue.size,
+        };
     }
 
     scroll() {
         this.colour?.scroll();
-        if (this.videos.size) this.wake();
-        // Ensure fast programmatic or flung scrolls mount nearby native stills
-        // and case videos even if IntersectionObserver batches late.
-        for (const source of this.stills.keys()) {
-            if (this.native?.hasStill(source)) continue;
-            const rect = this.bounds.get(source);
-            if (rect && rect.bottom >= scrollY - innerHeight && rect.top <= scrollY + 2 * innerHeight) {
-                this.dirty.add(source);
-                this.wake();
-            }
+        if (this.inkQueue.size || this.stillQueue.size) this.scheduleSlice();
+        // Keep the home frosted panel locked to scrollY while mounted;
+        // on case pages with no visible playing videos, scrolling prints nothing.
+        if (this.hasFixedHomeVideo()) this.wake();
+    }
+
+    private hasFixedHomeVideo() {
+        for (const source of this.videos.keys()) {
+            if (!source.matches(".case-video video")) return true;
         }
-        if (!this.gpu && this.active.size) this.wake();
+        return false;
     }
 
     invalidate = (element: Element) => {
-        if (!element.isConnected || this.host.contains(element)) return;
-        if (element instanceof HTMLImageElement && element.hasAttribute("data-print-figure")) this.dirty.add(element);
-        this.wake();
+        if (this.disposed || !element.isConnected || this.host.contains(element)) return;
+        if (element instanceof HTMLImageElement && element.hasAttribute("data-print-figure")) {
+            const entry = this.stills.get(element);
+            if (entry && !entry.done && !entry.printing) {
+                this.stillQueue.add(element);
+                this.scheduleSlice();
+            }
+            return;
+        }
+        const ink = element.closest<HTMLElement>("[data-ink]");
+        if (ink) {
+            const entry = this.inkEntries.get(ink);
+            if (entry && !entry.states.has("rest") && !entry.printing) {
+                entry.skipped = false;
+                this.inkQueue.add(ink);
+                this.scheduleSlice();
+            }
+        }
     };
+
+    invalidateInk(el: HTMLElement) {
+        if (this.disposed || !el.isConnected || this.host.contains(el)) return;
+        const entry = this.inkEntries.get(el);
+        if (!entry) {
+            this.rescan = true;
+            this.wake();
+            return;
+        }
+        this.resetInkEntry(el, entry, true);
+        this.inkQueue.add(el);
+        this.scheduleSlice();
+    }
+
+    invalidateInkSubtree(root: Element) {
+        if (this.disposed || !root.isConnected || this.host.contains(root)) return;
+        const nodes = root.matches("[data-ink]") ? [root as HTMLElement] : [];
+        for (const child of root.querySelectorAll<HTMLElement>("[data-ink]")) nodes.push(child);
+        for (const el of nodes) {
+            const entry = this.inkEntries.get(el);
+            if (!entry) {
+                this.rescan = true;
+                this.wake();
+                continue;
+            }
+            if (!entry.states.has("rest") && !entry.printing) {
+                entry.skipped = false;
+                this.inkQueue.add(el);
+            }
+        }
+        this.scheduleSlice();
+    }
+
+    invalidateAllInk() {
+        for (const [el, entry] of this.inkEntries) {
+            this.resetInkEntry(el, entry, true);
+            this.inkQueue.add(el);
+        }
+        this.edgeCache.clear();
+        this.scheduleSlice();
+    }
 
     layout = () => {
         this.rescan = true;
         this.wake();
     };
 
-    // Print only a failed geometry check, never its parent or neighbours.
-    // The source remains visible until every SVG and the final ink decode.
-    private async mismatch(el: HTMLElement) {
-        if (!this.gpu || this.pending.has(el) || !el.isConnected) return;
-        this.pending.add(el);
-        const { width, height } = el.getBoundingClientRect();
-        const content = el.textContent;
-        try {
-            let capture = mirrorAtom(el, this.mirror);
-            if (this.mirror.loading && await this.mirror.imagesReady()) {
-                if (this.disposed || !el.isConnected) return;
-                capture = mirrorAtom(el, this.mirror);
-            }
-            const { rect, src, w, h } = capture;
-            const ink = document.createElement("canvas");
-            ink.width = w;
-            ink.height = h;
-            if (!await this.gpu.draw({ rect, dpr: 2, layers: [{ rect, source: src }], atom: true }, ink)) return;
-            const blob = await new Promise<Blob | null>(resolve => ink.toBlob(resolve));
-            if (!blob || this.disposed) return;
-            const url = URL.createObjectURL(blob);
-            let applied = false;
-            try {
-                const img = new Image();
-                img.src = url;
-                await img.decode();
-                const now = el.getBoundingClientRect();
-                if (!this.disposed && el.isConnected && el.hasAttribute("data-ink-mismatch") &&
-                    el.textContent === content && now.width === width && now.height === height) {
-                    const previous = this.liveInk.get(el);
-                    if (previous) URL.revokeObjectURL(previous);
-                    this.liveInk.set(el, url);
-                    el.style.setProperty("--live-ink", "url(" + url + ")");
-                    el.dataset.inkReady = "live";
-                    applied = true;
-                }
-            } finally {
-                if (!applied) URL.revokeObjectURL(url);
-            }
-        } catch { /* Proof is a complete fallback, even on context loss. */ }
-        finally {
-            this.pending.delete(el);
-            if (!this.disposed) {
-                const now = el.getBoundingClientRect();
-                if (el.textContent === content && now.width === width && now.height === height &&
-                    !el.dataset.inkReady) delete el.dataset.inkMismatch;
-                this.wake();
-            }
+    private measureInkBox(el: HTMLElement) {
+        const edge = el.parentElement?.matches(".edge-label") ? el.parentElement : null;
+        if (!edge) return el.getBoundingClientRect();
+        const prev = edge.style.transform;
+        edge.style.transform = "none";
+        const box = el.getBoundingClientRect();
+        edge.style.transform = prev;
+        return box;
+    }
+
+    private revokeStates(entry: InkEntry) {
+        for (const state of entry.states.values()) {
+            if (!state.shared) URL.revokeObjectURL(state.url);
         }
+        entry.states.clear();
+    }
+
+    private resetInkEntry(el: HTMLElement, entry: InkEntry, clearOrigin: boolean) {
+        entry.generation++;
+        this.revokeStates(entry);
+        if (clearOrigin) entry.origin = null;
+        entry.width = 0;
+        entry.height = 0;
+        entry.content = "";
+        entry.activeState = "rest";
+        entry.printing = false;
+        entry.skipped = false;
+        delete el.dataset.inkReady;
+        delete el.dataset.inkState;
+        el.style.removeProperty("--live-ink");
+    }
+
+    private flushInitial = () => {
+        if (this.initialDone || this.disposed) return;
+        this.initialDone = true;
+        clearTimeout(this.initialTimer);
+        this.initialTimer = 0;
+        this.initialWaiting.clear();
+        const batch = this.initialApply.splice(0);
+        if (!batch.length) return;
+        requestAnimationFrame(() => {
+            if (this.disposed) return;
+            for (const apply of batch) apply();
+        });
+    };
+
+    private settleInitial(el: HTMLElement) {
+        if (this.initialDone) return;
+        this.initialWaiting.delete(el);
+        if (!this.initialWaiting.size) this.flushInitial();
     }
 
     private inspect() {
+        // 1. Static [data-ink] elements.
+        const currentInk = new Set<HTMLElement>();
+        for (const el of document.querySelectorAll<HTMLElement>("[data-ink]")) {
+            if (this.host.contains(el)) continue;
+            currentInk.add(el);
+            let entry = this.inkEntries.get(el);
+            if (!entry) {
+                const box = this.measureInkBox(el);
+                const visible = this.isPrintable(el, box);
+                const inView = !this.initialDone && visible &&
+                    box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+                entry = {
+                    generation: 0,
+                    states: new Map(),
+                    origin: null,
+                    width: 0,
+                    height: 0,
+                    content: "",
+                    activeState: "rest",
+                    initial: inView,
+                    printing: false,
+                    skipped: false,
+                };
+                this.inkEntries.set(el, entry);
+                this.resizeObserver.observe(el);
+                if (inView) this.initialWaiting.add(el);
+                this.inkQueue.add(el);
+            } else if (!entry.states.has("rest") && !entry.printing && !entry.skipped && !this.inkQueue.has(el)) {
+                this.inkQueue.add(el);
+            }
+        }
+        for (const [el, entry] of this.inkEntries) {
+            if (!currentInk.has(el) || !el.isConnected) {
+                this.resetInkEntry(el, entry, true);
+                this.resizeObserver.unobserve(el);
+                this.inkQueue.delete(el);
+                this.initialWaiting.delete(el);
+                this.inkEntries.delete(el);
+            }
+        }
+        if (!this.initialDone) {
+            if (!this.initialWaiting.size) this.flushInitial();
+            else if (!this.initialTimer) this.initialTimer = window.setTimeout(this.flushInitial, INITIAL_FLUSH_MS);
+        }
+
+        // 2. Stills and videos.
         for (const el of document.querySelectorAll<HTMLImageElement | HTMLVideoElement>(
             ".case-image img[data-print-figure], .case-video video, [data-home-page] video")) {
-            // Parked slides retain real layout for the native atom picker,
-            // but never enter colour selection or live movie composition.
+            if (this.host.contains(el)) continue;
             if (el.closest(".case-carousel-slide.is-inactive, .ink-parked")) {
                 this.bounds.delete(el);
                 continue;
@@ -131,46 +322,429 @@ export class PrintLayers {
             const old = this.bounds.get(el);
             if (rect.width && rect.height) this.bounds.set(el, rect);
             else this.bounds.delete(el);
+
             if (el instanceof HTMLVideoElement) {
-                if (!this.active.has(el)) {
+                if (!this.videos.has(el)) {
                     this.visibility.observe(el);
-                    this.active.add(el);
-                    if (this.gpu) this.videos.set(el, new VideoPlane(el, this.wake));
+                    this.videos.set(el, new VideoPlane(el, this.wake));
                 }
             } else {
-                // Carousel plates belong to the transforming DOM, not the
-                // absolute overlay. Keep their bounds for colour selection.
-                if (el.closest(".case-carousel-slide")) continue;
-                if (!this.stills.has(el)) {
-                    this.stills.set(el, null);
-                    this.visibility.observe(el);
+                const carousel = !!el.closest(".case-carousel-slide");
+                const src = el.dataset.figureSrc ?? "";
+                let entry = this.stills.get(el);
+                const movedOrResized = !old ||
+                    Math.abs(old.width - rect.width) > 0.25 ||
+                    Math.abs(old.height - rect.height) > 0.25 ||
+                    (!carousel && (Math.abs(old.x - rect.x) > 0.25 || Math.abs(old.y - rect.y) > 0.25));
+                if (!entry) {
+                    entry = {
+                        canvas: null, src, rect, carousel,
+                        generation: 0, printing: false, done: false,
+                    };
+                    this.stills.set(el, entry);
+                    if (!carousel && rect.width && rect.height) this.setProof(el);
+                    this.stillQueue.add(el);
+                } else if (entry.src !== src || movedOrResized) {
+                    this.resetStillEntry(el, entry, src, rect);
+                    this.stillQueue.add(el);
+                } else {
+                    entry.rect = rect;
                 }
-                if (!old || old.width !== rect.width || old.height !== rect.height ||
-                    old.x !== rect.x || old.y !== rect.y) this.dirty.add(el);
             }
         }
-        for (const [source, canvas] of this.stills) {
+        for (const [source, entry] of this.stills) {
             if (!source.isConnected || !this.bounds.has(source)) {
-                this.visibility.unobserve(source);
-                canvas?.remove();
-                this.clearProof(source);
+                this.dropStillEntry(source, entry);
                 this.stills.delete(source);
-                this.dirty.delete(source);
+                this.stillQueue.delete(source);
             }
         }
-        for (const source of this.active) {
+        for (const [source, plane] of this.videos) {
             if (!source.isConnected || !this.bounds.has(source)) {
                 this.dropPoster(source);
+                this.clearVideoInk(source);
                 this.visibility.unobserve(source);
-                this.active.delete(source);
-                this.videos.get(source)?.dispose();
+                plane.dispose();
                 this.videos.delete(source);
             }
         }
+
         if (!this.colour && document.querySelector(".case-body")) this.colour = new MediaColour(this.host);
-        this.native?.index(this.bounds);
         this.colour?.index(this.bounds);
         this.rescan = false;
+        this.scheduleSlice();
+    }
+
+    private isPrintable(el: HTMLElement, box: DOMRect) {
+        if (box.width <= 0 || box.height <= 0) return false;
+        if (el.closest(".case-carousel-slide.is-inactive, .ink-parked")) return false;
+        const style = getComputedStyle(el);
+        return style.display !== "none" && style.visibility === "visible" && Number(style.opacity) > 0;
+    }
+
+    private distanceFromViewport(rect: { top: number; bottom: number; left: number; right: number }, docCoords: boolean) {
+        const top = docCoords ? rect.top - scrollY : rect.top;
+        const bottom = docCoords ? rect.bottom - scrollY : rect.bottom;
+        const left = docCoords ? rect.left - scrollX : rect.left;
+        const right = docCoords ? rect.right - scrollX : rect.right;
+        if (bottom > 0 && top < innerHeight && right > 0 && left < innerWidth) return -1;
+        if (bottom <= 0) return -bottom;
+        if (top >= innerHeight) return top - innerHeight;
+        return Math.max(0, Math.abs((top + bottom) / 2 - innerHeight / 2));
+    }
+
+    private pickNextInk(): HTMLElement | undefined {
+        let best: HTMLElement | undefined;
+        let bestDist = Infinity;
+        let bestTop = Infinity;
+        for (const el of this.inkQueue) {
+            if (!el.isConnected) {
+                this.inkQueue.delete(el);
+                this.settleInitial(el);
+                continue;
+            }
+            const rect = el.getBoundingClientRect();
+            const dist = this.distanceFromViewport(rect, false);
+            if (dist < bestDist || (dist === bestDist && rect.top < bestTop)) {
+                best = el;
+                bestDist = dist;
+                bestTop = rect.top;
+            }
+        }
+        return best;
+    }
+
+    private pickNextStill(): HTMLImageElement | undefined {
+        let best: HTMLImageElement | undefined;
+        let bestDist = Infinity;
+        for (const source of this.stillQueue) {
+            if (!source.isConnected) {
+                this.stillQueue.delete(source);
+                continue;
+            }
+            const entry = this.stills.get(source);
+            if (!entry || entry.printing || entry.done) {
+                this.stillQueue.delete(source);
+                continue;
+            }
+            const dist = this.distanceFromViewport(entry.rect, true);
+            if (dist < bestDist) {
+                best = source;
+                bestDist = dist;
+            }
+        }
+        return best;
+    }
+
+    private cancelSlice() {
+        if (!this.sliceHandle) return;
+        if (this.sliceIsIdle && hasIdle) window.cancelIdleCallback(this.sliceHandle);
+        else cancelAnimationFrame(this.sliceHandle);
+        this.sliceHandle = 0;
+    }
+
+    private scheduleSlice() {
+        if (this.disposed || this.sliceHandle) return;
+        if (!this.inkQueue.size && !this.stillQueue.size) return;
+        if (!this.initialDone || !hasIdle) {
+            this.sliceIsIdle = false;
+            this.sliceHandle = requestAnimationFrame(() => this.runSlice());
+        } else {
+            this.sliceIsIdle = true;
+            this.sliceHandle = window.requestIdleCallback(deadline => this.runSlice(deadline), { timeout: 60 });
+        }
+    }
+
+    private runSlice(deadline?: IdleDeadline) {
+        this.sliceHandle = 0;
+        if (this.disposed) return;
+        const start = performance.now();
+        const budget = deadline ? Math.min(IDLE_BUDGET_MS, Math.max(0, deadline.timeRemaining() - 1)) : IDLE_BUDGET_MS;
+        let count = 0;
+
+        while (this.inkQueue.size || this.stillQueue.size) {
+            const elapsed = performance.now() - start;
+            if (count > 0 && elapsed >= budget) break;
+
+            const nextInk = this.pickNextInk();
+            const nextStill = this.pickNextStill();
+            const inkDist = nextInk ? this.distanceFromViewport(nextInk.getBoundingClientRect(), false) : Infinity;
+            const stillDist = nextStill ? this.distanceFromViewport(this.stills.get(nextStill)!.rect, true) : Infinity;
+
+            if (nextInk && inkDist <= stillDist) {
+                this.inkQueue.delete(nextInk);
+                this.printInkElement(nextInk, this.inkEntries.get(nextInk)?.activeState || "rest");
+            } else if (nextStill) {
+                this.stillQueue.delete(nextStill);
+                this.printStill(nextStill);
+            } else {
+                break;
+            }
+            count++;
+        }
+
+        const total = performance.now() - start;
+        if (count > 0) this.maxSliceMs = Math.max(this.maxSliceMs, total);
+        if (this.inkQueue.size || this.stillQueue.size) this.scheduleSlice();
+    }
+
+    private applyInkState(el: HTMLElement, entry: InkEntry, state: string, url: string) {
+        el.style.setProperty("--live-ink", "url(" + url + ")");
+        el.dataset.inkReady = "live";
+        if (state === "rest") delete el.dataset.inkState;
+        else el.dataset.inkState = state;
+        entry.activeState = state;
+    }
+
+    private printInkElement(el: HTMLElement, state: string) {
+        const entry = this.inkEntries.get(el);
+        if (!entry || !el.isConnected || (state === "rest" && entry.printing)) {
+            this.settleInitial(el);
+            return;
+        }
+        const edge = el.parentElement?.matches(".edge-label") ? el.parentElement : null;
+        const prevTransform = edge ? edge.style.transform : "";
+        if (edge) edge.style.transform = "none";
+
+        const hadReady = el.dataset.inkReady;
+        const hadState = el.dataset.inkState;
+        const restore = () => {
+            if (hadReady) el.dataset.inkReady = hadReady;
+            if (hadState) el.dataset.inkState = hadState;
+            delete el.dataset.inkSampling;
+            if (edge) edge.style.transform = prevTransform;
+        };
+
+        let box: DOMRect;
+        let printable: boolean;
+        try {
+            box = el.getBoundingClientRect();
+            printable = this.isPrintable(el, box);
+        } catch {
+            restore();
+            this.settleInitial(el);
+            return;
+        }
+        if (!printable) {
+            restore();
+            entry.skipped = true;
+            this.settleInitial(el);
+            return;
+        }
+        entry.skipped = false;
+
+        // Wait for poster images to finish loading before printing.
+        if (el.matches("[data-print-poster]")) {
+            const img = el.querySelector("img");
+            if (img && (!img.complete || !img.naturalWidth)) {
+                restore();
+                entry.skipped = true;
+                if (!this.waitingImages.has(img)) {
+                    this.waitingImages.add(img);
+                    waitImage(img, () => {
+                        if (this.disposed || !el.isConnected) return;
+                        entry.skipped = false;
+                        this.inkQueue.add(el);
+                        this.scheduleSlice();
+                    });
+                }
+                this.settleInitial(el);
+                return;
+            }
+        }
+
+        const content = elementSignature(el);
+        const gutter = el.matches("ul,ol") ? 28 : 4;
+        const w = Math.round((box.width + gutter + 4) * RASTER);
+        const h = Math.round((box.height + 8) * RASTER);
+        if (w <= 0 || h <= 0) {
+            restore();
+            this.settleInitial(el);
+            return;
+        }
+
+        // Reuse one print for repeated carousel marquee edge labels.
+        const edgeKey = edge ? `${el.dataset.ink}|${w}|${h}|${content}` : null;
+        if (edgeKey && this.edgeCache.has(edgeKey)) {
+            const url = this.edgeCache.get(edgeKey)!;
+            restore();
+            entry.width = box.width;
+            entry.height = box.height;
+            entry.content = content;
+            entry.states.set(state, { url, shared: true });
+            const apply = () => {
+                if (this.disposed || !el.isConnected) return;
+                this.applyInkState(el, entry, state, url);
+            };
+            if (!this.initialDone && entry.initial && state === "rest") {
+                this.initialApply.push(apply);
+                this.settleInitial(el);
+            } else {
+                apply();
+            }
+            return;
+        }
+
+        // Lock document-space origin from resting print so hover/active states
+        // never shift or resample halftone screen phase or ink film mottle.
+        if (!entry.origin || (state === "rest" && (Math.abs(box.width - entry.width) > 0.25 ||
+            Math.abs(box.height - entry.height) > 0.25 || content !== entry.content))) {
+            entry.origin = {
+                x: snapDoc(box.left + scrollX - gutter),
+                y: snapDoc(box.top + scrollY - 4),
+            };
+        }
+
+        const origin = entry.origin;
+        const token = entry.generation;
+        const inkCanvas = document.createElement("canvas");
+        let drawn = false;
+        let loadingImage = false;
+        try {
+            // Temporarily unmask the source DOM without CSS transitions so
+            // getComputedStyle reads final ink/underline/opacity synchronously.
+            el.dataset.inkSampling = "";
+            if (hadReady) delete el.dataset.inkReady;
+            if (hadState) delete el.dataset.inkState;
+            const capture = mirrorAtom(el, this.mirror, box, origin);
+            if (this.mirror.loading && el.querySelector("img, iframe")) {
+                loadingImage = true;
+            } else {
+                inkCanvas.width = capture.w;
+                inkCanvas.height = capture.h;
+                drawn = this.gpu.draw(
+                    { rect: capture.rect, dpr: RASTER, layers: [{ rect: capture.rect, source: capture.src }], atom: true },
+                    inkCanvas,
+                );
+                this.staticPrinted++;
+            }
+        } catch {
+            drawn = false;
+        } finally {
+            restore();
+        }
+
+        if (loadingImage) {
+            inkCanvas.width = 0;
+            inkCanvas.height = 0;
+            entry.skipped = true;
+            void this.mirror.imagesReady().catch(() => {}).finally(() => {
+                if (this.disposed || !el.isConnected || entry.generation !== token) return;
+                entry.skipped = false;
+                this.inkQueue.add(el);
+                this.scheduleSlice();
+            });
+            return;
+        }
+
+        if (!drawn) {
+            inkCanvas.width = 0;
+            inkCanvas.height = 0;
+            this.settleInitial(el);
+            return;
+        }
+
+        entry.printing = true;
+        if (state === "rest") {
+            entry.width = box.width;
+            entry.height = box.height;
+            entry.content = content;
+        }
+
+        inkCanvas.toBlob(blob => {
+            inkCanvas.width = 0;
+            inkCanvas.height = 0;
+            if (!blob || this.disposed || entry.generation !== token || !el.isConnected) {
+                if (entry.generation === token) entry.printing = false;
+                this.settleInitial(el);
+                return;
+            }
+            const url = URL.createObjectURL(blob);
+            const img = new Image();
+            img.src = url;
+            void img.decode().then(() => {
+                if (entry.generation === token) entry.printing = false;
+                if (this.disposed || entry.generation !== token || !el.isConnected) {
+                    URL.revokeObjectURL(url);
+                    this.settleInitial(el);
+                    return;
+                }
+                const shared = !!edgeKey;
+                if (edgeKey) {
+                    const existing = this.edgeCache.get(edgeKey);
+                    if (existing) {
+                        URL.revokeObjectURL(url);
+                        entry.states.set(state, { url: existing, shared: true });
+                        if (entry.activeState === state || state === "rest") {
+                            this.applyInkState(el, entry, state, existing);
+                        }
+                        this.settleInitial(el);
+                        return;
+                    }
+                    this.edgeCache.set(edgeKey, url);
+                } else {
+                    const prev = entry.states.get(state);
+                    if (prev && !prev.shared) URL.revokeObjectURL(prev.url);
+                }
+                entry.states.set(state, { url, shared });
+                const apply = () => {
+                    if (this.disposed || entry.generation !== token || !el.isConnected) return;
+                    if (entry.activeState === state) this.applyInkState(el, entry, state, url);
+                };
+                if (!this.initialDone && entry.initial && state === "rest") {
+                    this.initialApply.push(apply);
+                    this.settleInitial(el);
+                } else {
+                    apply();
+                }
+            }, () => {
+                if (entry.generation === token) entry.printing = false;
+                URL.revokeObjectURL(url);
+                this.settleInitial(el);
+            });
+        });
+    }
+
+    private resolveState(el: HTMLElement): string {
+        if (el.hasAttribute("data-print-poster") || el.closest("a[data-print-src]")) return "rest";
+        const owner = el.closest<HTMLElement>(INTERACTIVE_OWNER);
+        if (owner) {
+            if (owner.matches(":active")) return "active";
+            if (owner.matches(":focus-visible, :has(:focus-visible)")) return "focus";
+            if (owner.matches(":hover")) return "hover";
+        }
+        const links = el.querySelectorAll<HTMLElement>("a, .cursor-pointer");
+        for (let i = 0; i < links.length; i++) {
+            const link = links[i];
+            if (link.matches(":active")) return "active:" + i;
+            if (link.matches(":focus-visible")) return "focus:" + i;
+            if (link.matches(":hover")) return "hover:" + i;
+        }
+        return "rest";
+    }
+
+    interact(target: EventTarget | null) {
+        if (this.disposed || !(target instanceof Element) || this.host.contains(target)) return;
+        const candidates = new Set<HTMLElement>();
+        const direct = target.closest<HTMLElement>("[data-ink]");
+        if (direct) candidates.add(direct);
+        const owner = target.closest<HTMLElement>(INTERACTIVE_OWNER);
+        if (owner) {
+            for (const el of owner.querySelectorAll<HTMLElement>("[data-ink]")) candidates.add(el);
+        }
+        for (const el of candidates) {
+            const entry = this.inkEntries.get(el);
+            if (!entry || !entry.states.has("rest")) continue;
+            const nextState = this.resolveState(el);
+            if (nextState === entry.activeState) continue;
+            const cached = entry.states.get(nextState);
+            if (cached) {
+                this.applyInkState(el, entry, nextState, cached.url);
+            } else {
+                entry.activeState = nextState;
+                this.printInkElement(el, nextState);
+            }
+        }
     }
 
     private setProof(source: HTMLImageElement) {
@@ -187,95 +761,160 @@ export class PrintLayers {
         source.style.removeProperty("--figure-proof");
     }
 
-    // The original sharp pass remains for unmatched resting figures only.
-    private still(source: HTMLImageElement, stats: Stats) {
-        const rect = this.bounds.get(source);
-        if (source.closest(".case-carousel-slide")) return;
-        if (!rect || rect.bottom < scrollY - innerHeight || rect.top > scrollY + 2 * innerHeight) return;
-        const old = this.stills.get(source);
-        const state = this.mirror.resting(source, rect);
-        if (state === "ready") {
-            this.clearProof(source);
-            old?.remove();
-            this.stills.set(source, null);
-            return;
+    private resetStillEntry(source: HTMLImageElement, entry: StillEntry, src: string, rect: DOMRect) {
+        entry.generation++;
+        entry.src = src;
+        entry.rect = rect;
+        entry.printing = false;
+        entry.done = false;
+        entry.canvas?.remove();
+        entry.canvas = null;
+        if (entry.fittedUrl) {
+            URL.revokeObjectURL(entry.fittedUrl);
+            entry.fittedUrl = undefined;
+            const frame = source.parentElement;
+            if (frame?.dataset.fitted === "live") {
+                frame.style.removeProperty("--fitted");
+                delete frame.dataset.fitted;
+            }
         }
-        if (state === "pending") {
-            if (!this.gpu && !this.native?.hasStill(source)) this.setProof(source);
-            return;
+        if (!entry.carousel && rect.width && rect.height) this.setProof(source);
+    }
+
+    private dropStillEntry(source: HTMLImageElement, entry: StillEntry) {
+        entry.generation++;
+        entry.canvas?.remove();
+        entry.canvas = null;
+        if (entry.fittedUrl) {
+            URL.revokeObjectURL(entry.fittedUrl);
+            entry.fittedUrl = undefined;
+            const frame = source.parentElement;
+            if (frame?.dataset.fitted === "live") {
+                frame.style.removeProperty("--fitted");
+                delete frame.dataset.fitted;
+            }
         }
-        if (!this.gpu) {
-            this.setProof(source);
-            return;
-        }
-        const d = this.dpr, figures: MediaBox[] = [];
+        this.clearProof(source);
+    }
+
+    private printStill(source: HTMLImageElement) {
+        const entry = this.stills.get(source);
+        if (!entry || entry.printing || entry.done || !source.isConnected) return;
+        const rect = positionRect(source, "document");
+        if (!rect.width || !rect.height) return;
+        entry.rect = rect;
+        const figures: MediaBox[] = [];
         const image = this.mirror.paint({
-            left: rect.x - scrollX, top: rect.y - scrollY, width: rect.width, height: rect.height, dpr: d,
+            left: rect.x - scrollX, top: rect.y - scrollY,
+            width: rect.width, height: rect.height, dpr: RASTER,
         }, source, figures);
-        if (!figures.length) return;
-        const canvas = old ?? document.createElement("canvas");
+        if (!figures.length) {
+            // Original screenshot is still loading; invalidate() re-queues on load.
+            return;
+        }
+        entry.printing = true;
+        const token = entry.generation;
+
+        if (entry.carousel) {
+            const box = figures[0].rect;
+            const scratch = document.createElement("canvas");
+            scratch.width = Math.max(1, Math.round(box.width * RASTER));
+            scratch.height = Math.max(1, Math.round(box.height * RASTER));
+            const ok = this.gpu.draw({ layers: [{ source: image, rect }], rect: box, dpr: RASTER, figures }, scratch);
+            this.stillsPrinted++;
+            if (!ok) {
+                scratch.width = 0;
+                scratch.height = 0;
+                entry.printing = false;
+                return;
+            }
+            scratch.toBlob(blob => {
+                scratch.width = 0;
+                scratch.height = 0;
+                if (!blob || this.disposed || entry.generation !== token || !source.isConnected) {
+                    entry.printing = false;
+                    return;
+                }
+                const url = URL.createObjectURL(blob);
+                const img = new Image();
+                img.src = url;
+                void img.decode().then(() => {
+                    if (this.disposed || entry.generation !== token || !source.isConnected) {
+                        URL.revokeObjectURL(url);
+                        return;
+                    }
+                    const frame = source.parentElement;
+                    if (!frame) {
+                        URL.revokeObjectURL(url);
+                        return;
+                    }
+                    if (entry.fittedUrl) URL.revokeObjectURL(entry.fittedUrl);
+                    entry.fittedUrl = url;
+                    entry.printing = false;
+                    entry.done = true;
+                    frame.style.setProperty("--fitted", "url(" + url + ")");
+                    frame.dataset.fitted = "live";
+                }, () => {
+                    URL.revokeObjectURL(url);
+                    entry.printing = false;
+                });
+            });
+            return;
+        }
+
+        const canvas = document.createElement("canvas");
         canvas.dataset.printStill = "";
         canvas.style.borderRadius = getComputedStyle(source).borderTopLeftRadius;
-        place(canvas, rect, d);
-        stats.bytesUploaded += image.width * image.height * 4;
-        stats.livePrinted++;
-        this.stills.set(source, canvas);
-        void this.gpu.draw({ layers: [{ source: image, rect }], rect, dpr: d, figures }, canvas).then(ok => {
-            if (ok && !this.disposed && this.stills.get(source) === canvas && !canvas.isConnected) this.host.append(canvas);
-        });
+        place(canvas, rect, RASTER);
+        const ok = this.gpu.draw({ layers: [{ source: image, rect }], rect, dpr: RASTER, figures }, canvas);
+        entry.printing = false;
+        this.stillsPrinted++;
+        if (!ok || this.disposed || entry.generation !== token) {
+            canvas.width = 0;
+            canvas.height = 0;
+            return;
+        }
+        entry.canvas?.remove();
+        entry.canvas = canvas;
+        entry.done = true;
+        this.host.append(canvas);
+        this.clearProof(source);
     }
 
     render(stats: Stats) {
         const measuring = this.rescan;
         if (measuring) this.inspect();
-        for (const source of this.dirty) this.still(source, stats);
-        this.dirty.clear();
-        if (!this.gpu) {
-            // Intersection changes, not scroll ticks or decoded-frame callbacks,
-            // drive prefetch and retirement of native playback.
-            for (const source of this.active) this.native?.movie(source, this.bounds.get(source));
-            return;
-        }
-        // Mirror at most one isolated DOM patch per turn, even if a
-        // breakpoint or several missing assets invalidate a whole column.
-        if (!this.pending.size) {
-            const el = document.querySelector<HTMLElement>("[data-ink-mismatch]:not([data-ink-ready])");
-            if (el) void this.mismatch(el);
-        }
         for (const [source, video] of this.videos) {
             const home = !source.matches(".case-video video");
             if (home || measuring) video.measure(home ? "fixed" : "document", home ? -20 : 0);
         }
         if (!this.videos.size && !this.live.length) return;
-        // One composite in flight, one coalesced wake; never accumulate a
-        // queue of stale video bitmaps behind a slower worker.
-        if (this.busy) { this.queued = true; return; }
-        this.busy = true;
-        void this.renderLive(stats, this.gpu).finally(() => {
-            this.busy = false;
-            if (!this.disposed && this.queued) { this.queued = false; this.wake(); }
-        });
+        this.renderLive(stats);
+    }
+
+    private clearVideoInk(source: HTMLVideoElement) {
+        if (this.liveVideos.delete(source)) source.removeAttribute("data-video-ink");
     }
 
     private dropPoster(source: HTMLVideoElement) {
-        this.posters.get(source)?.canvas.remove();
+        const existing = this.posters.get(source);
+        if (!existing) return;
+        existing.canvas.remove();
         this.posters.delete(source);
     }
 
-    // Reuse a single sharp frame when hardware
-    // playback is paused: scrolling over the frame or repainting controls
-    // must not reprint it. A paused seek refreshes it once.
     private poster(source: HTMLVideoElement, plane: VideoPlane, stats: Stats, rect?: DOMRect) {
         if (!rect || rect.bottom <= scrollY || rect.top >= scrollY + innerHeight) {
             this.dropPoster(source);
+            this.clearVideoInk(source);
             return;
         }
         const current = this.posters.get(source);
         if (current && current.src === source.currentSrc &&
             (!source.paused || source.seeking || current.time === source.currentTime) &&
-            current.canvas.width === Math.round(rect.width * this.dpr) &&
-            current.canvas.height === Math.round(rect.height * this.dpr)) {
-            place(current.canvas, rect, this.dpr);
+            current.canvas.width === Math.round(rect.width * RASTER) &&
+            current.canvas.height === Math.round(rect.height * RASTER)) {
+            place(current.canvas, rect, RASTER);
             return;
         }
         this.dropPoster(source);
@@ -284,14 +923,17 @@ export class PrintLayers {
         const canvas = document.createElement("canvas");
         canvas.dataset.printLive = "poster";
         canvas.style.borderRadius = (layer.radius ?? 0) + "px";
-        place(canvas, rect, this.dpr);
-        const pending = this.gpu!.draw({ layers: [{ ...layer, rect }], rect, dpr: this.dpr,
-            video: { rect, radius: layer.radius ?? 0 } }, canvas);
+        place(canvas, rect, RASTER);
+        const ok = this.gpu.draw({
+            layers: [{ ...layer, rect }], rect, dpr: RASTER,
+            video: { rect, radius: layer.radius ?? 0 },
+        }, canvas);
         plane.suspend();
+        if (!ok || this.disposed) return;
+        this.host.append(canvas);
+        source.toggleAttribute("data-video-ink", true);
+        this.liveVideos.add(source);
         this.posters.set(source, { canvas, src: source.currentSrc, time: source.currentTime });
-        void pending.then(ok => {
-            if (ok && !this.disposed && this.posters.get(source)?.canvas === canvas) this.host.append(canvas);
-        });
         stats.livePrinted++;
     }
 
@@ -329,12 +971,14 @@ export class PrintLayers {
         };
     }
 
-    private async renderLive(stats: Stats, gpu: Printer) {
-        const d = this.dpr;
+    private renderLive(stats: Stats) {
+        const d = RASTER;
         const regions: Region[] = [];
         const inputs: (Input & { z: number })[] = [];
         const viewport = new DOMRect(0, 0, innerWidth, innerHeight);
+        const playingCaseVideos = new Set<HTMLVideoElement>();
         let fullVideo = -1;
+
         const add = (layer: Input, z: number, mode: Position, video?: HTMLVideoElement) => {
             const box = layer.rect;
             const rect = new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height);
@@ -343,24 +987,25 @@ export class PrintLayers {
             const x = Math.floor(rect.x * d), y = Math.floor(rect.y * d);
             const right = Math.ceil(rect.right * d), bottom = Math.ceil(rect.bottom * d);
             const region = new DOMRect(x / d, y / d, (right - x) / d, (bottom - y) / d);
-            // The two crossfading videos occupy one output rectangle.
-            if (regions.some(({rect: a}) => a.x === region.x && a.y === region.y &&
+            if (regions.some(({ rect: a }) => a.x === region.x && a.y === region.y &&
                 a.width === region.width && a.height === region.height)) return;
             if (video && mode === "fixed" && box.left <= 0 && box.top <= 0 &&
                 box.right >= viewport.right && box.bottom >= viewport.bottom) {
                 fullVideo = regions.length;
             }
+            const isCaseVideo = !!video?.matches(".case-video video");
+            if (isCaseVideo && video) playingCaseVideos.add(video);
             regions.push({
-                fixed, rect: region,
-                video: video?.matches(".case-video video") ? {
-                    rect, radius: layer.radius ?? 0,
-                } : undefined,
+                fixed, rect: region, source: isCaseVideo ? video : undefined,
+                video: isCaseVideo ? { rect, radius: layer.radius ?? 0 } : undefined,
             });
         };
+
         for (const [source, video] of this.videos) {
             const bounds = this.bounds.get(source);
             if (source.closest(".case-carousel-slide")?.getAnimations().some(a => a.playState === "running")) {
                 this.dropPoster(source);
+                this.clearVideoInk(source);
                 video.suspend();
                 continue;
             }
@@ -370,20 +1015,20 @@ export class PrintLayers {
             }
             this.dropPoster(source);
             const layer = video.draw(stats);
-            if (!layer) continue;
+            if (!layer) {
+                if (source.matches(".case-video video")) this.clearVideoInk(source);
+                continue;
+            }
             const mode = source.matches(".case-video video") ? "document" : "fixed";
             add(layer, video.z, mode, source);
         }
+
         const glass = fullVideo >= 0 ? this.frost(stats) : undefined;
         inputs.sort((a, b) => a.z - b.z);
-        const outputs: Promise<boolean>[] = [];
-        // Each live output is an opaque print of ALL intersecting inputs.
-        // A later fixed viewport print completely covers earlier canvases.
-        // Keep their animated inputs above, but avoid printing twice and
-        // resizing the drawing buffer and both targets twice per video frame.
         let count = 0;
+        let allOk = true;
         for (let i = Math.max(0, fullVideo); i < regions.length; i++) {
-            const { fixed, rect, video } = regions[i];
+            const { fixed, rect, video, source } = regions[i];
             const canvas = this.live[count] ?? document.createElement("canvas");
             if (!this.live[count]) {
                 this.live.push(canvas);
@@ -393,34 +1038,62 @@ export class PrintLayers {
             const position = fixed ? new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height) : rect;
             place(canvas, position, d, fixed);
             const sample = pad(rect, 12 / d);
-            outputs.push(gpu.draw({ layers: inputs.filter(input => intersect(input.rect, sample)),
-                rect, dpr: d, lane: count, video, glass: fixed ? glass : undefined }, canvas));
+            const ok = this.gpu.draw({
+                layers: inputs.filter(input => intersect(input.rect, sample)),
+                rect, dpr: d, video, glass: fixed ? glass : undefined,
+            }, canvas);
+            allOk = allOk && ok;
+            if (ok && source) {
+                source.toggleAttribute("data-video-ink", true);
+                this.liveVideos.add(source);
+            }
             stats.livePrinted++;
+            this.videoFrames++;
             count++;
         }
         while (this.live.length > count) this.live.pop()!.remove();
-        const rendered = await Promise.all(outputs);
-        if (!this.disposed) this.host.toggleAttribute("data-video-ready", fullVideo >= 0 && rendered.every(Boolean));
+        for (const source of this.liveVideos) {
+            if (!playingCaseVideos.has(source) && !this.posters.has(source)) {
+                this.clearVideoInk(source);
+            }
+        }
+        if (!this.disposed) this.host.toggleAttribute("data-video-ready", fullVideo >= 0 && allOk);
     }
 
     dispose() {
         this.disposed = true;
-        this.colour?.dispose();
+        this.cancelSlice();
+        clearTimeout(this.initialTimer);
+        this.initialTimer = 0;
+        this.initialWaiting.clear();
+        this.initialApply.length = 0;
+        this.resizeObserver.disconnect();
         this.visibility.disconnect();
-        this.native?.dispose();
+        this.colour?.dispose();
         this.host.removeAttribute("data-video-ready");
-        for (const [el, url] of this.liveInk) {
-            URL.revokeObjectURL(url);
-            if (el.dataset.inkReady === "live") {
-                delete el.dataset.inkReady;
-                el.style.removeProperty("--live-ink");
-            }
+
+        for (const [el, entry] of this.inkEntries) {
+            this.resetInkEntry(el, entry, true);
         }
-        for (const el of this.stills.keys()) this.clearProof(el);
+        this.inkEntries.clear();
+        this.inkQueue.clear();
+        for (const url of this.edgeCache.values()) URL.revokeObjectURL(url);
+        this.edgeCache.clear();
+
+        for (const [source, entry] of this.stills) {
+            this.dropStillEntry(source, entry);
+        }
+        this.stills.clear();
+        this.stillQueue.clear();
+
         for (const canvas of this.live) canvas.remove();
-        for (const canvas of this.stills.values()) canvas?.remove();
+        this.live.length = 0;
+        for (const source of this.liveVideos) source.removeAttribute("data-video-ink");
+        this.liveVideos.clear();
         for (const { canvas } of this.posters.values()) canvas.remove();
-        for (const video of this.videos.values()) video.dispose();
+        this.posters.clear();
+        for (const plane of this.videos.values()) plane.dispose();
+        this.videos.clear();
         this.mirror.dispose();
     }
 }

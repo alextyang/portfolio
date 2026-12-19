@@ -3,9 +3,13 @@
 import { useSyncExternalStore } from "react";
 
 const change = "page-print-mode";
+const reasonChange = "page-print-reason";
 const STORAGE_KEY = "print-mode";
 
+let disableReason: string | null = null;
+
 export type PrintOverride = "on" | "baked" | "gpu" | "gpu-main" | "cpu" | "proof" | "off" | null;
+export type PrintModeKind = "off" | "live" | "baked" | "proof" | "bake";
 
 // Explicit URL override (?print=on|baked|gpu|gpu-main|cpu|no-gpu|software|proof|off).
 export function printOverride(): PrintOverride {
@@ -44,18 +48,44 @@ export function savePrintMode(enabled: boolean) {
     }
 }
 
-// Single source of truth for whether print mode should be active.
+// Single source of truth for which print mode should be active.
 // An explicit ?print= URL value wins over the saved localStorage choice.
-export function printRequested(): boolean {
-    if (process.env.NEXT_PUBLIC_BAKE_PRINT === "1") return true;
+export function printModeKind(): PrintModeKind {
+    if (process.env.NEXT_PUBLIC_BAKE_PRINT === "1") return "bake";
     const override = printOverride();
-    if (override !== null) return override !== "off";
-    return savedPrintMode() === "on";
+    if (override === "baked" || override === "cpu") return "baked";
+    if (override === "proof") return "proof";
+    if (override === "off") return "off";
+    if (override === "on" || override === "gpu" || override === "gpu-main") return "live";
+    return savedPrintMode() === "on" ? "live" : "off";
+}
+
+export function printRequested(): boolean {
+    return printModeKind() !== "off";
 }
 
 function subscribe(onChange: () => void) {
     window.addEventListener(change, onChange);
     return () => window.removeEventListener(change, onChange);
+}
+
+function subscribeReason(onChange: () => void) {
+    window.addEventListener(reasonChange, onChange);
+    return () => window.removeEventListener(reasonChange, onChange);
+}
+
+export function getPrintDisableReason(): string | null {
+    return disableReason;
+}
+
+export function setPrintDisableReason(reason: string | null) {
+    if (disableReason === reason) return;
+    disableReason = reason;
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(reasonChange));
+}
+
+export function usePrintDisableReason(): string | null {
+    return useSyncExternalStore(subscribeReason, getPrintDisableReason, () => null);
 }
 
 type Renderer = "hardware" | "software";
@@ -69,7 +99,7 @@ export function setPrintMode(enabled: boolean, options?: { renderer?: Renderer; 
             root.dataset.print = "1";
             changed = true;
         }
-        const wantsAtoms = options?.atoms ?? (printOverride() !== "proof" && root.hasAttribute("data-atoms-available"));
+        const wantsAtoms = options?.atoms ?? (printModeKind() === "baked" && root.hasAttribute("data-atoms-available"));
         if (wantsAtoms && !root.hasAttribute("data-atoms")) {
             root.dataset.atoms = "";
             changed = true;
@@ -99,8 +129,15 @@ export function setPrintMode(enabled: boolean, options?: { renderer?: Renderer; 
     if (changed) window.dispatchEvent(new Event(change));
 }
 
+// Turn print off after a runtime failure (no hardware GL, context loss, or
+// sustained slow frames) and expose the reason for the footer switch note.
+export function disablePrintMode(reason: string) {
+    setPrintDisableReason(reason);
+    setPrintMode(false);
+}
+
 // Toggle print mode from the footer switch, persisting the choice on this device.
-// Until the live shader lands, turning print on activates today's prebaked print.
+// Turning print on activates the live hardware WebGL shader without atoms.
 export function togglePrintMode(next?: boolean) {
     const root = document.documentElement;
     const enabled = next ?? !root.hasAttribute("data-print");
@@ -114,10 +151,8 @@ export function togglePrintMode(next?: boolean) {
         }
     }
     if (enabled) {
-        setPrintMode(true, {
-            renderer: "software",
-            atoms: root.hasAttribute("data-atoms-available"),
-        });
+        setPrintDisableReason(null);
+        setPrintMode(true, { renderer: "hardware", atoms: false });
     } else {
         setPrintMode(false);
     }

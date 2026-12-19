@@ -98,7 +98,8 @@ export class PageMirror {
     private styles = new WeakMap<Element, CSSStyleDeclaration>();
     readonly separate = new Set<Element>();
 
-    constructor(private readonly invalidate: (element: Element) => void, private readonly native?: NativeMedia) {
+    constructor(private readonly invalidate: (element: Element) => void, private readonly native?: NativeMedia,
+        private readonly liveRiso = false) {
         if (!this.ctx) throw new Error("Page print needs a 2D canvas");
     }
 
@@ -308,7 +309,7 @@ export class PageMirror {
         const w = Number(figure?.getAttribute("width")), h = Number(figure?.getAttribute("height"));
         let image: HTMLImageElement | null = null;
         let baked: HTMLImageElement | undefined;
-        if (!this.native && media && w && h && original && plate && plate.tone === tone && d === 2 &&
+        if (!this.native && !this.liveRiso && media && w && h && original && plate && plate.tone === tone && d === 2 &&
             style.objectFit === "fill" && plate.widths.includes(width)) {
             const url = original.replace(".png", ".riso-" + width + ".png");
             const rim = original.replace(".png", ".riso-edge.png");

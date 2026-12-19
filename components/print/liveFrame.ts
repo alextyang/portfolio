@@ -1,27 +1,20 @@
 import type { Layer, MediaBox, PrintGL } from "./printGL";
 
-// DOMRects are structured-cloneable. No DOM nodes, GL handles or callbacks
-// cross the worker boundary. Only sources change representation in transit.
 export type Source = HTMLVideoElement | HTMLCanvasElement;
 export type Input<T = Source> = Omit<Layer, "texture"> & { source: T };
 export type Frost = Omit<Layer, "texture"> & { sigma: number; opacity: number };
 export type Frame<T = Source> = {
     rect: DOMRect;
     dpr: number;
-    lane?: number;
     layers: Input<T>[];
     glass?: Frost;
     video?: Omit<MediaBox, "baked">;
     figures?: Omit<MediaBox, "baked">[];
     atom?: boolean;
 };
-export type Request = { init: true; url: string } | { id: number; frame: Frame<ImageBitmap> };
-export type Reply =
-    | { status: "ready" | "software" | "unavailable" | "lost"; renderer?: string }
-    | { id: number; bitmap: ImageBitmap; ms: number };
 
-// Same pass order and shader implementation for worker and hardware-only
-// main fallback. Keep a small texture pool across frames, not per decoder.
+// Main-thread WebGL frame runner. Keep a small texture pool across frames
+// rather than allocating a texture per decoded video frame.
 export class LiveFrame {
     private readonly textures: WebGLTexture[] = [];
     private white?: WebGLTexture;

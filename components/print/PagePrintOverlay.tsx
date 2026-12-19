@@ -5,7 +5,7 @@ import { preconnect } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { nativeAtoms } from "./nativeAtoms";
 import { inkTables } from "./inkTables";
-import { printOverride, printRequested, setPrintMode, setPrintRenderer, usePagePrintMode } from "./printMode";
+import { disablePrintMode, printModeKind, setPrintMode, usePagePrintMode } from "./printMode";
 
 const load = () => import("./printEngine");
 const early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
@@ -26,17 +26,22 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
     // Apply print opt-in / saved choice / URL overrides on mount.
     // Plain mode has no preconnect, no atom requests, and no printEngine import.
     useLayoutEffect(() => {
-        if (!printRequested()) {
+        const kind = printModeKind();
+        if (kind === "off") {
             setPrintMode(false);
             return;
         }
-        const override = printOverride();
-        const wantsAtoms = override !== "proof" && document.documentElement.hasAttribute("data-atoms-available");
-        const isGpu = override === "gpu" || override === "gpu-main";
-        setPrintMode(true, {
-            atoms: wantsAtoms,
-            renderer: isGpu ? undefined : "software",
-        });
+        if (kind === "bake") {
+            setPrintMode(true, { atoms: false });
+            return;
+        }
+        if (kind === "baked" || kind === "proof") {
+            const wantsAtoms = kind === "baked" && document.documentElement.hasAttribute("data-atoms-available");
+            setPrintMode(true, { atoms: wantsAtoms, renderer: "software" });
+            return;
+        }
+        // Live shader mode (?print=on|gpu|gpu-main, or saved "on").
+        setPrintMode(true, { atoms: false, renderer: "hardware" });
     }, []);
 
     useLayoutEffect(() => {
@@ -57,8 +62,10 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
             else engine.current = started;
         }).catch(error => {
             if (disposed) return;
-            console.warn("Live print unavailable; using native playback.", error);
-            setPrintRenderer("software");
+            console.warn("Live print unavailable; turning print mode off.", error);
+            if (document.documentElement.dataset.printGl === "hardware") {
+                disablePrintMode("Print mode needs hardware graphics");
+            }
         });
         return () => {
             disposed = true;

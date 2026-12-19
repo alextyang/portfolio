@@ -318,6 +318,7 @@ html[data-print] [data-ink] {
 }
 html[data-print] :is(ul,ol)[data-ink] { --ink-left: -28px }
 html[data-print] [data-ink="resume"], html[data-print] [data-ink="contact"] { --ink-top: -5px }
+html[data-print-gl="hardware"] [data-ink="resume"], html[data-print-gl="hardware"] [data-ink="contact"] { --ink-top: -4px }
 
 html[data-print] [data-ink], html[data-print] [data-ink] * {
   transition: color 240ms ease-out, border-color 240ms ease-out;
@@ -335,6 +336,26 @@ html[data-print] [data-ink] :is(svg,img) * {
   background: var(--live-ink, var(--ink-image)) 0 0 / 100% 100% no-repeat;
   animation: ink-fade 240ms ease-out;
 }
+html[data-print-gl="hardware"] [data-ink], html[data-print-gl="hardware"] [data-ink] * {
+  transition: color 150ms ease-out, border-color 150ms ease-out;
+}
+html[data-print-gl="hardware"] [data-ink] :is(svg,img),
+html[data-print-gl="hardware"] [data-ink] :is(svg,img) * {
+  transition: opacity 150ms ease-out;
+}
+html[data-print-gl="hardware"] [data-ink-ready]::before {
+  animation: ink-fade 150ms ease-out;
+}
+html[data-print-gl="hardware"] [data-page-print-overlay] [data-print-still] {
+  z-index: 1;
+  animation: ink-fade 150ms ease-out;
+}
+html[data-print-gl="hardware"] [data-ink-sampling],
+html[data-print-gl="hardware"] [data-ink-sampling] *,
+html[data-print-gl="hardware"] [data-ink-sampling] :is(svg,img),
+html[data-print-gl="hardware"] [data-ink-sampling] :is(svg,img) * {
+  transition: none !important;
+}
 [data-ink-ready], [data-ink-ready] * {
   color: transparent !important;
   background-color: transparent !important;
@@ -346,7 +367,7 @@ html[data-print] [data-ink] :is(svg,img) * {
 
 @media (prefers-reduced-motion: reduce) {
   [data-ink], [data-ink] *, [data-ink-ready]::before,
-  [data-print-plate], [data-page-print-overlay],
+  [data-print-plate], [data-print-still], [data-page-print-overlay],
   [data-page-print-overlay] [data-print-live],
   [data-home-page] [data-print-glass] {
     animation: none !important;
@@ -401,10 +422,10 @@ html[data-print]:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-vi
 
 /* Decoded, matched layers are ready before the first pointer event.
    The selectors only change opacity; no input handler touches these. */
-[data-ink-action]:hover [data-ink-ready]:not([data-over], [data-print-poster], i),
-[data-ink-action]:is(:focus-visible, :has(:focus-visible)) [data-ink-ready]:not([data-focus], [data-print-poster], i),
-.mantine-SegmentedControl-label:hover [data-ink-ready]:not([data-over]),
-.mantine-SegmentedControl-control:has(input:focus-visible) [data-ink-ready]:not([data-focus]) {
+[data-ink-action]:hover [data-ink-ready]:not([data-over], [data-ink-state], [data-print-poster], i),
+[data-ink-action]:is(:focus-visible, :has(:focus-visible)) [data-ink-ready]:not([data-focus], [data-ink-state], [data-print-poster], i),
+.mantine-SegmentedControl-label:hover [data-ink-ready]:not([data-over], [data-ink-state]),
+.mantine-SegmentedControl-control:has(input:focus-visible) [data-ink-ready]:not([data-focus], [data-ink-state]) {
   background-color: rgb(45 56 138 / 10%) !important;
 }
 [data-over]::after, [data-focus]::after {
@@ -523,6 +544,12 @@ html[data-print] .case-image[aria-pressed="true"] .ink-window::after {
 }
 .case-image[data-fitted="riso"] .ink-window::before {
   filter: url(#case-print-ink);
+}
+.case-image[data-fitted="live"] .ink-window::after {
+  content: none;
+}
+.case-image[data-fitted="live"] .ink-window::before {
+  mix-blend-mode: normal;
 }
 .ink-inspector {
   display: block;

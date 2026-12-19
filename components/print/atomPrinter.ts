@@ -2,14 +2,18 @@ import type { PageMirror } from "./pageMirror";
 import type { PrintGL } from "./printGL";
 
 // The source includes whitespace around the box for outside list markers,
-// rules, descenders and the reconstruction kernel. Coordinates are local:
-// moving an article down the page must not change a single byte of its ink.
-export function mirrorAtom(el: HTMLElement, mirror: PageMirror, box = el.getBoundingClientRect()) {
+// rules, descenders and the reconstruction kernel. Coordinates stay local for
+// the offline bake; live prints pass docOrigin so screen phase and paper film
+// align across elements in document space.
+export function mirrorAtom(el: HTMLElement, mirror: PageMirror, box = el.getBoundingClientRect(),
+    origin?: { x: number; y: number }) {
     const { left, top, width, height } = box;
     const gutter = el.matches("ul,ol") ? 28 : 4;
     const w = Math.round((width + gutter + 4) * 2);
     const h = Math.round((height + 8) * 2);
-    const rect = new DOMRect(0, 0, w / 2, h / 2);
+    const ox = origin ? origin.x : 0;
+    const oy = origin ? origin.y : 0;
+    const rect = new DOMRect(ox, oy, w / 2, h / 2);
     const src = mirror.paint({ left: left - gutter, top: top - 4, width: w / 2, height: h / 2, dpr: 2 }, el);
     return { rect, src, w, h };
 }

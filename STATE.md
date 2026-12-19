@@ -6,12 +6,12 @@
   preconnect to the print asset host, no `printEngine` import, no WebGL context, and no atom image
   requests. Print mode is opt-in via `?print=` URL parameters (`components/print/printMode.ts`):
   - no param or `?print=off` → plain.
-  - `?print=on` or `?print=baked` → today's zero-WebGL prebaked print (`data-print="1"`,
-    `data-print-gl="software"`, `data-atoms` when the server's cached `inkAvailable()` probe exposes
-    `data-atoms-available`).
-  - `?print=gpu` / `?print=gpu-main` → optional main-thread WebGL shaders (with offline
-    `NEXT_PUBLIC_BAKE_PRINT=1` ink baking); `?print=cpu` / `?print=no-gpu` / `?print=software` →
-    zero-WebGL prebaked print; `?print=proof` → DOM proof without atoms.
+  - Switch ON, saved `localStorage["print-mode"] === "on"` (no `?print=` override), `?print=on`,
+    `?print=gpu`, or `?print=gpu-main` → **live hardware WebGL shader** (`data-print="1"`,
+    `data-print-gl="hardware"`, no `data-atoms`). No worker, no bands, no tiers, no governor.
+  - `?print=baked` / `?print=cpu` / `?print=no-gpu` / `?print=software` → zero-WebGL prebaked print
+    (`data-print="1"`, `data-print-gl="software"`, `data-atoms` when `data-atoms-available` is set).
+  - `?print=proof` → DOM proof without atoms (`data-print="1"`, `data-print-gl="software"`).
   - A tiny inline `<head>` script applies the matching `data-print` attributes before first paint
     when a `?print=` opt-in param is present or when `localStorage["print-mode"] === "on"` with no
     explicit `?print=` URL override; `print` and `stats` params carry across internal links.
@@ -32,22 +32,41 @@
   the `<button type="button" aria-pressed>` sweeps the filled drawing across the outline (or back)
   over 900 ms with `clip-path` only (no transforms or grain resampling; skipped immediately under
   `prefers-reduced-motion`), writes `localStorage["print-mode"]`, clears any `?print=` URL override,
-  and toggles today's prebaked print (`data-print="1"`, `data-print-gl="software"`, `data-atoms`
-  when `data-atoms-available`) without reloading. Hardware WebGL availability
-  (`failIfMajorPerformanceCaveat: true` + unmasked renderer check via lazy
-  `import("../print/printGL")`) is probed only when the footer is near the viewport or on first
-  interaction; without hardware graphics, the switch is disabled with
-  `"Print mode needs hardware graphics"`. The printer images carry no `data-ink` key and are never
-  re-printed; footer text labels keep `footer-print-off`, `footer-print-on`, and `footer-print-note`
-  `data-ink` keys for a later re-bake (the `footer-copyright` key and rule are removed). On mobile
-  (`<640px`) in print video mode, `.site-footer::before` continues the `64%` white frosted tint
-  beneath the `z-index: 2` halftone/paper overlays.
+  and toggles the live hardware WebGL shader (`data-print="1"`, `data-print-gl="hardware"`, no
+  `data-atoms`) on/off without reloading. Hardware WebGL availability
+  (`failIfMajorPerformanceCaveat: true` + unmasked renderer check via `printGL.ts` `probe`) is probed
+  only when the footer is near the viewport or on first interaction; without hardware graphics, on
+  context loss, or on sustained slow video draws (>50 ms for 10 consecutive frames after warm-up,
+  ignoring resizes), print turns itself off and the switch is disabled with the reason from
+  `usePrintDisableReason()` in `printMode.ts` (default `"Print mode needs hardware graphics"`). The
+  printer images carry no `data-ink` key and are never re-printed; footer text labels keep
+  `footer-print-off`, `footer-print-on`, and `footer-print-note` `data-ink` keys for a later re-bake
+  (the `footer-copyright` key and rule are removed). On mobile (`<640px`) in prebaked print video
+  mode, `.site-footer::before` continues the `64%` white frosted tint beneath the `z-index: 2`
+  halftone/paper overlays because `HomePageClient` clips `[data-print-glass]` to
+  `#page-content-container`.
 - **Plain homepage layout (no video):** Plain mode renders no homepage background `<video>`,
   no poster stills, no frosted/tinted panel, and no phone video spacer (`MobileVideoEntry`). Content
   sits directly on the plain white page background from `--page-top` using regular `poster.png`
   covers (same layout as the non-video Resume/Contact subpages). Print mode (`?print=on|baked|cpu|gpu|…`)
   keeps the background video, frosted/tinted panel, keyed posters, and phone spacer unchanged.
-- **Prebaked print homepage video + halftone + frosted glass (`?print=on|baked|cpu`):** The homepage plays the grayscale master
+- **Simple live shader (`printLayers.ts`, `printEngine.ts`, `livePrinter.ts`, `liveFrame.ts`):**
+  One hardware-only main-thread WebGL context opens when print turns on (and is disposed/lost
+  immediately on switch off). Static `[data-ink]` elements (including keyed posters and repeated
+  carousel marquee labels) are printed once via `mirrorAtom` + `PrintGL.draw(..., { atom: true })`
+  into `--live-ink` blob URLs in document-space coordinates (matching `paper.webp` and the
+  document-locked `paper-tile.webp`), in-view first then by distance in ≤ 8 ms idle slices; the
+  initial above-the-fold batch swaps together with a 150 ms crossfade. Interactive hover/focus/active
+  states print on first use using the element's locked resting document origin (so grain never shifts)
+  and are cached. Case screenshots (including carousel slides) print once from their originals via
+  `riso.ts` (skipping `.riso-W.png` in hardware mode) into `<canvas data-print-still>` (or
+  `--fitted` with `data-fitted="live"` in carousels). Visible playing videos print every frame via
+  `VideoPlane`, with the home frosted panel blurred underneath (`PrintGL.backdrop`); paused case
+  videos print one reusable frame refreshed on seek. The zero-WebGL prebaked mode (`?print=baked`)
+  runs via `bakedLayers.ts` without WebGL. `livePrint.worker.ts` and `printedIntro.ts` were removed.
+  See [docs/reports/2026-12-19-live-shader.md](docs/reports/2026-12-19-live-shader.md) for
+  measurements and visual diffs against `2fb9a20`.
+- **Prebaked print homepage video + halftone + frosted glass (`?print=baked|cpu`):** The homepage plays the grayscale master
   `https://assets.alexya.ng/about/about-loop-print-900p-v3.mp4` (v2 frames with a luma-only 3×3
   unsharp mask so dark areas keep shading; x264 slow/film CRF 16, 18.3 Mbps, 303.8 MB, 1600×900,
   30 fps, 3,984 frames, 132.8 s, v2's 69 keyframes forced). It sits under a filter-free Safari-safe
