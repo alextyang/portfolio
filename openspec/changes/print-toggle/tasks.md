@@ -77,3 +77,6 @@
 - [ ] **T-25**: Calmer spacing in the Emails Results section (Alex), both modes (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-charts
   - allow_paths: app/globals.css, content/**, STATE.md, docs/reports/**
+- [ ] **T-26**: Emails tool collage behind a collapsed disclosure (Alex), both modes; videos load only when opened (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#smooth-transitions
+  - allow_paths: content/**, components/**, app/globals.css, STATE.md, docs/reports/**

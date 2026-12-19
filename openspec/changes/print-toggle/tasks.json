@@ -615,7 +615,7 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:02:54.345162Z"
+   "updated_at": "2026-12-19T08:05:11.630564Z"
   },
   {
    "id": "T-22",
@@ -720,7 +720,36 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-26",
+   "title": "Emails tool collage behind a collapsed disclosure (Alex), both modes; videos load only when opened",
+   "spec_refs": [
+    "product/spec.md#smooth-transitions"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "content/**",
+    "components/**",
+    "app/globals.css",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-16"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797667424.457
+ "updated_at": 1797667514.486
 }
