@@ -41,13 +41,23 @@ videos MAY use pre-made print files ("The pre-made media is fine, the rest isn't
 - **THEN** every visible non-media element, including carousel arrows, the Return arrow and the split-flap counter,
   is the shader's output, and anything that moves is reprinted while it moves
 
-### Requirement: Colour charts in plain mode
-The case-study charts (Emails results graphics, Cache flowcharts) SHALL show meaningful colour in plain mode and stay
-ink-only in print mode (Alex: "Add color to the charts in plain mode.").
+### Requirement: Plain-mode charts
+In plain mode the case-study charts (Emails results graphics, Cache flowcharts) SHALL use a contemporary, sleek,
+easy-to-read style with meaningful colour; print mode keeps the ink-only print graphics (Alex: "Add color to the
+charts in plain mode", "re-styled back to the more contemporary, sleek style").
 
 #### Scenario: Reading the Emails results in plain mode
 - **WHEN** a visitor views the Emails results charts with print off
-- **THEN** the charts use the site's chart colours to separate their series, and with print on they print in ink
+- **THEN** the charts read clearly in the plain style with colour separating their series, and with print on they
+  print in ink
+
+### Requirement: Stat subheaders for results charts
+Each chart section in the Emails "Results" part SHALL have a short stat-led subheader like "75% less active work", in
+both modes, using only figures stated in the case study.
+
+#### Scenario: Scanning the results
+- **WHEN** a visitor scans the Emails results
+- **THEN** every chart section starts with a stat-led subheader
 
 ### Requirement: No overscroll bounce
 Pages SHALL NOT scroll or rubber-band past their top and bottom edges (Alex: "prevent scrolling from going beyond the
