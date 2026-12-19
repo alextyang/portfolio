@@ -83,3 +83,6 @@
 - [ ] **T-27**: Disable the Emails Notion calendar figure (Alex), all modes (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, STATE.md
+- [ ] **T-28**: Reword the Emails case summary: 'Cut email production time by 75% for a team designing at least 100 emails per month.' (Alex) (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: content/**, app/**/*.tsx, STATE.md
