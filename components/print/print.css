@@ -110,7 +110,7 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 /* Keep the native player outside the source document's stacking context.
    Layer order matches the pre-optimization full-page shader:
      z=0  raw full-bitrate grayscale video (ZERO CSS filters; Safari-safe)
-     z=1  frosted glass panel (backdrop-blur-lg + white/72 blurring raw video)
+     z=1  frosted glass panel (64% white, no blur)
      z=2  continuous halftone (color-dodge + color-burn) + riso blue (screen)
           + speckled document paper (multiply), printing video AND glass together
      z=3  foreground ink atoms, dividers, and case posters */
@@ -180,7 +180,7 @@ html[data-print]:not([data-bake-ink]) [data-print-foreground] > div:first-child 
 }
 html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass] {
   z-index: 1;
-  background: rgb(255 255 255 / 68%);
+  background: rgb(255 255 255 / 64%);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
