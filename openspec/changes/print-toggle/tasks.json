@@ -1,0 +1,174 @@
+{
+ "schema": "ops.spec.tasks/v1",
+ "change_id": "print-toggle",
+ "tasks": [
+  {
+   "id": "T-01",
+   "title": "Phase 1: plain site by default on every page (no data-print in server HTML, no atom-host probe, ?print= still opens today's print); fix plain-mode gaps (home video poster frame)",
+   "spec_refs": [
+    "product/spec.md#plain-site-by-default"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/**",
+    "components/**",
+    "public/**",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-02",
+   "title": "Phase 2a: Swiss-modernist outline risograph printer SVG, two or three variants shown to Alex before wiring",
+   "spec_refs": [
+    "product/spec.md#footer-printer-switch"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "components/content/**",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-03",
+   "title": "Phase 2b: universal site footer with the printer switch (button, aria-pressed, label, animation, reduced motion), saved choice and ?print=on|off; switch turns on today's print until T-04",
+   "spec_refs": [
+    "product/spec.md#footer-printer-switch"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/**",
+    "components/**",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-01",
+    "T-02"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-04",
+   "title": "Phase 3: simple live shader print mode (one main-thread context, print each element once, live video planes, frosted panel), compared side by side with a local 2fb9a20 build",
+   "spec_refs": [
+    "product/spec.md#simple-live-shader-print-mode"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "components/**",
+    "app/**",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-03"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-05",
+   "title": "Phase 4: measure the print mode budget on Mac Safari/Chrome and a phone; pre-bake only rows that miss it",
+   "spec_refs": [
+    "product/spec.md#measured-pre-baking"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "scripts/**",
+    "components/**",
+    "docs/reports/**",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p .",
+    "node scripts/perf-print.mjs --help"
+   ],
+   "depends_on": [
+    "T-04"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-06",
+   "title": "Phase 5: retire the zero-WebGL pre-render system (atoms, CSS halftone tiles, native plates, pre-printed videos, worker, width snapping); update STATE.md; asset-server files kept pending approval",
+   "spec_refs": [
+    "product/spec.md#simple-live-shader-print-mode",
+    "product/spec.md#measured-pre-baking"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "scripts/**",
+    "components/**",
+    "app/**",
+    "content/**",
+    "package.json",
+    "STATE.md",
+    "docs/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-05"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  }
+ ],
+ "updated_at": 1797650134.324
+}
