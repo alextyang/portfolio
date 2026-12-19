@@ -12,7 +12,7 @@
   Safari-safe blend stack (`color-dodge` inverted `plate.ts` threshold `halftone-dodge.webp` +
   `color-burn` dot-snap `halftone-burn.webp` + `screen` riso blue + `multiply` speckled
   `paper-tile.webp`, baked by `scripts/bake-halftone-tiles.mjs`).
-  The frosted foreground panel (`z-index: 1`, `backdrop-blur-lg` + `rgb(255 255 255 / 72%)`)
+  The frosted foreground panel (`z-index: 1`, `backdrop-blur-lg` + `rgb(255 255 255 / 50%)`)
   blurs the raw grayscale video (`z-index: 0`) BEFORE the four fixed print overlays (`z-index: 2`)
   composite over both, printing video and frosted glass onto one continuous 17.9° risograph
   halftone screen while foreground text and posters sit crisply at `z-index: 3` (matching the

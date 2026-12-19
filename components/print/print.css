@@ -167,7 +167,7 @@ html[data-print]:not([data-bake-ink]) [data-print-foreground] > div:first-child 
 }
 html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass] {
   z-index: 1;
-  background: rgb(255 255 255 / 72%);
+  background: rgb(255 255 255 / 50%);
 }
 html[data-print]:not([data-bake-ink]) [data-print-foreground] #landing-header-container,
 html[data-print]:not([data-bake-ink]) [data-print-foreground] main {
