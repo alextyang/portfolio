@@ -32,7 +32,7 @@
 - [ ] **T-10**: Glyph shader plain-only and smooth print/page transitions (Alex): no glyph in print mode; crossfade print toggle and page navigation (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#smooth-transitions, product/spec.md#homepage-poster-glyph-shader
   - allow_paths: components/**, app/layout.tsx, app/template.tsx, STATE.md, docs/reports/**, AGENTS.md
-- [ ] **T-11**: Plain-mode type and tone (Alex): undo print-motivated weight/darkness increases outside print mode (`status=pending | role=implementer`)
+- [ ] **T-11**: Plain-mode type and tone (Alex): undo print-motivated weight/darkness increases outside print mode (`status=in_progress | role=implementer | worker=w-b24cd167`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, components/**, content/**, app/**/*.tsx, STATE.md, docs/reports/**
 - [ ] **T-12**: Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files; no overscroll rubber-band on any page (`status=pending | role=implementer`)
@@ -68,3 +68,6 @@
 - [ ] **T-22**: Remove the 'Changed comparison-table copy' section from the Cache case study (Alex) (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, STATE.md
+- [ ] **T-23**: Rename the Emails carousel pages to Stage 1-3: Machine-readable operations; Machine-fillable email designs; Machine does the publishing (mostly) (Alex) (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: content/**, components/**, STATE.md
