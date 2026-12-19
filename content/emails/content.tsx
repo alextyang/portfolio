@@ -66,10 +66,6 @@ Every developer I talked to had the same reaction: this felt like work a machine
 
 # Crafting a Wizard
 
-I went step-by-step through the process. For each stage, I identified opportunities for automation that would keep the overall process and role of the developer intact.
-
-
-
 <!-- carousel -->
 
 # Stage 1: Machine-readable operations
