@@ -143,11 +143,14 @@
     "T-12"
    ],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-38b35a84",
+   "verified_sha": "ab8b4ddecbbc901a3216c53bebd373bd8229003c",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T11:20:07.083663Z",
+   "verified_at": "2026-12-19T11:20:07.083663Z",
+   "reconciled_reason": "Merged (ab8b4dd) and live on https://alexya.ng (svgPending=0, pendingExtras=0, readyInk=100, gl=hardware): fixed View Transition switch hangs (swR 233-355ms desktop, 237-485ms phone), pooled GL targets/textures, reused media .riso-W.png plates only, achieved 0/0 unprinted scroll strips across all 12 runs, 0 idle draws on case pages, print-audit unprintedTotal=0, and fixed both P1/P2 Sol review findings inline."
   },
   {
    "id": "T-06",
@@ -949,5 +952,5 @@
    "reconciled_reason": "Merged (a4cd864) and live on alexya.ng: nested inner radius in pageMirror/mediaColour, 1-px antialiased SDF coverage in riso/printGL, --video-inset 0px + grid-aligned nativeMedia, clip-path on wrappers/canvases, and hidden zoomed plain img; verified via 4x before/after corner crops and live DOM check on https://alexya.ng/case/emails?print=on (videoInset=0px, cvcClip=inset(0px round 12px), iwClip=inset(0px round 12px), stillClip=inset(0px round 14px))."
   }
  ],
- "updated_at": 1797674809.707
+ "updated_at": 1797679207.084
 }

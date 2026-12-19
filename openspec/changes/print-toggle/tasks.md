@@ -14,7 +14,7 @@
 - [x] **T-04**: Phase 3: simple live shader print mode (one main-thread context, print each element once, live video planes, frosted panel), compared side by side with a local 2fb9a20 build (`status=verified | role=implementer | sha=c40578218d | verification=reconciled | worker=w-9b2127b8`)
   - spec_refs: product/spec.md#simple-live-shader-print-mode
   - allow_paths: components/**, app/**, STATE.md, docs/reports/**
-- [ ] **T-05**: Phase 4: measure the live print budget on Mac Safari/Chrome and a phone; fix misses in the shader path, pre-baking media only (per Alex) (`status=pending | role=implementer`)
+- [x] **T-05**: Phase 4: measure the live print budget on Mac Safari/Chrome and a phone; fix misses in the shader path, pre-baking media only (per Alex) (`status=verified | role=implementer | sha=ab8b4ddecb | verification=reconciled | worker=w-38b35a84`)
   - spec_refs: product/spec.md#measured-pre-baking
   - allow_paths: scripts/**, components/**, docs/reports/**, STATE.md
 - [ ] **T-06**: Phase 5: keep the prebaked mode reachable as ?print=baked (no removal, per Alex); re-bake for the footer, stage, and sweep both modes (`status=pending | role=implementer`)
