@@ -111,12 +111,14 @@
     "T-03"
    ],
    "review_required": true,
-   "status": "in_progress",
+   "status": "verified",
    "worker_id": "w-9b2127b8",
-   "verified_sha": null,
-   "verified_by": null,
+   "verified_sha": "c40578218d217098d4817fd68323ff7fbaf0e2a0",
+   "verified_by": "ops spec reconcile",
    "blocked_reason": null,
-   "updated_at": "2026-12-19T05:03:00.542981Z"
+   "updated_at": "2026-12-19T05:35:27.461567Z",
+   "verified_at": "2026-12-19T05:35:27.461567Z",
+   "reconciled_reason": "Live on alexya.ng: the switch turns on the live hardware shader (data-print-gl=hardware); real Safari on the MacBook stays on with no fallback note and turns off cleanly; MacBook WebKit (Apple GPU) vs the 2fb9a20 reference: posters, type, video and case pages match; no unprinted blocks while scrolling except the deliberately unprinted video Play labels; ?print=baked unchanged"
   },
   {
    "id": "T-05",
@@ -229,11 +231,14 @@
     "T-04"
    ],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-30e9f8b5",
+   "verified_sha": "1e3f830bb3448153551434cbd6715f2e182a8db3",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T06:10:37.704862Z",
+   "verified_at": "2026-12-19T06:10:37.704862Z",
+   "reconciled_reason": "Merged and deployed: network-timeline recordings print ink-only in live and baked modes; screen recordings keep colour"
   },
   {
    "id": "T-09",
@@ -257,6 +262,70 @@
     "T-04"
    ],
    "review_required": true,
+   "status": "verified",
+   "worker_id": "w-02e032a9",
+   "verified_sha": "5a147dcbac7871baef8841f9e2a2585f54bbaf0a",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T06:54:09.966920Z",
+   "verified_at": "2026-12-19T06:54:09.966920Z",
+   "reconciled_reason": "Merged and deployed: homepage posters use the original glyph shader in plain mode; live print prints the glyph canvas under the print shader; baked unchanged"
+  },
+  {
+   "id": "T-10",
+   "title": "Glyph shader plain-only and smooth print/page transitions (Alex): no glyph in print mode; crossfade print toggle and page navigation",
+   "spec_refs": [
+    "product/spec.md#smooth-transitions",
+    "product/spec.md#homepage-poster-glyph-shader"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "components/**",
+    "app/layout.tsx",
+    "app/template.tsx",
+    "STATE.md",
+    "docs/reports/**",
+    "AGENTS.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-09"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-11",
+   "title": "Plain-mode type and tone (Alex): undo print-motivated weight/darkness increases outside print mode",
+   "spec_refs": [
+    "product/spec.md#plain-mode-type-and-tone"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/globals.css",
+    "components/**",
+    "content/**",
+    "app/**/*.tsx",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-04"
+   ],
+   "review_required": true,
    "status": "pending",
    "worker_id": null,
    "verified_sha": null,
@@ -264,5 +333,5 @@
    "blocked_reason": null
   }
  ],
- "updated_at": 1797657983.673
+ "updated_at": 1797665912.991
 }

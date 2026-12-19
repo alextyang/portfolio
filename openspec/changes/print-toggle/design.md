@@ -127,3 +127,18 @@ both modes share `print.css` rules scoped by `data-print-gl`. After the footer l
   shows it directly (the homepage's only WebGL). In live print mode its canvas is a moving source: the print shader
   prints it per frame while it is visible and changing, the same way it prints videos, and holds the last print when
   it is still. Prebaked mode keeps its baked posters. `AGENTS.md`'s poster-reveal rule names the restored mesh again.
+
+## 8. Additions from review (Alex, 2026-12-19)
+
+- **Glyph shader plain-only:** "Remove glyph shader from print mode." Supersedes the §7 glyph bullet's print half:
+  in print mode the glyph host does not run and posters print from `poster.png` as they did before the glyph restore;
+  the glyph print bridge is removed. Plain mode keeps the restored glyph shader.
+- **Plain-mode type and tone:** "undo the weight/darkness increases motivated by print shader, when not in print
+  mode." Audit every weight, opacity, colour, rule and stroke change since the print work began (2026-12-15) that
+  made something heavier or darker for the print; restore the earlier value in plain mode and scope the current value
+  to `html[data-print]`. Includes the darker card hover background (asked for during the print work).
+- **Smooth transitions:** "print and page transitions need to be smooth, not hard cuts." Toggling print crossfades
+  between plain and printed; page navigation keeps the outgoing page (printed or plain) on screen until the incoming
+  page is ready, then fades, with no blank or unprinted frame.
+- **Case-study print look:** "print mode seems to not use a real shader in the case studies." Open question to Alex
+  (what reads as not-a-shader); no task until answered.

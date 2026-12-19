@@ -10,14 +10,36 @@ request to the print asset host and no WebGL context, except the homepage poster
 
 ### Requirement: Homepage poster glyph shader
 The homepage case posters SHALL render through the original glyph shader (`GlyphImageHoverNoiseMesh`: the poster
-drawn as glyph cells that resolve to the image on hover, or when centred on a phone) in plain mode, and in print mode
-the print shader SHALL print that glyph rendering rather than the bare image (Alex: "add back the original glyph
-shader on the homepage, including underneath the print mode shader").
+drawn as glyph cells that resolve to the image on hover, or when centred on a phone) in plain mode only. In print mode
+(live and prebaked) the glyph shader SHALL NOT run; the posters print from their poster image (Alex: "Remove glyph
+shader from print mode.").
 
 #### Scenario: Hovering a poster
-- **WHEN** a visitor hovers a homepage poster, in plain or print mode
-- **THEN** the glyph cells resolve to the poster with the original reveal timing, and in print mode that motion is
-  printed live without moving or resampling the paper grain
+- **WHEN** a visitor hovers a homepage poster in plain mode
+- **THEN** the glyph cells resolve to the poster with the original reveal timing
+
+#### Scenario: Turning print on
+- **WHEN** a visitor turns print mode on from the homepage
+- **THEN** no glyph canvas is drawn and both posters print from their poster image
+
+### Requirement: Plain-mode type and tone
+Weight and darkness increases made for the print shader (heavier font weights, removed or raised opacities, darker
+text, rule, border and hover colours, thicker strokes) SHALL apply only in print mode; plain mode SHALL use the values
+from before the print work (Alex: "undo the weight/darkness increases motivated by print shader, when not in print
+mode").
+
+#### Scenario: Reading a case study in plain mode
+- **WHEN** a visitor reads a page in plain mode
+- **THEN** its type weights, opacities and colours match the pre-print site, while print mode keeps the heavier values
+
+### Requirement: Smooth transitions
+Turning print mode on or off, and moving between pages, SHALL be smooth: a short crossfade or progressive reveal, never
+a hard cut, blank frame or flash of unprinted content (Alex: "print and page transitions need to be smooth, not hard
+cuts"; earlier: "page navigation should be seamless, shader shouldn't cut out between pages").
+
+#### Scenario: Opening a case study with print on
+- **WHEN** a visitor clicks a homepage poster with print mode on
+- **THEN** the printed homepage fades into the printed case study without a frame of plain or blank page
 
 ### Requirement: Footer printer switch
 Every page SHALL end with a footer containing a flat side-view (2D) Swiss-modernist drawing of a risograph printer that
