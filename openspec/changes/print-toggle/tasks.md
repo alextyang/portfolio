@@ -44,19 +44,19 @@
 - [x] **T-14**: Plain-mode lines (Alex): remove lines added or made solid for print mode, outside print mode (`status=verified | role=implementer | sha=5633199407 | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, app/**/*.tsx, components/**, content/**, STATE.md, docs/reports/**
-- [ ] **T-15**: Plain-mode charts (Alex): contemporary, sleek, readable chart style with meaningful colour outside print mode; stat-led subheader for each Emails results chart section in both modes (`status=in_progress | role=implementer | worker=w-da88ae38`)
+- [x] **T-15**: Plain-mode charts (Alex): contemporary, sleek, readable chart style with meaningful colour outside print mode; stat-led subheader for each Emails results chart section in both modes (`status=verified | role=implementer | sha=2dcd276058 | verification=reconciled | worker=w-da88ae38`)
   - spec_refs: product/spec.md#plain-mode-charts, product/spec.md#stat-subheaders-for-results-charts
   - allow_paths: app/globals.css, content/**, components/**, STATE.md, docs/reports/**
-- [ ] **T-16**: One video control for the Emails tool collage (Alex): a single play/pause and seek line under the whole collage, in both modes, instead of one per video (`status=pending | role=implementer`)
+- [x] **T-16**: One video control for the Emails tool collage (Alex): a single play/pause and seek line under the whole collage, in both modes, instead of one per video (`status=verified | role=implementer | sha=ed11b548d4 | verification=reconciled`)
   - spec_refs: product/spec.md#stat-subheaders-for-results-charts
   - allow_paths: content/**, components/**, app/globals.css, STATE.md, docs/reports/**
-- [ ] **T-17**: Hide the Emails side-projects gallery for now (Alex): the two-column video figure under 'What we did with the time', in all modes (`status=pending | role=implementer`)
+- [x] **T-17**: Hide the Emails side-projects gallery for now (Alex): the two-column video figure under 'What we did with the time', in all modes (`status=verified | role=implementer | sha=9d30f32017 | verification=reconciled`)
   - spec_refs: product/spec.md#stat-subheaders-for-results-charts
   - allow_paths: content/**, STATE.md
-- [ ] **T-18**: Plain-mode carousel side panels (Alex): compact contemporary previous/next controls instead of the full-height edge strips, outside print mode (`status=pending | role=implementer`)
+- [x] **T-18**: Plain-mode carousel side panels (Alex): compact contemporary previous/next controls instead of the full-height edge strips, outside print mode (`status=verified | role=implementer | sha=608a9bbb95 | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-charts
   - allow_paths: components/**, app/globals.css, STATE.md, docs/reports/**
-- [ ] **T-19**: Tabs for the Emails Pages 1-3 carousel (Alex): a tab row at the top of the section in both modes, alongside the side bumpers (`status=pending | role=implementer`)
+- [x] **T-19**: Tabs for the Emails Pages 1-3 carousel (Alex): a tab row at the top of the section in both modes, alongside the side bumpers (`status=verified | role=implementer | sha=bb1eabb119 | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-charts
   - allow_paths: components/**, content/**, app/globals.css, STATE.md, docs/reports/**
 - [x] **T-20**: More space above first- and second-level headings (Alex), both modes (`status=verified | role=implementer | sha=c0aafd3eab | verification=reconciled`)
@@ -77,7 +77,7 @@
 - [x] **T-25**: Calmer spacing in the Emails Results section (Alex), both modes (`status=verified | role=implementer | sha=fa89bb8fdb | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-charts
   - allow_paths: app/globals.css, content/**, STATE.md, docs/reports/**
-- [ ] **T-26**: Emails tool collage behind a collapsed disclosure (Alex), both modes; videos load only when opened (`status=pending | role=implementer`)
+- [x] **T-26**: Emails tool collage behind a collapsed disclosure (Alex), both modes; videos load only when opened (`status=verified | role=implementer | sha=0d791d9717 | verification=reconciled`)
   - spec_refs: product/spec.md#smooth-transitions
   - allow_paths: content/**, components/**, app/globals.css, STATE.md, docs/reports/**
 - [x] **T-27**: Disable the Emails Notion calendar figure (Alex), all modes (`status=verified | role=implementer | sha=ced8045ac0 | verification=reconciled`)

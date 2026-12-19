@@ -460,12 +460,14 @@
     "T-04"
    ],
    "review_required": true,
-   "status": "in_progress",
+   "status": "verified",
    "worker_id": "w-da88ae38",
-   "verified_sha": null,
-   "verified_by": null,
+   "verified_sha": "2dcd2760582d3fe75e11b4b74b8948ff58899b9e",
+   "verified_by": "ops spec reconcile",
    "blocked_reason": null,
-   "updated_at": "2026-12-19T09:15:21.661900Z"
+   "updated_at": "2026-12-19T09:40:10.540979Z",
+   "verified_at": "2026-12-19T09:40:10.540979Z",
+   "reconciled_reason": "Live on alexya.ng/case/emails and /case/cache: plain-mode colour charts and all 5 Results stat-led subheaders verified in Chromium screenshots and live DOM; print mode stays ink-only with print-audit unprintedTotal=0."
   },
   {
    "id": "T-16",
@@ -490,11 +492,14 @@
     "T-15"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "ed11b548d4a4bce588000060cef19fd0e02a25d4",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:40:11.164432Z",
+   "verified_at": "2026-12-19T09:40:11.164432Z",
+   "reconciled_reason": "Live on alexya.ng/case/emails: Emails tool collage uses one shared VideoGroupControls line ('Pause all videos' + single seek rail, groupControls=1) for all 6 clips in both plain and print modes."
   },
   {
    "id": "T-17",
@@ -516,11 +521,14 @@
     "T-16"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "9d30f32017ec627f52bd9172421eb4258f4ef976",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:40:11.695388Z",
+   "verified_at": "2026-12-19T09:40:11.695388Z",
+   "reconciled_reason": "Live on alexya.ng/case/emails: side-projects two-column video gallery hidden in both plain and print modes (sideGalleryPresent=false)."
   },
   {
    "id": "T-18",
@@ -544,11 +552,14 @@
     "T-17"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "608a9bbb95d12272019a54b0bf0ed6ca8d97a958",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:40:12.221704Z",
+   "verified_at": "2026-12-19T09:40:12.221704Z",
+   "reconciled_reason": "Live on alexya.ng/case/emails: plain mode uses compact floating pill previous/next controls (circular arrow buttons on phone); print mode keeps full-height vertical marquee edge strips."
   },
   {
    "id": "T-19",
@@ -573,11 +584,14 @@
     "T-18"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "bb1eabb119590a338e21ccf6e8ecf7a10b5c3c1c",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:40:12.767900Z",
+   "verified_at": "2026-12-19T09:40:12.767900Z",
+   "reconciled_reason": "Live on alexya.ng/case/emails: Stage 1-3 tablist at top of carousel in both plain and print modes; balanced 3-column subtitles at >=640px and compact single-row Stage 1-3 tabs on 390px phone with active tab rule live-printed."
   },
   {
    "id": "T-20",
@@ -776,11 +790,14 @@
     "T-16"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "0d791d9717b9001a0affb94a07d9a391df96fd7b",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T09:40:13.295208Z",
+   "verified_at": "2026-12-19T09:40:13.295208Z",
+   "reconciled_reason": "Live on alexya.ng/case/emails: 'See the email app (6 clips)' disclosure starts collapsed with 0 video elements/requests, expands smoothly to 6 lazy-loaded videos with 1 shared control, and passes print-audit with unprintedTotal=0 when opened."
   },
   {
    "id": "T-27",
@@ -929,5 +946,5 @@
    "blocked_reason": null
   }
  ],
- "updated_at": 1797671826.133
+ "updated_at": 1797673213.295
 }
