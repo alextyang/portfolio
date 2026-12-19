@@ -50,3 +50,6 @@
 - [ ] **T-16**: One video control for the Emails tool collage (Alex): a single play/pause and seek line under the whole collage, in both modes, instead of one per video (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#stat-subheaders-for-results-charts
   - allow_paths: content/**, components/**, app/globals.css, STATE.md, docs/reports/**
+- [ ] **T-17**: Hide the Emails side-projects gallery for now (Alex): the two-column video figure under 'What we did with the time', in all modes (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#stat-subheaders-for-results-charts
+  - allow_paths: content/**, STATE.md

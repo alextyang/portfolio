@@ -479,7 +479,33 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-17",
+   "title": "Hide the Emails side-projects gallery for now (Alex): the two-column video figure under 'What we did with the time', in all modes",
+   "spec_refs": [
+    "product/spec.md#stat-subheaders-for-results-charts"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "content/**",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-16"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797666793.143
+ "updated_at": 1797666815.921
 }
