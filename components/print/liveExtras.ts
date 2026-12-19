@@ -35,6 +35,19 @@ export function encodeCanvas(canvas: HTMLCanvasElement, done: (url: string | nul
     });
 }
 
+export function afterImageReady(url: string, onReady: () => void, onFail: () => void) {
+    // During View Transition snapshot preparation, Chromium can defer img.decode()
+    // indefinitely while rendering is suppressed; apply synchronous data: URLs
+    // immediately so whenScreenReady() never stalls until maxTimer.
+    if (document.documentElement.hasAttribute("data-vt-preparing") && url.startsWith("data:")) {
+        onReady();
+        return;
+    }
+    const img = new Image();
+    img.src = url;
+    void img.decode().then(onReady, onFail);
+}
+
 export function revokeIfBlob(url: string) {
     if (url.startsWith("blob:")) URL.revokeObjectURL(url);
 }
@@ -94,6 +107,67 @@ function isPaperOrWhite(color: string) {
 
 const SKIP_ROOT = "[data-page-print-overlay], [data-print-movie], [data-print-halftone-dodge], [data-print-halftone-burn], [data-print-halftone-clamp], [data-print-movie-ink], [data-print-movie-paper], script, style, noscript, .sr-only, .printer-art-stack, [data-print-glass], .ink-window";
 
+function distanceFromViewport(rect: DOMRect) {
+    if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth) return -1;
+    if (rect.bottom <= 0) return -rect.bottom;
+    if (rect.top >= innerHeight) return rect.top - innerHeight;
+    return Math.max(0, Math.abs((rect.top + rect.bottom) / 2 - innerHeight / 2));
+}
+
+function makeVisibilityCache() {
+    const cache = new Map<Element, boolean>();
+    return function isVisible(el: Element, ignoreSelfOpacity = false): boolean {
+        if (!el.isConnected) return false;
+        if (!ignoreSelfOpacity) {
+            const hit = cache.get(el);
+            if (hit !== undefined) return hit;
+        }
+        const chain: Element[] = [];
+        let ok = true;
+        for (let node: Element | null = el; node; node = node.parentElement) {
+            if (node !== el) {
+                const hit = cache.get(node);
+                if (hit !== undefined) {
+                    ok = hit;
+                    break;
+                }
+            }
+            if (node.hasAttribute("inert")) { ok = false; break; }
+            const style = getComputedStyle(node);
+            if (style.display === "none" || style.visibility === "hidden") { ok = false; break; }
+            if (!(node === el && ignoreSelfOpacity) && Number(style.opacity) <= 0.01) { ok = false; break; }
+            if (!(node === el && ignoreSelfOpacity)) chain.push(node);
+        }
+        if (ok) {
+            for (const n of chain) cache.set(n, true);
+            const r = el.getBoundingClientRect();
+            const res = r.width > 0.5 && r.height > 0.5;
+            if (!ignoreSelfOpacity) cache.set(el, res);
+            return res;
+        }
+        // Only cache failures when we didn't ignore self opacity.
+        if (!ignoreSelfOpacity) cache.set(el, false);
+        return false;
+    };
+}
+
+function hasFixedOrStickyAncestor(el: Element): boolean {
+    for (let node: Element | null = el; node; node = node.parentElement) {
+        const s = getComputedStyle(node);
+        if (s.position === "fixed" || s.position === "sticky") return true;
+    }
+    return false;
+}
+
+function hasDynamicAncestor(el: Element): boolean {
+    for (let node: Element | null = el; node; node = node.parentElement) {
+        const s = getComputedStyle(node);
+        if (s.position === "fixed" || s.position === "sticky") return true;
+        if (s.transform !== "none" || s.willChange.includes("transform") || s.willChange.includes("opacity")) return true;
+    }
+    return false;
+}
+
 // Print inline SVGs once via the live shader, sharing cached outputs for
 // identical icons (e.g. repeated carousel arrows), and track CSS transform/opacity
 // during hover transitions (e.g. Return arrow slide) without re-running WebGL.
@@ -103,6 +177,8 @@ class SvgPrinter {
         url: string;
         key: string;
         generation: number;
+        dynamic: boolean;
+        scrollDynamic: boolean;
     }>();
     private readonly cache = new Map<string, string>();
     private readonly pending = new Set<string>();
@@ -113,13 +189,14 @@ class SvgPrinter {
 
     get metrics() { return this.entries.size; }
     get draws() { return this.count; }
+    get pendingCount() { return this.pending.size; }
 
-    scan() {
+    scan(isVisible = makeVisibilityCache()) {
         const active = new Set<SVGSVGElement>();
         for (const svg of document.querySelectorAll<SVGSVGElement>("svg")) {
             if (svg.closest(SKIP_ROOT)) continue;
             if (svg.closest("[data-ink], [data-live-ink]")) continue;
-            if (!isActuallyVisible(svg, svg.dataset.liveSvgReady === "1")) continue;
+            if (!isVisible(svg, svg.dataset.liveSvgReady === "1")) continue;
             const rect = svg.getBoundingClientRect();
             if (rect.width < 2 || rect.height < 2) continue;
             active.add(svg);
@@ -135,24 +212,51 @@ class SvgPrinter {
         }
     }
 
-    syncPositions() {
+    syncPositions(forceAll = false, scrollOnly = false) {
+        const updates: Array<{
+            img: HTMLImageElement;
+            visible: boolean;
+            left: number;
+            top: number;
+            width: number;
+            height: number;
+            opacity: string;
+            transform: string;
+        }> = [];
         for (const [svg, entry] of this.entries) {
+            if (scrollOnly && !entry.scrollDynamic) continue;
+            if (!forceAll && !entry.dynamic) continue;
             if (!svg.isConnected || !isActuallyVisible(svg, svg.dataset.liveSvgReady === "1")) {
-                entry.img.style.display = "none";
+                updates.push({ img: entry.img, visible: false, left: 0, top: 0, width: 0, height: 0, opacity: "1", transform: "" });
                 continue;
             }
-            entry.img.style.display = "block";
             const rect = svg.getBoundingClientRect();
-            entry.img.style.left = `${rect.left + scrollX - GUTTER}px`;
-            entry.img.style.top = `${rect.top + scrollY - GUTTER}px`;
-            entry.img.style.width = `${rect.width + GUTTER * 2}px`;
-            entry.img.style.height = `${rect.height + GUTTER * 2}px`;
-            // Include ancestor opacity so Return arrow fades match plain CSS exactly.
             const parent = svg.parentElement;
             const op = parent ? getEffectiveOpacity(parent) : 1;
-            entry.img.style.opacity = String(op);
             const tf = getComputedStyle(svg).transform;
-            entry.img.style.transform = tf === "none" ? "" : tf;
+            updates.push({
+                img: entry.img,
+                visible: true,
+                left: rect.left + scrollX - GUTTER,
+                top: rect.top + scrollY - GUTTER,
+                width: rect.width + GUTTER * 2,
+                height: rect.height + GUTTER * 2,
+                opacity: String(op),
+                transform: tf === "none" ? "" : tf,
+            });
+        }
+        for (const u of updates) {
+            if (!u.visible) {
+                u.img.style.display = "none";
+                continue;
+            }
+            u.img.style.display = "block";
+            u.img.style.left = `${u.left}px`;
+            u.img.style.top = `${u.top}px`;
+            u.img.style.width = `${u.width}px`;
+            u.img.style.height = `${u.height}px`;
+            u.img.style.opacity = u.opacity;
+            u.img.style.transform = u.transform;
         }
     }
 
@@ -248,9 +352,7 @@ class SvgPrinter {
                     if (url) revokeIfBlob(url);
                     return;
                 }
-                const decoded = new Image();
-                decoded.src = url;
-                void decoded.decode().then(() => {
+                afterImageReady(url, () => {
                     if (this.disposed) {
                         revokeIfBlob(url);
                         return;
@@ -283,8 +385,15 @@ class SvgPrinter {
             img.dataset.printSvg = "";
             img.setAttribute("aria-hidden", "true");
             img.src = url;
+            entry = {
+                img,
+                url,
+                key,
+                generation: 0,
+                dynamic: hasDynamicAncestor(svg) || !!svg.closest("[data-ink-action], .case-return, .case-carousel-edge"),
+                scrollDynamic: hasFixedOrStickyAncestor(svg),
+            };
             this.host.append(img);
-            entry = { img, url, key, generation: 0 };
             this.entries.set(svg, entry);
         } else if (entry.url !== url || entry.key !== key) {
             entry.img.src = url;
@@ -334,6 +443,7 @@ class FramePrinter {
         savedBorder: string;
         savedBg: string;
     }>();
+    private readonly queue = new Map<HTMLElement, { mode: "pseudo" | "overlay"; stateKey: string }>();
     private count = 0;
     private disposed = false;
 
@@ -341,15 +451,16 @@ class FramePrinter {
 
     get metrics() { return this.entries.size; }
     get draws() { return this.count; }
+    get pendingCount() { return this.queue.size; }
 
-    scan() {
+    scan(isVisible = makeVisibilityCache()) {
         const active = new Set<HTMLElement>();
         const candidates = document.querySelectorAll<HTMLElement>(
             ".case-image img[data-print-figure], .case-video, .case-column-cell, .case-carousel-edge button, .case-carousel-tab, .case-disclosure-toggle, .mantine-SegmentedControl-indicator, .mantine-Tooltip-tooltip",
         );
         for (const el of candidates) {
             if (el.closest(SKIP_ROOT) || el.closest("[data-ink], [data-live-ink]")) continue;
-            if (!isActuallyVisible(el)) continue;
+            if (!isVisible(el)) continue;
             const style = getComputedStyle(el);
             const hasBorder = hasVisibleBorder(style);
             const hasBg = !isPaperOrWhite(style.backgroundColor);
@@ -358,14 +469,57 @@ class FramePrinter {
             const isOverlay = el.tagName === "IMG" || el.matches(".case-video");
             const mode = isOverlay ? "overlay" : "pseudo";
             const stateKey = this.stateKey(el);
-            this.ensure(el, mode, stateKey);
+            const entry = this.entries.get(el);
+            const rect = el.getBoundingClientRect();
+            const sigPre = `${Math.round(rect.width * 2)}x${Math.round(rect.height * 2)}|${stateKey}`;
+            if (entry && entry.activeState === stateKey && entry.sig === sigPre) {
+                if (entry.mode === "overlay") this.apply(el, entry, "", rect);
+                this.queue.delete(el);
+                continue;
+            }
+            this.queue.set(el, { mode, stateKey });
         }
         for (const [el, entry] of this.entries) {
             if (!active.has(el) || !el.isConnected) {
                 this.drop(el, entry);
                 this.entries.delete(el);
+                this.queue.delete(el);
             }
         }
+        for (const el of this.queue.keys()) {
+            if (!active.has(el) || !el.isConnected) this.queue.delete(el);
+        }
+    }
+
+    step(deadlineMs: number, inViewOnly = false): boolean {
+        if (!this.queue.size) return false;
+        const candidates: Array<{ el: HTMLElement; dist: number }> = [];
+        for (const el of this.queue.keys()) {
+            if (!el.isConnected) {
+                this.queue.delete(el);
+                continue;
+            }
+            const dist = distanceFromViewport(el.getBoundingClientRect());
+            if (!inViewOnly || dist < 0) candidates.push({ el, dist });
+        }
+        candidates.sort((a, b) => a.dist - b.dist);
+        let didWork = false;
+        for (const { el } of candidates) {
+            if (didWork && !inViewOnly && performance.now() >= deadlineMs) break;
+            const job = this.queue.get(el);
+            if (!job) continue;
+            this.queue.delete(el);
+            this.ensure(el, job.mode, job.stateKey);
+            didWork = true;
+        }
+        return didWork;
+    }
+
+    hasInViewPending(): boolean {
+        for (const el of this.queue.keys()) {
+            if (el.isConnected && distanceFromViewport(el.getBoundingClientRect()) < 0) return true;
+        }
+        return false;
     }
 
     interact(target: EventTarget | null) {
@@ -562,9 +716,7 @@ class FramePrinter {
                 if (url) revokeIfBlob(url);
                 return;
             }
-            const img = new Image();
-            img.src = url;
-            void img.decode().then(() => {
+            afterImageReady(url, () => {
                 if (this.disposed || !el.isConnected) {
                     revokeIfBlob(url);
                     return;
@@ -611,6 +763,7 @@ class FramePrinter {
 
     dispose() {
         this.disposed = true;
+        this.queue.clear();
         for (const [el, entry] of this.entries) this.drop(el, entry);
         this.entries.clear();
     }
@@ -625,27 +778,67 @@ class RailPrinter {
         origin: { x: number; y: number };
         sig: string;
     }>();
+    private readonly queue = new Set<HTMLElement>();
     private count = 0;
 
     constructor(private gpu: Printer, private host: HTMLElement) {}
 
     get metrics() { return this.entries.size; }
     get draws() { return this.count; }
+    get pendingCount() { return this.queue.size; }
 
-    scan() {
+    scan(isVisible = makeVisibilityCache(), immediate = false) {
         const active = new Set<HTMLElement>();
         for (const rail of document.querySelectorAll<HTMLElement>(".case-video-rail")) {
-            if (rail.closest(SKIP_ROOT) || !isActuallyVisible(rail, rail.dataset.liveRailReady === "1")) continue;
+            if (rail.closest(SKIP_ROOT) || !isVisible(rail, rail.dataset.liveRailReady === "1")) continue;
             active.add(rail);
-            this.renderRail(rail);
+            if (immediate) this.renderRail(rail);
+            else this.queue.add(rail);
         }
         for (const [rail, entry] of this.entries) {
             if (!active.has(rail) || !rail.isConnected) {
                 entry.canvas.remove();
                 delete rail.dataset.liveRailReady;
                 this.entries.delete(rail);
+                this.queue.delete(rail);
             }
         }
+        for (const rail of this.queue) {
+            if (!active.has(rail) || !rail.isConnected) this.queue.delete(rail);
+        }
+    }
+
+    step(deadlineMs: number, inViewOnly = false): boolean {
+        if (!this.queue.size) return false;
+        let didWork = false;
+        while (this.queue.size) {
+            if (didWork && !inViewOnly && performance.now() >= deadlineMs) break;
+            let best: HTMLElement | undefined;
+            let bestDist = Infinity;
+            for (const rail of this.queue) {
+                if (!rail.isConnected) {
+                    this.queue.delete(rail);
+                    continue;
+                }
+                const dist = distanceFromViewport(rail.getBoundingClientRect());
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    best = rail;
+                }
+            }
+            if (!best || (inViewOnly && bestDist >= 0)) break;
+            this.queue.delete(best);
+            this.renderRail(best);
+            didWork = true;
+        }
+        return didWork;
+    }
+
+    hasInViewPending(): boolean {
+        for (const rail of this.queue) {
+            if (rail.isConnected && distanceFromViewport(rail.getBoundingClientRect()) < 0) return true;
+        }
+        return false;
     }
 
     private renderRail(rail: HTMLElement) {
@@ -699,6 +892,7 @@ class RailPrinter {
     }
 
     dispose() {
+        this.queue.clear();
         for (const [rail, entry] of this.entries) {
             entry.canvas.remove();
             delete rail.dataset.liveRailReady;
@@ -720,6 +914,7 @@ class FlipPrinter {
         animating: boolean;
         lastDraw: number;
     }>();
+    private readonly queue = new Set<HTMLElement>();
     private rafId = 0;
     private maxMs = 0;
     private count = 0;
@@ -728,21 +923,58 @@ class FlipPrinter {
     constructor(private gpu: Printer, private host: HTMLElement) {}
 
     get metrics() { return { boards: this.entries.size, maxMs: +this.maxMs.toFixed(2), draws: this.count }; }
+    get pendingCount() { return this.queue.size; }
 
-    scan() {
+    scan(isVisible = makeVisibilityCache(), immediate = false) {
         const active = new Set<HTMLElement>();
         for (const board of document.querySelectorAll<HTMLElement>(".rf-flip")) {
-            if (board.closest(SKIP_ROOT) || !isActuallyVisible(board)) continue;
+            if (board.closest(SKIP_ROOT) || !isVisible(board)) continue;
             active.add(board);
-            this.renderBoard(board);
+            if (immediate || !this.entries.has(board) && distanceFromViewport(board.getBoundingClientRect()) < 0) {
+                this.renderBoard(board);
+            } else if (!this.entries.has(board)) {
+                this.queue.add(board);
+            } else {
+                this.renderBoard(board);
+            }
         }
         for (const [board, entry] of this.entries) {
             if (!active.has(board) || !board.isConnected) {
                 entry.canvas.remove();
                 delete board.dataset.liveFlipReady;
                 this.entries.delete(board);
+                this.queue.delete(board);
             }
         }
+        for (const board of this.queue) {
+            if (!active.has(board) || !board.isConnected) this.queue.delete(board);
+        }
+    }
+
+    step(deadlineMs: number): boolean {
+        if (!this.queue.size) return false;
+        let didWork = false;
+        while (this.queue.size) {
+            if (didWork && performance.now() >= deadlineMs) break;
+            const board = this.queue.values().next().value!;
+            this.queue.delete(board);
+            if (!board.isConnected) continue;
+            this.renderBoard(board);
+            didWork = true;
+        }
+        return didWork;
+    }
+
+    hasNearBoards(): boolean {
+        for (const board of this.entries.keys()) {
+            const r = board.getBoundingClientRect();
+            if (r.bottom > -40 && r.top < innerHeight + 40) return true;
+        }
+        for (const board of this.queue) {
+            const r = board.getBoundingClientRect();
+            if (r.bottom > -40 && r.top < innerHeight + 40) return true;
+        }
+        return false;
     }
 
     scheduleScan() {
@@ -923,6 +1155,7 @@ class FlipPrinter {
 
     dispose() {
         this.disposed = true;
+        this.queue.clear();
         cancelAnimationFrame(this.rafId);
         this.rafId = 0;
         for (const [board, entry] of this.entries) {
@@ -954,36 +1187,55 @@ export class LiveExtras {
         return {
             svgCount: this.svgs.metrics,
             svgDraws: this.svgs.draws,
+            svgPending: this.svgs.pendingCount,
             frameCount: this.frames.metrics,
             frameDraws: this.frames.draws,
             railCount: this.rails.metrics,
             railDraws: this.rails.draws,
+            pendingExtras: this.pendingCount,
             flip: this.flips.metrics,
         };
     }
 
+    get pendingCount() {
+        return this.frames.pendingCount + this.rails.pendingCount + this.flips.pendingCount;
+    }
+
+    hasInViewPending() {
+        return this.frames.hasInViewPending() || this.rails.hasInViewPending();
+    }
+
     scan() {
-        this.svgs.scan();
-        this.frames.scan();
-        this.rails.scan();
-        this.flips.scan();
+        const isVisible = makeVisibilityCache();
+        this.svgs.scan(isVisible);
+        this.frames.scan(isVisible);
+        this.rails.scan(isVisible, false);
+        this.flips.scan(isVisible, false);
+    }
+
+    step(deadlineMs: number, inViewOnly = false): boolean {
+        if (this.rails.step(deadlineMs, inViewOnly)) return true;
+        if (this.frames.step(deadlineMs, inViewOnly)) return true;
+        if (!inViewOnly && this.flips.step(deadlineMs)) return true;
+        return false;
     }
 
     updateDynamic() {
-        this.rails.scan();
-        this.flips.scan();
+        const isVisible = makeVisibilityCache();
+        this.rails.scan(isVisible, true);
+        this.flips.scan(isVisible, true);
     }
 
     interact(target: EventTarget | null) {
         this.frames.interact(target);
-        this.svgs.syncPositions();
+        this.svgs.syncPositions(true);
         this.pulseSync(320);
     }
 
     scroll() {
-        // Defer flip scanning off the synchronous scroll handler to keep print:scroll < 16 ms.
-        this.flips.scheduleScan();
-        this.svgs.syncPositions();
+        // Defer flip scanning off the synchronous scroll handler only when boards are near view.
+        if (this.flips.hasNearBoards()) this.flips.scheduleScan();
+        this.svgs.syncPositions(false, true);
     }
 
     pulseSync(durationMs = 300) {
@@ -991,7 +1243,7 @@ export class LiveExtras {
         if (this.syncRaf) return;
         const step = () => {
             this.syncRaf = 0;
-            this.svgs.syncPositions();
+            this.svgs.syncPositions(true);
             this.frames.syncPositions();
             if (performance.now() < this.syncUntil) {
                 this.syncRaf = requestAnimationFrame(step);
@@ -1014,6 +1266,7 @@ export class LiveExtras {
 // that is not already inside an explicit [data-ink] block, stamping data-live-ink
 // so live hardware mode never depends on hand-placed tags for coverage.
 export function autoTagLiveInk(host: HTMLElement) {
+    const isVisible = makeVisibilityCache();
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const tagged: HTMLElement[] = [];
     let node: Node | null;
@@ -1023,7 +1276,7 @@ export function autoTagLiveInk(host: HTMLElement) {
         if (!el || host.contains(el)) continue;
         if (el.closest(SKIP_ROOT)) continue;
         if (el.closest("[data-ink], [data-live-ink], .rf-flip-card, .case-video-time-ink")) continue;
-        if (!isActuallyVisible(el)) continue;
+        if (!isVisible(el)) continue;
         const r = el.getBoundingClientRect();
         if (r.width < 0.5 || r.height < 0.5) continue;
         el.dataset.liveInk = "1";

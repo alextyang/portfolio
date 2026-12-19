@@ -105,7 +105,25 @@
   `livePrint.worker.ts`, `printedIntro.ts`, `posterScene.tsx`, `printImage.tsx`,
   and `printPlate.ts` were removed.
   See [docs/reports/2026-12-19-live-shader.md](docs/reports/2026-12-19-live-shader.md) for
-  measurements and visual diffs against `2fb9a20`.
+  measurements and visual diffs against `2fb9a20`, and
+  [docs/reports/print-toggle-phase4-budget.md](docs/reports/print-toggle-phase4-budget.md) for Phase 4
+  budget measurements (`scripts/perf-print.mjs`).
+- **Phase 4 live print budget optimizations (`printLayers.ts`, `liveExtras.ts`, `printGL.ts`,
+  `liveFrame.ts`, `livePrinter.ts`, `printEngine.ts`):** Reuses pre-baked `.riso-W.png` media plates
+  for case screenshots in hardware mode (`loadBakedPlate`, still drawn through `PrintGL` with the
+  live paper atlas and T-31 AA rounded corners), pools GL targets/textures, batches visibility scans
+  and `SvgPrinter` scroll sync (`scrollDynamic` for fixed/sticky ancestors only), sorts queued items
+  once per slice, uses synchronous `toDataURL` + `afterImageReady()` during `data-vt-preparing`,
+  polls `gpu.ready()` via timer during View Transitions, skips off-screen targets in
+  `isFirstScreenReady()`, stops the `preparing` spin-loop (resuming on `data-vt-preparing` removal),
+  and fixes `lastRenderGen < targetGen` in `whenScreenReady()`. Measured on M4 Max Chromium `159`
+  (desktop `1440×900@2x`, phone `390×844@3x`): `load.firstPrintMs` dropped 6×–44× (`165.6–663.6 ms`),
+  reduced-motion switch-to-printed hits **233–355 ms desktop / 237–485 ms phone** with zero 3 s hangs,
+  all 12 scroll runs have **0 unprinted strips**, case-study idle is **0 pf / 0 gl** (home idle is
+  `0 pf` with only `.ink-phrases` cycles), and `print-audit.mjs` reports `unprintedTotal: 0` and
+  `inkOnlyColourLeaks: 0` on `/`, `/case/emails`, and `/case/cache`. Occasional >16 ms `print:frame`
+  spikes remain when case videos cross the viewport, and headless Chromium home video printed fps is
+  `6.29–7.25` (real Mac/WebKit and physical phone measurements remain open).
 - **Prebaked print homepage video + halftone + frosted glass (`?print=baked|cpu`):** The homepage plays the grayscale master
   `https://assets.alexya.ng/about/about-loop-print-900p-v3.mp4` (v2 frames with a luma-only 3×3
   unsharp mask so dark areas keep shading; x264 slow/film CRF 16, 18.3 Mbps, 303.8 MB, 1600×900,

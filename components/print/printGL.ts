@@ -147,13 +147,11 @@ export class PrintGL {
     private readonly parallel;
     private readonly quad;
     private readonly fbo;
-    private readonly mirror;
-    private readonly plate;
     private readonly textures = new Set<WebGLTexture>();
+    private readonly targets = new Map<string, { mirror: WebGLTexture; plate: WebGLTexture; gw: number; gh: number }>();
+    private readonly atomTarget: { mirror: WebGLTexture; plate: WebGLTexture; gw: number; gh: number };
     private coverage?: { texture: WebGLTexture; image: HTMLImageElement };
     private blurTargets?: { a: WebGLTexture; b: WebGLTexture; width: number; height: number };
-    private gridWidth = 0;
-    private gridHeight = 0;
     constructor(private readonly gl: GL, readonly atlas?: HTMLImageElement | ImageBitmap) {
         this.parallel = gl.getExtension("KHR_parallel_shader_compile");
         // Issue all compile/link requests before querying *any* link status.
@@ -169,8 +167,7 @@ export class PrintGL {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         this.fbo = gl.createFramebuffer();
-        this.mirror = this.texture();
-        this.plate = this.texture(gl.NEAREST);
+        this.atomTarget = { mirror: this.texture(), plate: this.texture(gl.NEAREST), gw: 0, gh: 0 };
         if (atlas) {
             gl.activeTexture(gl.TEXTURE1);
             this.texture(gl.NEAREST);
@@ -238,7 +235,43 @@ export class PrintGL {
     upload(texture: WebGLTexture, source: TexImageSource) {
         const gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, texture);
+        // Always use texImage2D on video/canvas: on WebKit texSubImage2D on a
+        // hardware video surface can force a CPU copy instead of zero-copy.
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    }
+
+    private getTargets(gw: number, gh: number, ephemeral: boolean) {
+        if (ephemeral) {
+            const t = this.atomTarget;
+            if (t.gw !== gw || t.gh !== gh) {
+                this.allocate(t.mirror, gw, gh);
+                this.allocate(t.plate, gw, gh);
+                t.gw = gw;
+                t.gh = gh;
+            }
+            return t;
+        }
+        const key = `${gw}x${gh}`;
+        const existing = this.targets.get(key);
+        if (existing) {
+            this.targets.delete(key);
+            this.targets.set(key, existing);
+            return existing;
+        }
+        if (this.targets.size >= 8) {
+            const oldestKey = this.targets.keys().next().value!;
+            const oldest = this.targets.get(oldestKey)!;
+            this.targets.delete(oldestKey);
+            this.release(oldest.mirror);
+            this.release(oldest.plate);
+        }
+        const mirror = this.texture();
+        const plate = this.texture(this.gl.NEAREST);
+        this.allocate(mirror, gw, gh);
+        this.allocate(plate, gw, gh);
+        const created = { mirror, plate, gw, gh };
+        this.targets.set(key, created);
+        return created;
     }
 
     // Skip the normal print where a media pass will cover it. Leave the
@@ -272,15 +305,14 @@ export class PrintGL {
         gl.disable(gl.SCISSOR_TEST);
     }
 
-    private riso(source: Layer, media: MediaBox, crop: DOMRect, d: number) {
+    private riso(source: Layer, media: MediaBox, crop: DOMRect, d: number, outW: number, outH: number) {
         const { gl } = this;
         const [, , , live, baked] = this.passes;
         const ink = media.baked ? baked : live;
         const { rect: box, radius } = media;
         const x = Math.round(crop.x * d), y = Math.round(crop.y * d);
-        const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
         const x0 = Math.max(x, Math.floor(box.left * d)), y0 = Math.max(y, Math.floor(box.top * d));
-        const x1 = Math.min(x + width, Math.ceil(box.right * d)), y1 = Math.min(y + height, Math.ceil(box.bottom * d));
+        const x1 = Math.min(x + outW, Math.ceil(box.right * d)), y1 = Math.min(y + outH, Math.ceil(box.bottom * d));
         if (x1 <= x0 || y1 <= y0) return 0;
         let uploaded = 0;
         const bindPass = ({ handle, uniform }: Pass) => {
@@ -294,26 +326,34 @@ export class PrintGL {
         if (media.baked) {
             // Already covered: one texture read and the same paper stage.
             const image = media.baked;
+            const exact = Math.abs(image.naturalWidth - Math.round(box.width * d)) <= 1
+                && Math.abs(image.naturalHeight - Math.round(box.height * d)) <= 1;
+            const filter = exact ? gl.NEAREST : gl.LINEAR;
             if (this.coverage?.image !== image) {
-                const texture = this.coverage?.texture ?? this.texture(gl.NEAREST);
+                const texture = this.coverage?.texture ?? this.texture(filter);
                 gl.bindTexture(gl.TEXTURE_2D, texture);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
                 if ("R8" in gl) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, image);
                 else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
                 uploaded = image.naturalWidth * image.naturalHeight * ("R8" in gl ? 1 : 4);
                 this.coverage = { texture, image };
-            } else gl.bindTexture(gl.TEXTURE_2D, this.coverage.texture);
+            } else {
+                gl.bindTexture(gl.TEXTURE_2D, this.coverage.texture);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+            }
             bindPass(ink);
-            gl.uniform4f(ink.uniform("uSource"), Math.round(box.x * d), Math.round(box.y * d),
-                image.naturalWidth, image.naturalHeight);
+            gl.uniform4f(ink.uniform("uSource"), box.x * d, box.y * d, box.width * d, box.height * d);
         } else {
             gl.bindTexture(gl.TEXTURE_2D, source.texture);
             bindPass(ink);
         }
-        gl.uniform2f(ink.uniform("uOutput"), x, y + height);
+        gl.uniform2f(ink.uniform("uOutput"), x, y + outH);
         gl.uniform1f(ink.uniform("uRadius"), radius * d);
         gl.enable(gl.BLEND);
         gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(x0 - x, y + height - y1, x1 - x0, y1 - y0);
+        gl.scissor(x0 - x, y + outH - y1, x1 - x0, y1 - y0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         gl.disable(gl.SCISSOR_TEST);
         gl.disable(gl.BLEND);
@@ -381,28 +421,52 @@ export class PrintGL {
     // to the band or dirty box. Six extra texels cover the unsharp mask,
     // reconstruction and warp on each side of every crop.
     draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement | null,
-        { x = 0, y = 0, figures, video, foreground = false, atom = false }: {
-            x?: number; y?: number; foreground?: boolean; atom?: boolean; figures?: MediaBox[]; video?: MediaBox;
+        { x = 0, y = 0, figures, video, foreground = false, atom = false, pool = false }: {
+            x?: number; y?: number; foreground?: boolean; atom?: boolean; pool?: boolean;
+            figures?: MediaBox[]; video?: MediaBox;
         } = {}) {
         const { gl } = this;
         const [compose, screen, paper] = this.passes;
         const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+        if (canvas) {
+            if (gl.canvas.width < width) gl.canvas.width = width;
+            if (gl.canvas.height < height) gl.canvas.height = height;
+        } else {
+            if (gl.canvas.width !== width) gl.canvas.width = width;
+            if (gl.canvas.height !== height) gl.canvas.height = height;
+        }
+
+        // Fast path for a pre-baked .riso-W.png plate: one texture read + live
+        // paper.webp atlas + antialiased rounded corners (T-31), skipping
+        // mirror/compose/screen/paper passes completely.
+        if (figures?.length === 1 && figures[0].baked && !video && !foreground && !atom &&
+            Math.abs(figures[0].rect.x - rect.x) < 0.5 && Math.abs(figures[0].rect.y - rect.y) < 0.5 &&
+            Math.abs(figures[0].rect.width - rect.width) < 0.5 && Math.abs(figures[0].rect.height - rect.height) < 0.5) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, width, height);
+            gl.enable(gl.SCISSOR_TEST);
+            gl.scissor(0, 0, width, height);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.disable(gl.SCISSOR_TEST);
+            const uploaded = this.riso(layers[0], figures[0], rect, dpr, width, height);
+            if (canvas) {
+                const ctx = canvas.getContext("2d", { alpha: true })!;
+                ctx.clearRect(x, y, width, height);
+                ctx.drawImage(gl.canvas, 0, gl.canvas.height - height, width, height, x, y, width, height);
+            }
+            return uploaded;
+        }
+
         const margin = 6;
         const ox = Math.round(rect.x * dpr) - margin, oy = Math.round(rect.y * dpr) - margin;
         const gw = width + 2 * margin, gh = height + 2 * margin;
         const left = ox / dpr, top = oy / dpr;
         const w = gw / dpr, h = gh / dpr;
-        if (gl.canvas.width !== width) gl.canvas.width = width;
-        if (gl.canvas.height !== height) gl.canvas.height = height;
-        if (this.gridWidth !== gw || this.gridHeight !== gh) {
-            this.gridWidth = gw;
-            this.gridHeight = gh;
-            this.allocate(this.mirror, gw, gh);
-            this.allocate(this.plate, gw, gh);
-        }
+        const target = this.getTargets(gw, gh, atom && !pool);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.mirror, 0);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.mirror, 0);
         gl.viewport(0, 0, gw, gh);
         gl.clearColor(1, 1, 1, foreground ? 0 : 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -411,10 +475,10 @@ export class PrintGL {
         this.compose(layers, left, top, w, h, dpr);
         gl.disable(gl.BLEND);
 
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.plate, 0);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.plate, 0);
         gl.viewport(0, 0, gw, gh);
         gl.useProgram(screen.handle);
-        gl.bindTexture(gl.TEXTURE_2D, this.mirror);
+        gl.bindTexture(gl.TEXTURE_2D, target.mirror);
         gl.uniform4f(screen.uniform("uRect"), 0, 0, 1, 1);
         gl.uniform1i(screen.uniform("uAtom"), Number(atom));
         gl.uniform2f(screen.uniform("uGrid"), gw, gh);
@@ -427,14 +491,14 @@ export class PrintGL {
         // Crop in the final viewport, not by clamping the kernel at a seam.
         const crop = [-margin / width, -margin / height, gw / width, gh / height];
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+        gl.viewport(0, 0, width, height);
         gl.useProgram(paper.handle);
-        gl.bindTexture(gl.TEXTURE_2D, this.plate);
+        gl.bindTexture(gl.TEXTURE_2D, target.plate);
         gl.uniform1i(paper.uniform("uAtom"), Number(atom));
         gl.uniform1i(paper.uniform("uForeground"), Number(foreground));
         if (foreground) {
             gl.activeTexture(gl.TEXTURE2);
-            gl.bindTexture(gl.TEXTURE_2D, this.mirror);
+            gl.bindTexture(gl.TEXTURE_2D, target.mirror);
             gl.uniform1i(paper.uniform("uMask"), 2);
             gl.activeTexture(gl.TEXTURE0);
         }
@@ -449,15 +513,15 @@ export class PrintGL {
         // Native and unmatched stills use the toned band. Live outputs
         // keep sampling the 1:1 composite, including the video crop.
         let uploaded = 0;
-        for (const figure of figures ?? []) if (!figure.native) uploaded += this.riso(layers[0], figure, rect, dpr);
-        if (video) this.riso({ texture: this.mirror, rect: new DOMRect(left, top, w, h) }, video, rect, dpr);
+        for (const figure of figures ?? []) if (!figure.native) uploaded += this.riso(layers[0], figure, rect, dpr, width, height);
+        if (video) this.riso({ texture: target.mirror, rect: new DOMRect(left, top, w, h) }, video, rect, dpr, width, height);
 
         // GPU canvas-to-canvas copy, before the WebGL drawing buffer is
         // discarded. No readPixels, encoding or async bitmap lifetime/races.
         if (canvas) {
-            const target = canvas.getContext("2d", { alpha: foreground || atom })!;
-            if (foreground || atom) target.clearRect(x, y, width, height);
-            target.drawImage(gl.canvas, x, y);
+            const ctx = canvas.getContext("2d", { alpha: foreground || atom })!;
+            if (foreground || atom) ctx.clearRect(x, y, width, height);
+            ctx.drawImage(gl.canvas, 0, gl.canvas.height - height, width, height, x, y, width, height);
         }
         return uploaded;
     }
@@ -466,6 +530,7 @@ export class PrintGL {
         for (const { handle } of this.passes) this.gl.deleteProgram(handle);
         this.gl.deleteFramebuffer(this.fbo);
         this.gl.deleteBuffer(this.quad);
+        this.targets.clear();
         for (const texture of this.textures) this.release(texture);
     }
 }

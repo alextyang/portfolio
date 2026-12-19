@@ -86,6 +86,21 @@ export function startPrint(canvas: HTMLCanvasElement) {
         }
     }
 
+    function updateStats(cost = counters()) {
+        if (!stats) return;
+        host.dataset.printStats = JSON.stringify({
+            firstPrintMs: first,
+            ...cost,
+            ...(liveLayers?.metrics() ?? {}),
+            frames,
+            engine: gpu ? "live-main" : "baked",
+            adapter: gpu?.renderer,
+            draws,
+            maxDrawMs: +maxDrawMs.toFixed(2),
+            maxMainMs: +maxMainMs.toFixed(2),
+        });
+    }
+
     function frame() {
         frameId = 0;
         if (!fonts || !innerWidth || !innerHeight) return;
@@ -108,6 +123,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
                     if (!liveLayers) {
                         liveLayers = new PrintLayers(gpu, wake, host);
                         liveLayers.onScreenReady(notifyReady);
+                        if (stats) liveLayers.onMetricsChange(updateStats);
                     } else if (widthChanged) {
                         liveLayers.invalidateAllInk();
                         liveLayers.layout();
@@ -136,17 +152,8 @@ export function startPrint(canvas: HTMLCanvasElement) {
                 const duration = performance.now() - start;
                 maxMainMs = Math.max(maxMainMs, duration);
                 performance.measure("print:frame", { start, duration });
-                host.dataset.printStats = JSON.stringify({
-                    firstPrintMs: first,
-                    ...cost,
-                    ...(liveLayers?.metrics() ?? {}),
-                    frames: ++frames,
-                    engine: gpu ? "live-main" : "baked",
-                    adapter: gpu?.renderer,
-                    draws,
-                    maxDrawMs: +maxDrawMs.toFixed(2),
-                    maxMainMs: +maxMainMs.toFixed(2),
-                });
+                ++frames;
+                updateStats(cost);
             }
         } catch (error) {
             console.warn("Skipped a print frame.", error);
@@ -182,11 +189,11 @@ export function startPrint(canvas: HTMLCanvasElement) {
                     record.attributeName === "data-figure-src" || record.attributeName === "class") {
                     liveLayers.layout();
                 }
-                if (record.type === "characterData" || record.attributeName === "data-show") {
+                if (record.type === "characterData") {
                     const ink = target.closest<HTMLElement>("[data-ink], [data-live-ink]");
                     if (ink) liveLayers.invalidateInk(ink);
-                } else if (record.attributeName === "data-enter" || record.attributeName === "aria-hidden" ||
-                    record.attributeName === "class") {
+                } else if (record.attributeName === "data-show" || record.attributeName === "data-enter" ||
+                    record.attributeName === "aria-hidden" || record.attributeName === "class") {
                     liveLayers.invalidateInkSubtree(target);
                 }
                 if (target.matches("img[data-print-figure]")) liveLayers.invalidate(target);
@@ -209,6 +216,16 @@ export function startPrint(canvas: HTMLCanvasElement) {
         childList: true,
         characterData: true,
         attributeFilter: ["class", "style", "aria-pressed", "aria-hidden", "inert", "data-show", "data-enter", "data-ink", "data-figure-src", "data-ink-ready", "data-flip-from", "data-flip-shown", "data-flip-started"],
+    });
+
+    const vtObserver = new MutationObserver(() => {
+        if (!document.documentElement.hasAttribute("data-vt-preparing")) {
+            liveLayers?.resumeAfterTransition();
+        }
+    });
+    vtObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-vt-preparing"],
     });
 
     const resize = new ResizeObserver(() => {
@@ -309,7 +326,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         const isReady = () => {
             if (signal.aborted || hardware.signal.aborted || waitSignal?.aborted) return true;
             if (useHardware) {
-                if (!gpu || !liveLayers || lastRenderGen !== targetGen) return false;
+                if (!gpu || !liveLayers || lastRenderGen < targetGen) return false;
                 if (!liveLayers.isFirstScreenReady()) return false;
                 const subPage = new URLSearchParams(location.search).get("p");
                 const homeVideoActive = !!document.querySelector("[data-home-page] video") &&
@@ -320,7 +337,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
                 }
                 return true;
             }
-            if (!bakedLayers || lastRenderGen !== targetGen || !fonts) return false;
+            if (!bakedLayers || lastRenderGen < targetGen || !fonts) return false;
             if (document.documentElement.hasAttribute("data-atoms")) {
                 if (!bakedReadyAt) bakedReadyAt = performance.now();
                 const inViewMissing = Array.from(document.querySelectorAll<HTMLElement>("[data-ink]")).some((el) => {
@@ -378,6 +395,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
             events.abort();
             clearTimeout(deadline);
             observer.disconnect();
+            vtObserver.disconnect();
             resize.disconnect();
             hardware.abort();
             if (frameIsTimer) clearTimeout(frameId);

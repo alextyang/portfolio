@@ -36,7 +36,10 @@ export async function openPrinter(canvas: HTMLCanvasElement, signal: AbortSignal
     const gpu = new PrintGL(gl, tile);
     signal.removeEventListener("abort", lose);
     signal.addEventListener("abort", () => { gpu.dispose(); lose(); }, { once: true });
-    while (!signal.aborted && !gpu.ready()) await new Promise(requestAnimationFrame);
+    const waitTick = () => document.documentElement.hasAttribute("data-vt-preparing")
+        ? new Promise<void>(resolve => { window.setTimeout(resolve, 8); })
+        : new Promise<void>(resolve => { requestAnimationFrame(() => resolve()); });
+    while (!signal.aborted && !gpu.ready()) await waitTick();
     if (signal.aborted) return;
     const printer = new LiveFrame(gpu);
     return {
