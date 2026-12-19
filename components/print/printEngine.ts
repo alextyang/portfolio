@@ -136,16 +136,18 @@ export function startPrint(canvas: HTMLCanvasElement) {
     const observer = new MutationObserver(records => {
         for (const record of records) {
             const target = record.target instanceof Element ? record.target : record.target.parentElement;
-            if (!target?.isConnected || host.contains(target) || target.closest("[data-print-movie]")) continue;
+            if (!target?.isConnected || host.contains(target) ||
+                target.closest("[data-print-movie], [data-glyph-canvas], [data-print-glyph]")) continue;
             if (locationKey !== location.href) return navigate();
             if (liveLayers) {
                 if (record.attributeName === "data-ink-ready" || record.attributeName === "data-ink-state" ||
-                    record.attributeName === "data-ink-sampling") continue;
+                    record.attributeName === "data-ink-sampling" || record.attributeName === "data-glyph-printed") continue;
                 if (record.attributeName === "style") {
                     if (target.closest("[data-print-glass], [data-home-page] > .fixed")) wake();
                     continue;
                 }
-                if (record.attributeName === "data-ink" || record.type === "childList" ||
+                if (record.attributeName === "data-ink" || record.attributeName === "data-glyph-poster" ||
+                    record.type === "childList" ||
                     record.attributeName === "data-show" || record.attributeName === "data-enter" ||
                     record.attributeName === "aria-hidden" || record.attributeName === "aria-pressed" ||
                     record.attributeName === "data-figure-src" || record.attributeName === "class") {
@@ -173,7 +175,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         attributes: true,
         childList: true,
         characterData: true,
-        attributeFilter: ["class", "style", "aria-pressed", "aria-hidden", "data-show", "data-enter", "data-ink", "data-figure-src"],
+        attributeFilter: ["class", "style", "aria-pressed", "aria-hidden", "data-show", "data-enter", "data-ink", "data-figure-src", "data-glyph-poster"],
     });
 
     const resize = new ResizeObserver(() => {

@@ -18,4 +18,4 @@ Keep `TODO.md` to open items and `STATE.md` to what is true now. Verify real HTT
 Do not rewrite shared history to remove media, or alter working files during storage maintenance, without explicit authorization.
 Make no ad-hoc copies of Git metadata; the GitHub remote is the backup. Push before any destructive history maintenance, then verify refs, index, and working-file contents afterward.
 
-Poster reveal timing lives in PrintImageMesh. Its elapsed-time progress covers the full reveal duration and follows the same continuous curve when hover reverses.
+Poster reveal timing lives in GlyphImageHoverNoiseMesh. Its elapsed-time progress covers the full reveal duration and follows the same continuous curve when hover reverses.

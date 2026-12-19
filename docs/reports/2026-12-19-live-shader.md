@@ -70,3 +70,37 @@ Side-by-side PNGs and 1:1 crops were captured at 1440×900 and 390×844 (DPR 2) 
 2. `animationstart` listener re-queued `[data-ink]` elements when their own `ink-fade` animation started → fixed by ignoring `event.animationName === "ink-fade"` and guarding `invalidate()`.
 3. Keyed posters printed empty when DOM `<img>` was complete before `PageMirror`'s internal `Image` cache decoded → fixed by deferring when `this.mirror.loading && el.querySelector("img, iframe")`.
 4. WebKit blank `emails-keyed` poster after rebase: `imagesReady().finally()` and `PageMirror`'s `image.onload` both queued a second resting print; the second print revoked the first blob URL while the first print's `apply()` was still queued inside `initialApply` (same `entry.generation`), overwriting `--live-ink` with the revoked URL (`fetch` failed, `naturalWidth === 0`). Fixed by guarding duplicate resting prints (`entry.states.has("rest") || entry.printing`), checking `entry.states.get(state)?.url !== url` inside `apply()`, deferring replaced-URL revocation by one `requestAnimationFrame`, and rejecting/retrying blank prints (up to 5×, 250 ms backoff) via `hasInkPixels()` before marking `data-ink-ready`.
+
+## Homepage poster glyph shader restoration (T-09)
+
+Date: 2026-12-18 (local) / 2026-12-19 (UTC)
+Branch: `ops-worker/w-02e032a9` (base `c405782`)
+Server: `http://127.0.0.1:4361` (light `ops browser` engines, Apple M4 Max GPU, DPR 2)
+
+### Implementation summary
+- Restored `components/media/glyphImageHoverNoise.tsx` from `9930dc2^` (exact shaders, font atlas, `cellSize: 16`, `mediumCellSize: 11`, `mediumFineCellSize: 8`, `hoveredCellSize: 6`, `0.72 s` cubic curve `2.4 * (0.4 * p + 0.6 * p^3)`, `stagger: 0.6`, `uTime = 0`). Switched `<Canvas>` to `frameloop="demand"` with `preserveDrawingBuffer: true` and wall-clock `performance.now()` delta (`dt <= 0.1`, first wakeup frame `dt = 0`) so idle renders 0 frames and wakeups never jump.
+- Restored `components/content/posterGlyphCanvasHost.tsx` with a priority-1 `useFrame` calling `gl.render(scene, camera)` then notifying `components/print/glyphBridge.ts` (zero-dependency bridge so `printEngine`/`bakedLayers` never import Three.js or R3F). Split `PosterGlyphReadyContext` out of `PosterGlyphRegistryContext` after catching a registration/unregistration loop when `readyIds` changed.
+- Wired `components/content/casePoster.tsx` (preserving `Link`, `prefetch`, `?print=`/`?stats=` query carry, `data-ink`, `data-print-poster`, `data-print-src`, keyed fallback `<Image>`, and disabled variant) to register `poster.png` with `dpr: 3` and `keyWhiteToAlpha: isVideoMode`, plus the phone `<640px` centred-in-viewport reveal.
+- Updated `components/print/printLayers.ts`, `components/print/printEngine.ts`, and `components/print/print.css` so live print skips static bare-image atoms on `[data-glyph-poster]` and prints each poster sub-rect from the glyph canvas via `PrintGL.draw(..., { atom: true })` at a snapped document-space origin (`4 px` dot gutter) into `<canvas data-print-glyph>`. Both posters print once initially so `[data-glyph-host][data-glyph-printed]` hides the raw glyph canvas without mobile bleed-through; afterwards only visible changing posters reprint.
+- Removed unused `posterScene.tsx`, `printImage.tsx`, and `printPlate.ts`. Updated `AGENTS.md` to name `GlyphImageHoverNoiseMesh`.
+
+### Verification measurements (`1440×900` and `390×844` @ DPR 2)
+
+| Check | Chromium | WebKit |
+|---|---|---|
+| Plain HTML `<html ...>` | No `data-print`, no `data-atoms` | No `data-print`, no `data-atoms` |
+| Plain `/` glyph canvas | 1 canvas (`1950×2322`), `imgOpacity: 0`, 0 print-host requests | 1 canvas (`1950×2322`), `imgOpacity: 0`, 0 print-host requests |
+| Plain hover reveal (`emails`) | 40 changed frames, `650.1 ms` span (`~667 ms` incl. frame 0; theoretical `phase4` finish `~661 ms`) | 38 changed frames, `649 ms` span (`~666 ms` incl. frame 0) |
+| Live print `?print=on&stats=1` | `hostPrinted: 1`, `rawCanvasOpacity: 0`, `glyphFrames: 4` idle, `glyphMaxMs: 15.6 ms` (load) / `22.8 ms` (hover) | `hostPrinted: 1`, `rawCanvasOpacity: 0`, `glyphFrames: 4` idle, `glyphMaxMs: 57 ms` (cold/combined first frame) |
+| Live print hover reveal (`emails`) | `20` sampled changes, `616.4 ms` span unblocked (`glyphFrames: 4 -> 27`, 23 frames) | `12` sampled changes, `721 ms` span with screenshots (`glyphFrames: 4 -> 19`, 15 frames) |
+| Idle poster reprints (video playing/paused) | `0` (`glyphFrames` stayed `4` across 597 video frames and 1 s paused idle) | `0` (`glyphFrames` stayed `4` at rest) |
+| Grain invariance (video paused, hover `f1` vs `f2`) | `0/120,000` videoEdge, `0/54,000` panel, `0/330,000` cachePoster, `0/30,000` gap (`maxDelta: 0`)* | `0/160,000` videoEdge, `0/72,000` panel, `0/440,000` cachePoster, `0/40,000` gap (`maxDelta: 0`) while `emailsPoster` changed `49,481/416,000` (`11.8945%`, `maxDelta: 209`) |
+| Phone `390×844` centred poster | Plain & `?print=on`: centred poster resolved, uncentred stayed glyphs | Plain & `?print=on`: centred poster resolved, uncentred stayed glyphs |
+| Prebaked `?print=baked` | `printGl: software`, `atoms: true`, `hasGlyphHost: false`, 1 hidden canvas | `printGl: software`, `atoms: true`, `hasGlyphHost: false`, 1 hidden canvas |
+| Footer switch ON → OFF (plain `/` → print → plain) | ON: `glyphCanvases: 2`, `rawOpacity: 0`; OFF: `glyphCanvases: 0`, `rawOpacity: 1`, `imgOpacities: [0, 0]` | — |
+
+\*In Chromium paused-video capture, `ops browser hover` finished its built-in wait before `f1`, so `f1` and `f2` both showed the resolved poster (while `emailsPoster` changed `118,021/312,000` (`37.83%`) between live-video `f1` and `f3` with `0/312,000` once settled over the opaque `hover-tile.webp`). WebKit `f1` vs `f2` captured a true mid-reveal vs resolved pair with video paused, confirming exact `0.0000%` grain change outside the poster.
+
+Screenshots saved under `/Users/alexyang/Runtime/portfolio/tmp/thread-d40a62284488/verify/` (`chr-plain-idle.png`, `chr-plain-hover-{1,2,3}.png`, `chr-print-idle.png`, `chr-print-hover-{1,2,3}.png`, `chr-plain-phone.png`, `chr-print-phone.png`, `chr-baked.png`, `wk-plain-idle.png`, `wk-plain-hover-{1,2}.png`, `wk-print-idle.png`, `wk-print-hover-{1,2,3}.png`, `wk-plain-phone.png`, `wk-print-phone.png`, `wk-baked.png`, `crop-{chr,wk}-idle.png`, `chr-toggle-off.png`).
+
+Note: `uTime` stays `0` as in `9930dc2^`, so glyph cells are still at rest and animate only during the `0.72 s` hover/phone-centre transition (no idle GPU work). Not verified: real iPhone hardware, WebGL-disabled browser fallback end-to-end (probe + `GlyphErrorBoundary` + fallback `<img>` are wired in code), and Chromium footer toggle with WebKit.

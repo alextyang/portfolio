@@ -1,12 +1,14 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CaseStudy } from "@/content/cases";
 import Image from "next/image";
 import Link from "next/link";
+import { usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
 
 // The proof image and its baked ink use the same keyed original, so
 // the frosted panel can show through even before the ink decodes.
+// The glyph shader always reads poster.png and keys white via keyWhiteToAlpha.
 const keyedPosterUrl = (imageUrl: string) => imageUrl.replace(/\.png$/, "-keyed.png");
 
 const CARRY_PARAMS = ["print", "stats"] as const;
@@ -43,13 +45,116 @@ export function CasePoster({
     titleSuffix?: string;
 }) {
     const carryQuery = useSyncExternalStore(subscribeCarryQuery, getCarryQuery, () => "");
+    const [isPointerHovered, setIsPointerHovered] = useState(false);
+    const [isViewportCentered, setIsViewportCentered] = useState(false);
+    const isHovered = isPointerHovered || isViewportCentered;
+    const glyphAnchorRef = useRef<HTMLDivElement>(null);
+    const posterRef = useRef<HTMLAnchorElement>(null);
+    const initialPosterStateRef = useRef({
+        isHovered,
+        keyWhiteToAlpha: isVideoMode,
+        pauseNoiseAnimation: isVideoMode,
+    });
+    const posterGlyphRegistry = usePosterGlyphRegistry();
+    const glyphActive = !!posterGlyphRegistry?.active;
+    const glyphReady = usePosterGlyphReady(caseStudy.slug) && glyphActive;
     const imageUrl = `/case/${caseStudy.slug}/${caseStudy.coverImageFilename}`;
+
+    useEffect(() => {
+        if (!posterGlyphRegistry?.active) return;
+
+        posterGlyphRegistry.registerPoster(caseStudy.slug, {
+            anchorRef: glyphAnchorRef,
+            imageUrl,
+            width: 300,
+            height: 525,
+            dpr: 3,
+            cellSize: 16,
+            hoveredCellSize: 6,
+            showGlyphOnHover: false,
+            keyWhiteToAlpha: initialPosterStateRef.current.keyWhiteToAlpha,
+            pauseNoiseAnimation: initialPosterStateRef.current.pauseNoiseAnimation,
+            isHovered: initialPosterStateRef.current.isHovered,
+        });
+
+        return () => {
+            posterGlyphRegistry.unregisterPoster(caseStudy.slug);
+        };
+    }, [caseStudy.slug, imageUrl, posterGlyphRegistry?.active, posterGlyphRegistry]);
+
+    useEffect(() => {
+        if (!posterGlyphRegistry?.active) return;
+
+        posterGlyphRegistry.updatePosterState(caseStudy.slug, {
+            isHovered,
+            keyWhiteToAlpha: isVideoMode,
+            pauseNoiseAnimation: isVideoMode,
+        });
+    }, [caseStudy.slug, isVideoMode, isHovered, posterGlyphRegistry?.active, posterGlyphRegistry]);
+
+    useEffect(() => {
+        const poster = posterRef.current;
+        const mediaQuery = window.matchMedia("(max-width: 639px)");
+
+        if (!poster) return;
+
+        let frameId = 0;
+
+        const updateViewportCenteredState = () => {
+            frameId = 0;
+
+            if (!mediaQuery.matches) {
+                setIsViewportCentered(false);
+                return;
+            }
+
+            const rect = poster.getBoundingClientRect();
+            const viewportCenter = window.innerHeight / 2;
+            const posterCenter = rect.top + rect.height / 2;
+            const activeDistance = Math.min(window.innerHeight * 0.32, 260);
+
+            setIsViewportCentered(Math.abs(posterCenter - viewportCenter) <= activeDistance);
+        };
+
+        const scheduleUpdate = () => {
+            if (frameId !== 0) return;
+            frameId = window.requestAnimationFrame(updateViewportCenteredState);
+        };
+
+        updateViewportCenteredState();
+        window.addEventListener("scroll", scheduleUpdate, { passive: true });
+        window.addEventListener("resize", scheduleUpdate);
+        mediaQuery.addEventListener("change", scheduleUpdate);
+
+        return () => {
+            if (frameId !== 0) {
+                window.cancelAnimationFrame(frameId);
+            }
+
+            window.removeEventListener("scroll", scheduleUpdate);
+            window.removeEventListener("resize", scheduleUpdate);
+            mediaQuery.removeEventListener("change", scheduleUpdate);
+        };
+    }, []);
+
     const className = `group w-full max-w-[300px] relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-5.75 sm:after:-bottom-3.5 after:bg-transparent after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out ${disabled ? "pointer-events-none cursor-default" : `cursor-pointer hover:after:bg-(--hover-bg-color) hover:after:scale-100`}`;
     const content = (
         <>
-            <div data-ink={caseStudy.slug + (isVideoMode ? "-keyed" : "-poster")} data-print-poster className="relative z-[2] w-full aspect-[300/525] mb-4">
-                <div className="absolute inset-0">
-                    <Image src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl} alt="" width={300} height={525} unoptimized className="h-full w-full" />
+            <div
+                data-ink={caseStudy.slug + (isVideoMode ? "-keyed" : "-poster")}
+                data-print-poster
+                data-glyph-poster={glyphActive ? caseStudy.slug : undefined}
+                className="relative z-[2] w-full aspect-[300/525] mb-4"
+            >
+                <div ref={glyphAnchorRef} className="absolute inset-0">
+                    <Image
+                        src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl}
+                        alt=""
+                        width={300}
+                        height={525}
+                        unoptimized
+                        className={`h-full w-full ${glyphReady ? "opacity-0" : ""}`}
+                    />
                 </div>
             </div>
             <div data-ink={caseStudy.slug + "-caption"} className="relative z-[2]">
@@ -64,6 +169,7 @@ export function CasePoster({
     if (disabled) {
         return (
             <a
+                ref={posterRef}
                 data-print-src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl}
                 className={className}
                 aria-disabled
@@ -76,11 +182,14 @@ export function CasePoster({
 
     return (
         <Link
+            ref={posterRef}
             data-ink-action=""
             data-print-src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl}
             className={className}
             href={`/case/${caseStudy.slug}${carryQuery}`}
             prefetch={true}
+            onMouseEnter={() => setIsPointerHovered(true)}
+            onMouseLeave={() => setIsPointerHovered(false)}
         >
             {content}
         </Link>

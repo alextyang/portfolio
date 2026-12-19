@@ -657,3 +657,14 @@ html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-over]::after
 html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-print-poster]:not([data-over]) {
   opacity: 1;
 }
+
+/* Homepage glyph canvas: hidden once live print draws every registered poster,
+   so only the document-locked printed glyph canvas shows above the hover card. */
+html[data-print-gl="hardware"] [data-glyph-host][data-glyph-printed] [data-glyph-canvas] {
+  opacity: 0;
+}
+[data-print-glyph] {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
