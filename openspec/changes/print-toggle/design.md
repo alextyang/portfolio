@@ -38,22 +38,17 @@ phase 3 compares against a local build of that commit in a separate worktree.
 
 - **Component:** `components/content/siteFooter.tsx`, rendered once in `app/layout.tsx` after the page content, so
   it appears on every page. On the home video page it scrolls in after the panel, like normal content.
-- **Contents:** the printer switch, its label, and the copyright line (decision 3). Type: Atkinson Hyperlegible,
-  small, aligned to the page column. A hairline rule above, matching the existing section rules.
-- **Illustration:** hand-built inline SVG, Swiss-modernist outline style.
-  - A side view of a risograph duplicator: rectangular body, the feed tray angled in on the left with a short
-    stack of sheets, the receiving tray out on the right, the print drum as a circle seen through a window, a control
-    panel with a row of small round keys and a small display, the ink cylinder.
-  - One stroke weight (1.5 px, `vector-effect: non-scaling-stroke`), square caps, no fills or shading, every
-    point on an 8-unit grid, about 320 × 160 units. One optional accent: the drum or the printed sheet in the
-    ink blue.
-  - Stroke uses `currentColor`, so plain mode draws it in the text colour and print mode prints it like every other
-    vector.
-  - I'll draft two or three variants and show them before wiring the switch.
-- **Switch behaviour:** a real `<button aria-pressed>` wrapping the SVG (`aria-hidden`) and the visible label
-  "Print mode: off/on". Keyboard focus ring; hover nudges the drum. On press the drum turns once and a sheet feeds
-  from the left tray to the right (about 900 ms, CSS transforms and stroke-dashoffset only). Print mode then turns
-  on. Reduced motion: no animation, immediate switch.
+- **Contents (Alex, revised):** only the printer switch and its label, centred in the page column, with generous space
+  above and below. No divider above and no copyright line.
+- **Illustration (Alex: "Use the 2d one, not the 3d one"):** variant A from `docs/reports/print-toggle/` — the flat
+  side view (feed tray left, receiving tray right, drum window, keys, display, ink cylinder). Off: the outline. On:
+  "fill it when print is on" — the same drawing filled with ink.
+- **Pre-baked print noise in both modes (Alex):** both states ship as small static images in `public/` with the print
+  grain baked in, made by a script from the SVG with the same paper and halftone the print uses. Plain mode shows
+  them too, so they make no request to the print host and need no WebGL.
+- **Switch behaviour:** a real `<button aria-pressed>` wrapping the drawing (decorative) and the visible label
+  "Print mode: off/on". Keyboard focus ring. On press the filled print sweeps across the outline (or back), about
+  900 ms, CSS only. Print mode then turns on. Reduced motion: no animation, immediate switch.
 - **Until phase 3 lands** (decision 4) the switch turns on today's zero-WebGL print.
 
 ## 4. Simple live shader (phase 3)

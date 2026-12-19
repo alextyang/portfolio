@@ -70,5 +70,5 @@ files only where they clearly help.
 |---|---|---|---|
 | 1 | Devices without hardware graphics | Disable the switch with a short note; those visitors see the plain site (Alex, question card 20261218-191600-94234f) | Software shader: slow, can stall scrolling; keep today's pre-render for them: keeps the whole pre-render system |
 | 2 | Remember print mode between visits | Remember it on that device; a `?print=on` or `?print=off` link overrides (Alex, 20261218-191546-beda7e) | Reset to plain every visit: visitors who like print must switch it on each time |
-| 3 | Footer contents | Only the switch, its label and a copyright line (Alex, 20261218-191603-de837d) | Also email, GitHub, LinkedIn: busier and repeats the Contact page |
+| 3 | Footer contents | Only the switch and its label, centred, with space around it; no divider and no copyright line (Alex, 20261218-191603-de837d, revised in chat 2026-12-18) | Copyright line and divider (first answer): Alex removed them; email, GitHub, LinkedIn: busier and repeats the Contact page |
 | 4 | What the switch turns on before the new shader | Today's pre-rendered print, so each phase ships on its own (Alex, 20261218-191552-88017e) | Hold the switch until phase 3: footer waits longer |

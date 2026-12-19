@@ -9,8 +9,15 @@ request to the print asset host and no WebGL context.
 - **THEN** the page renders plain, and the server HTML carries no `data-print` attribute
 
 ### Requirement: Footer printer switch
-Every page SHALL end with a footer containing a Swiss-modernist outline drawing of a risograph printer that acts as
-the print mode switch.
+Every page SHALL end with a footer containing a flat side-view (2D) Swiss-modernist drawing of a risograph printer that
+acts as the print mode switch. The drawing and its label SHALL be centred, with space around them and no divider or
+copyright line. The drawing SHALL carry pre-baked print noise in both modes: an outline when print mode is off and a
+filled drawing when print mode is on.
+
+#### Scenario: Looking at the footer
+- **WHEN** a visitor reaches the end of any page, in plain or print mode
+- **THEN** they see only the centred printer drawing and its label, and the drawing already shows print grain without
+  any request to the print host or any WebGL
 
 #### Scenario: Turning print mode on
 - **WHEN** the visitor clicks, taps, or presses Enter or Space on the printer

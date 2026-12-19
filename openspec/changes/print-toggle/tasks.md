@@ -2,13 +2,13 @@
 
 <!-- Generated from tasks.json via `ops spec sync-tasks`. Edit tasks.json, not this file. -->
 
-- [ ] **T-01**: Phase 1: plain site by default on every page (no data-print in server HTML, no atom-host probe, ?print= still opens today's print); fix plain-mode gaps (home video poster frame) (`status=pending | role=implementer`)
+- [x] **T-01**: Phase 1: plain site by default on every page (no data-print in server HTML, no atom-host probe, ?print= still opens today's print); fix plain-mode gaps (home video poster frame) (`status=verified | role=implementer | sha=247e963fee | verification=reconciled | worker=w-78fa95ca`)
   - spec_refs: product/spec.md#plain-site-by-default
   - allow_paths: app/**, components/**, public/**, STATE.md
-- [ ] **T-02**: Phase 2a: Swiss-modernist outline risograph printer SVG, two or three variants shown to Alex before wiring (`status=pending | role=implementer`)
+- [x] **T-02**: Phase 2a: Swiss-modernist outline risograph printer SVG, two or three variants shown to Alex before wiring (`status=verified | role=implementer | sha=b3e121c182 | verification=reconciled | worker=w-867e92cf`)
   - spec_refs: product/spec.md#footer-printer-switch
   - allow_paths: components/content/**, docs/reports/**
-- [ ] **T-03**: Phase 2b: universal site footer with the printer switch (button, aria-pressed, label, animation, reduced motion), saved choice and ?print=on|off; switch turns on today's print until T-04 (`status=pending | role=implementer`)
+- [x] **T-03**: Phase 2b: universal site footer with the printer switch (button, aria-pressed, label, animation, reduced motion), saved choice and ?print=on|off; switch turns on today's print until T-04 (`status=verified | role=implementer | sha=bb6c8f0762 | verification=reconciled | worker=w-2122d3da`)
   - spec_refs: product/spec.md#footer-printer-switch
   - allow_paths: app/**, components/**, STATE.md
 - [ ] **T-04**: Phase 3: simple live shader print mode (one main-thread context, print each element once, live video planes, frosted panel), compared side by side with a local 2fb9a20 build (`status=pending | role=implementer`)
@@ -20,3 +20,6 @@
 - [ ] **T-06**: Phase 5: keep the prebaked mode reachable as ?print=baked (no removal, per Alex); re-bake for the footer, stage, and sweep both modes (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#prebaked-mode-kept
   - allow_paths: components/print/**, scripts/**, STATE.md, docs/reports/**
+- [ ] **T-07**: Footer revision (Alex): flat 2D printer drawing (variant A), outline when off and filled when on, print noise pre-baked into both, centred, no divider, no copyright line, more space (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#footer-printer-switch
+  - allow_paths: app/**, components/**, public/footer/**, scripts/**, STATE.md, docs/reports/**

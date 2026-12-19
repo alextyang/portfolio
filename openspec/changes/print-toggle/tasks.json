@@ -22,11 +22,14 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-78fa95ca",
+   "verified_sha": "247e963fee6acf6c72044e9bc1fa1b9a0badc76b",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T04:25:10.450056Z",
+   "verified_at": "2026-12-19T04:25:10.450056Z",
+   "reconciled_reason": "Live on alexya.ng: server HTML has no data-print, plain homepage has 0 video tags and no print requests (checked in real Safari); ?print=on still opens the print with 20 atoms ready"
   },
   {
    "id": "T-02",
@@ -46,11 +49,14 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-867e92cf",
+   "verified_sha": "b3e121c182dd6d5b8e0e4fb5583aee34ce722e77",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T04:24:26.334655Z",
+   "verified_at": "2026-12-19T04:24:26.334655Z",
+   "reconciled_reason": "Three printer drawings reviewed side by side; variant B chosen and now used in the live footer"
   },
   {
    "id": "T-03",
@@ -74,11 +80,14 @@
     "T-02"
    ],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-2122d3da",
+   "verified_sha": "bb6c8f0762292802432f2a62fc538daa3c539cda",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T04:24:26.692853Z",
+   "verified_at": "2026-12-19T04:24:26.692853Z",
+   "reconciled_reason": "Live on alexya.ng: footer on every page; real Safari click turns print on and off without reload; WebKit check: choice survives reload, ?print=off overrides it, Space key toggles"
   },
   {
    "id": "T-04",
@@ -164,7 +173,37 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-07",
+   "title": "Footer revision (Alex): flat 2D printer drawing (variant A), outline when off and filled when on, print noise pre-baked into both, centred, no divider, no copyright line, more space",
+   "spec_refs": [
+    "product/spec.md#footer-printer-switch"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/**",
+    "components/**",
+    "public/footer/**",
+    "scripts/**",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-03"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797651935.619
+ "updated_at": 1797654549.294
 }
