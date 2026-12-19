@@ -1,8 +1,8 @@
 import { timed } from "./printTiming";
 import { addLiningDigits } from "./liningDigits";
-import { setPrintRenderer } from "./printMode";
+import { printOverride, setPrintRenderer } from "./printMode";
 import { rasterScale } from "./printBands";
-import { openPrinter, type Printer } from "./livePrinter";
+import type { Printer } from "./livePrinter";
 import { PrintLayers } from "./printLayers";
 
 const counters = () => ({ mirrorMs: 0, tilesPainted: 0, bytesUploaded: 0, bandsPrinted: 0, livePrinted: 0 });
@@ -157,14 +157,22 @@ export function startPrint(canvas: HTMLCanvasElement) {
     const deadline = window.setTimeout(ready, 1500);
     // The canvas-only lining faces are not selected by DOM text.
     void Promise.all([addLiningDigits(), document.fonts.ready]).then(ready);
-    void openPrinter(canvas, hardware.signal, complete, () => native("lost renderer")).then(printer => {
-        if (hardware.signal.aborted) return;
-        if (!printer) return native("no hardware WebGL");
-        gpu = printer;
-        started = true;
-        setPrintRenderer("hardware");
-        wake();
-    }).catch(() => native("startup failure"));
+    const baking = process.env.NEXT_PUBLIC_BAKE_PRINT === "1";
+    const override = baking ? null : printOverride();
+    if (baking || override === "gpu" || override === "gpu-main") {
+        void import("./livePrinter").then(({ openPrinter }) =>
+            openPrinter(canvas, hardware.signal, complete, () => native("lost renderer"))
+        ).then(printer => {
+            if (hardware.signal.aborted) return;
+            if (!printer) return native("no hardware WebGL");
+            gpu = printer;
+            started = true;
+            setPrintRenderer("hardware");
+            wake();
+        }).catch(() => native("startup failure"));
+    } else {
+        native("no hardware WebGL");
+    }
 
     return {
         navigate,

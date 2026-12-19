@@ -101,6 +101,22 @@ export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { 
     const videoID = id ?? fallbackID;
     const { leader, follower, toggle, seek, restart } = useVideoSync();
 
+    // Defer eager MP4 buffering until the recording approaches the viewport so
+    // opening a case study does not immediately compete with megabytes of offscreen video.
+    useEffect(() => {
+        const video = leader.current;
+        if (!video) return;
+        const observer = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting) return;
+            observer.disconnect();
+            video.preload = "auto";
+            if (follower.current) follower.current.preload = "auto";
+            if (video.paused) void video.play().catch(() => {});
+        }, { rootMargin: "300px 0px" });
+        observer.observe(video);
+        return () => observer.disconnect();
+    }, [leader, follower]);
+
     // A comparison's single control line spans both recordings beneath them.
     const portrait = !comparison && height > width ? "case-portrait" : undefined;
     return (
@@ -108,7 +124,7 @@ export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { 
             <div className={height > width ? "case-video case-portrait" : "case-video"}>
                 <div className="case-video-screen" onClick={toggle}>
                     <div className="case-video-colour">
-                        <video ref={leader} src={src} width={width} height={height} id={videoID} muted autoPlay loop playsInline />
+                        <video ref={leader} src={src} width={width} height={height} id={videoID} muted loop playsInline preload="metadata" />
                     </div>
                 </div>
             </div>
@@ -116,7 +132,7 @@ export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { 
                 <div className="case-video">
                     <div className="case-video-screen" onClick={toggle}>
                         <div className="case-video-colour">
-                            <video ref={follower} {...comparison} muted loop playsInline preload="auto" />
+                            <video ref={follower} {...comparison} muted loop playsInline preload="metadata" />
                         </div>
                     </div>
                 </div>
