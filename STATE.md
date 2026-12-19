@@ -14,11 +14,11 @@
     zero-WebGL prebaked print; `?print=proof` → DOM proof without atoms.
   - A tiny inline `<head>` script applies the matching `data-print` attributes before first paint
     when a `?print=` opt-in param is present; `print` and `stats` params carry across internal links.
-- **Plain homepage video + posters:** Plain mode plays the colour master
-  `https://assets.alexya.ng/about/about-loop-v2.mp4` behind the 90% white panel. While the video
-  loads and seeks to its random chapter start, `BackgroundVideoLoop` shows a statically imported
-  WebP still for that chapter from `components/media/homePosters/` (served from `/_next/static/media/`,
-  desktop 1600w and phone 960w, all 8 chapters, each under 80 KB).
+- **Plain homepage layout (no video):** Plain mode renders no homepage background `<video>`,
+  no poster stills, no frosted/tinted panel, and no phone video spacer (`MobileVideoEntry`). Content
+  sits directly on the plain white page background from `--page-top` using regular `poster.png`
+  covers (same layout as the non-video Resume/Contact subpages). Print mode (`?print=on|baked|cpu|gpu|…`)
+  keeps the background video, frosted/tinted panel, keyed posters, and phone spacer unchanged.
 - **Prebaked print homepage video + halftone + frosted glass (`?print=on|baked|cpu`):** The homepage plays the grayscale master
   `https://assets.alexya.ng/about/about-loop-print-900p-v3.mp4` (v2 frames with a luma-only 3×3
   unsharp mask so dark areas keep shading; x264 slow/film CRF 16, 18.3 Mbps, 303.8 MB, 1600×900,
@@ -109,8 +109,7 @@
     WebKit rejected the 5K AVC decode test. Phone playback starts on the street or at the stream;
     desktop playback starts on the street. Only those entries have a clean nearby AVC seek point.
     Both play the full loop.
-  - In plain mode (the default): plain colour `https://assets.alexya.ng/about/about-loop-v2.mp4`
-    with matching per-chapter WebP poster stills from `components/media/homePosters/`.
+  - In plain mode (the default): no background video, poster stills, panel, or phone spacer; content renders directly on white.
     Live and colour players choose among all eight chapter starts. The street dissolves directly
     into the lake sunrise. There is no fireplace or aspen sequence (3,984 frames, 30 fps, 132.8 s).
 

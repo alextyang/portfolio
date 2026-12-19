@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { homeVideoPosterUrl } from "./homePosters";
+import { useEffect, useRef } from "react";
 
 type BackgroundVideoLoopProps = {
     // null means the source is not known yet; nothing is loaded until it resolves.
@@ -11,7 +10,6 @@ type BackgroundVideoLoopProps = {
     fadeMs?: number;
     fadeInDelayMs?: number;
     playbackRate?: number;
-    showPoster?: boolean;
 };
 
 export default function BackgroundVideoLoop({
@@ -21,7 +19,6 @@ export default function BackgroundVideoLoop({
     fadeMs = 550,
     fadeInDelayMs = 180,
     playbackRate = 1,
-    showPoster = false,
 }: BackgroundVideoLoopProps) {
     // Two stacked videos: a source change preloads on the standby one and swaps
     // instantly once it shows the right frame, so there is no blank flash.
@@ -34,7 +31,6 @@ export default function BackgroundVideoLoop({
     const visibleRef = useRef(visible);
     const swapTokenRef = useRef(0);
     const delayPassedRef = useRef(false);
-    const [posterUrl, setPosterUrl] = useState<string | null>(null);
 
     useEffect(() => {
         for (const ref of videoRefs) {
@@ -98,10 +94,6 @@ export default function BackgroundVideoLoop({
             const start = chapterStarts[Math.floor(Math.random() * chapterStarts.length)] ?? 0;
             startRef.current = start;
             loadedSourceRef.current = source;
-            if (showPoster) {
-                const isPhone = window.matchMedia("(max-width: 639px)").matches;
-                setPosterUrl(homeVideoPosterUrl(start, isPhone));
-            }
             const ready = () => {
                 if (current.seeking || current.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
                 // Never expose the initial frame before the chapter seek completes.
@@ -188,17 +180,6 @@ export default function BackgroundVideoLoop({
     const videoClass = "absolute inset-0 h-full w-full object-cover";
     return (
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-20 overflow-hidden bg-white">
-            {showPoster && posterUrl ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                    src={posterUrl}
-                    alt=""
-                    decoding="async"
-                    fetchPriority="high"
-                    className={videoClass}
-                    style={{ opacity: visible ? 1 : 0, transition: `opacity ${fadeMs}ms ease` }}
-                />
-            ) : null}
             <div ref={layerRef} className="absolute inset-0" style={{ opacity: 0, transition: `opacity ${fadeMs}ms ease`, willChange: "opacity" }}>
                 <video ref={videoRefs[0]} className={videoClass} style={{ opacity: 1 }} crossOrigin="anonymous" muted playsInline loop preload="metadata" />
                 <video ref={videoRefs[1]} className={videoClass} style={{ opacity: 0 }} crossOrigin="anonymous" muted playsInline loop preload="metadata" />

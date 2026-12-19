@@ -9,10 +9,9 @@ import PrintedHomeVideo from "@/components/media/printedHomeVideo";
 import GlassBackground from "@/components/ui/glassBackground";
 import { caseStudies } from "@/content/cases";
 import PagePrintOverlay from "@/components/print/PagePrintOverlay";
-import { usePagePrintRenderer } from "@/components/print/printMode";
+import { usePagePrintMode, usePagePrintRenderer } from "@/components/print/printMode";
 import MobileVideoEntry from "@/components/content/mobileVideoEntry";
 
-const videoModeColorSource = "https://assets.alexya.ng/about/about-loop-v2.mp4";
 const videoModePrintSource = "https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4";
 // V2 chapter IDRs at 30 fps. Round fractional starts up into the first frame.
 const videoModeChapterStarts = [0, 18, 30.767, 44.667, 55.867, 85.867, 101.4, 119.867];
@@ -34,6 +33,7 @@ export default function HomePageClient({
 }) {
     const [subPage, setSubPage] = useState<SubPage | null>(() => normalizeSubPage(initialSubPageParam));
     const isAboutSubPage = subPage === "about";
+    const printMode = usePagePrintMode();
     const renderer = usePagePrintRenderer();
     // Single gate for the native movie and fixed panel tint.
     const preprinted = renderer === "software";
@@ -53,6 +53,8 @@ export default function HomePageClient({
 
     // `isAboutSubPage` above is the legacy ?p=about spelling of video mode.
     const isVideoMode = subPage === null || isAboutSubPage || subPage === "video";
+    // Plain mode has no homepage background video, panel, or phone spacer.
+    const printVideoMode = printMode === true && isVideoMode;
 
     const updateSubPage = (nextSubPage: SubPage | null) => {
         setSubPage(nextSubPage);
@@ -71,31 +73,32 @@ export default function HomePageClient({
     };
 
     return (
-        <div data-home-page="" className={`relative flex flex-col min-h-screen overflow-x-clip items-center justify-start px-(--page-x-margin) ${isVideoMode ? "pt-0 sm:pt-(--page-top)" : "pt-(--page-top)"}`}>
+        <div data-home-page="" className={`relative flex flex-col min-h-screen overflow-x-clip items-center justify-start px-(--page-x-margin) ${printVideoMode ? "pt-0 sm:pt-(--page-top)" : "pt-(--page-top)"}`}>
             <PagePrintOverlay />
-            {process.env.NEXT_PUBLIC_BAKE_PRINT === "1" || renderer === null ? null : preprinted ? (
+            {process.env.NEXT_PUBLIC_BAKE_PRINT === "1" || renderer === null || renderer === "off" ? null : preprinted ? (
                 <PrintedHomeVideo visible={isVideoMode} />
             ) : (
                 <BackgroundVideoLoop
-                    source={renderer === "off" ? videoModeColorSource : videoModePrintSource}
+                    source={videoModePrintSource}
                     chapterStarts={videoModeChapterStarts}
                     visible={isVideoMode}
-                    showPoster={renderer === "off"}
                 />
             )}
 
-            <MobileVideoEntry enabled={isVideoMode} />
+            <MobileVideoEntry enabled={printVideoMode} />
             <div id="page-content-container" data-print-foreground={preprinted && isVideoMode ? "" : undefined}
-                className={`relative max-w-(--page-width) w-full bg-white/0 ${isVideoMode ? "pt-16 sm:pt-0" : ""}`}>
-                <div className={isVideoMode ? "absolute inset-y-0 -left-(--page-x-margin) -right-(--page-x-margin) -z-10 overflow-clip sm:contents sm:overflow-visible" : "contents"}>
-                    <GlassBackground
-                        containerId="page-content-container"
-                        className="bg-white/90 [html[data-print-gl=hardware]_&]:backdrop-blur-lg [html[data-print-gl=hardware]_&]:bg-white/80 absolute -top-16 left-[calc(var(--page-x-margin)*-1)] right-[calc(var(--page-x-margin)*-1)] md:-left-16 md:-right-16 -z-10 rounded-lg"
-                        topOffsetPx={64}
-                        visible={isVideoMode}
-                        fadeOutDelayMs={380}
-                    />
-                </div>
+                className={`relative max-w-(--page-width) w-full bg-white/0 ${printVideoMode ? "pt-16 sm:pt-0" : ""}`}>
+                {printMode === true ? (
+                    <div className={printVideoMode ? "absolute inset-y-0 -left-(--page-x-margin) -right-(--page-x-margin) -z-10 overflow-clip sm:contents sm:overflow-visible" : "contents"}>
+                        <GlassBackground
+                            containerId="page-content-container"
+                            className="bg-white/90 [html[data-print-gl=hardware]_&]:backdrop-blur-lg [html[data-print-gl=hardware]_&]:bg-white/80 absolute -top-16 left-[calc(var(--page-x-margin)*-1)] right-[calc(var(--page-x-margin)*-1)] md:-left-16 md:-right-16 -z-10 rounded-lg"
+                            topOffsetPx={64}
+                            visible={isVideoMode}
+                            fadeOutDelayMs={380}
+                        />
+                    </div>
+                ) : null}
                 <div id="landing-header-container" className="relative w-full bg-white/0">
                     <LandingHeader subPage={subPage} onSubPageChange={updateSubPage} />
                 </div>
@@ -109,7 +112,7 @@ export default function HomePageClient({
 
                         <div className="flex flex-col sm:flex-row items-start gap-10 sm:gap-8 mt-8 sm:-mx-[2px]">
                             {centerCentreCaseStudies.map((caseStudy) => (
-                                <CasePoster key={caseStudy.slug} caseStudy={caseStudy} isVideoMode={isVideoMode} />
+                                <CasePoster key={caseStudy.slug} caseStudy={caseStudy} isVideoMode={printVideoMode} />
                             ))}
                         </div>
 
