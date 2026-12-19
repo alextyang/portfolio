@@ -62,3 +62,6 @@
 - [ ] **T-20**: More space above first- and second-level headings (Alex), both modes (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, STATE.md, docs/reports/**
+- [ ] **T-21**: Rename the Emails section 'Turning Manual to Automagically' to 'Crafting a Wizard' (Alex) (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: content/**, components/**, STATE.md
