@@ -52,7 +52,7 @@ export function CasePoster({
     const posterRef = useRef<HTMLAnchorElement>(null);
     const initialPosterStateRef = useRef({
         isHovered,
-        keyWhiteToAlpha: isVideoMode,
+        keyWhiteToAlpha: true,
         pauseNoiseAnimation: isVideoMode,
     });
     const posterGlyphRegistry = usePosterGlyphRegistry();
@@ -87,7 +87,7 @@ export function CasePoster({
 
         posterGlyphRegistry.updatePosterState(caseStudy.slug, {
             isHovered,
-            keyWhiteToAlpha: isVideoMode,
+            keyWhiteToAlpha: true,
             pauseNoiseAnimation: isVideoMode,
         });
     }, [caseStudy.slug, isVideoMode, isHovered, posterGlyphRegistry?.active, posterGlyphRegistry]);
@@ -137,18 +137,18 @@ export function CasePoster({
         };
     }, []);
 
-    const className = `group w-full max-w-[300px] relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-5.75 sm:after:-bottom-3.5 after:bg-transparent after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out ${disabled ? "pointer-events-none cursor-default" : `cursor-pointer hover:after:bg-(--hover-bg-color) hover:after:scale-100`}`;
+    const className = `group w-full max-w-[300px] relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-5.75 sm:after:-bottom-3.5 after:bg-transparent after:border-[length:var(--case-line-width)] after:border-transparent [html[data-print]_&]:after:border-0 after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out ${disabled ? "pointer-events-none cursor-default" : `cursor-pointer hover:after:border-(--case-rule-color) [html[data-print]_&]:hover:after:bg-(--hover-bg-color) hover:after:scale-100`}`;
     const content = (
         <>
             <div
                 data-ink={caseStudy.slug + (isVideoMode ? "-keyed" : "-poster")}
                 data-print-poster
                 data-glyph-poster={glyphActive ? caseStudy.slug : undefined}
-                className="relative z-[2] w-full aspect-[300/525] mb-4"
+                className="relative z-[2] w-full aspect-[300/525] mb-3 [html[data-print]_&]:mb-4"
             >
                 <div ref={glyphAnchorRef} className="absolute inset-0">
                     <Image
-                        src={isVideoMode ? keyedPosterUrl(imageUrl) : imageUrl}
+                        src={keyedPosterUrl(imageUrl)}
                         alt=""
                         width={300}
                         height={525}
@@ -158,7 +158,7 @@ export function CasePoster({
                 </div>
             </div>
             <div data-ink={caseStudy.slug + "-caption"} className="relative z-[2]">
-                <h3 className="">{caseStudy.previewTitle}{titleSuffix && <span aria-hidden="true"> {titleSuffix}</span>}</h3>
+                <h3 className="mt-0! [html[data-print]_&]:mt-8!">{caseStudy.previewTitle}{titleSuffix && <span aria-hidden="true"> {titleSuffix}</span>}</h3>
                 <p className="opacity-60 sans small mt-1! mb-1!">
                     {caseStudy.previewSubtitle}
                 </p>

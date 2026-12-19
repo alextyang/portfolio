@@ -11,6 +11,8 @@
 
   --border-color: rgb(235, 235, 235);
   --hover-bg-color: rgb(245, 245, 245);
+  --case-line-width: 1px;
+  --case-rule-color: rgb(10 10 10 / 30%);
 
   --text-copy: rgb(10, 10, 10);
   --weight-copy: 450;
@@ -182,8 +184,6 @@ code {
 /* Keep the prose measure. Figures use a centered, wider page grid, with
    enough room at the edges for the print contour on small screens. */
 .case-body {
-  --case-line-width: 1px;
-  --case-rule-color: rgb(10 10 10 / 30%);
   --case-line: var(--case-line-width) solid var(--case-rule-color);
   --case-radius: 14px;
   --case-available: var(--figure-width);
