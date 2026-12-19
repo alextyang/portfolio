@@ -22,6 +22,6 @@ export const layoutCSS = [
     ":root{--figure-width:calc(100vw - 32px);--media-measure:100%;--grid-gap:16px;--column-pad:8px}",
     ...widths.map(w => {
         const [figure, media, gap, pad] = figures(w);
-        return `@media(min-width:${w}px){:root{--measure:${Math.min(w - 96,650)}px;--figure-width:${figure}px;--media-measure:${media}px;--grid-gap:${gap}px;--column-pad:${pad}px}}`;
+        return `@media(min-width:${w}px){:root{--measure:${Math.min(w - 96,650)}px;--home-measure:${Math.min(w - 96,812)}px;--figure-width:${figure}px;--media-measure:${media}px;--grid-gap:${gap}px;--column-pad:${pad}px}}`;
     }),
 ].join("\n") + "\n";

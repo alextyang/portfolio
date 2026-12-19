@@ -51,10 +51,10 @@ export async function bakePlates(browser, sources, encode) {
                 }, { w, h, tone: figureTone(tone) });
                 return [w, h, await encode(png)];
             };
-            const inspector = await print(width);
+            // Zoom shows the colour original at native size, so no native print.
             const slides = {};
             for (const w of fits) slides[w] = await print(w);
-            plates[src] = { tone, inspector, slides };
+            plates[src] = { tone, slides };
             console.log(src, width, height, tone, fits.size, "slide widths");
         }
         return plates;

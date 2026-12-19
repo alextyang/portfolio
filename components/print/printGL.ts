@@ -48,11 +48,13 @@ const blurFragment = /* glsl */ `
     }
 `;
 const print = "#define PAGE_PRINT\nuniform bool uAtom;\nuniform bool uForeground;\nuniform lowp sampler2D uMask;\n" + printFragment.replace("#include <colorspace_fragment>", `
-    // Same reconstructed dots, film and pinholes, without paper. Space
-    // the 16 palette entries by optical opacity, not linear-light density.
+    // Same reconstructed dots, film and pinholes, without paper. Space 64
+    // palette entries by optical opacity: 16 turned the smooth film mottle
+    // of solid ink into hard-edged darker patches; 64 matches continuous
+    // ink by eye at about half its lossless size.
     // Convert the selected ink back to premultiplied sRGB over mean paper.
     if (uAtom) {
-        float a = floor(15.0 * (1.0 - exp(-1.72 * layers)) / 0.89 + 0.5) / 15.0;
+        float a = floor(63.0 * (1.0 - exp(-1.72 * layers)) / 0.89 + 0.5) / 63.0;
         a = clamp(a, 0.0, 1.0);
         float level = -log(1.0 - 0.89 * a) / 1.72;
         vec3 base = 1.055 * pow(uPaper, vec3(1.0/2.4)) - 0.055;

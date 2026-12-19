@@ -180,12 +180,9 @@ function generate(plates) {
             rule(sheet, width, `data-ink="${key}"`, body);
         }
     }
-    for (const [src, { tone, inspector, slides }] of Object.entries(plates)) {
+    for (const [src, { tone, slides }] of Object.entries(plates)) {
         const sheet = src.split("/")[2];
-        const [w, h, file] = inspector;
         const selector = `data-figure-src="${src}"][data-print-figure="${tone}"`;
-        css[sheet].push(`[${selector}]{--inspection:${w} ${h} ${keep(file)}}`);
-        states.add(file);
         // A carousel's media can have a different measure from its copy.
         // Select by actual raster width, not by the text breakpoint.
         for (const [width, height, name] of Object.values(slides)) {

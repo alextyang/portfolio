@@ -6,28 +6,35 @@
   Optional main-thread WebGL shaders remain available via `?print=gpu` / `?print=gpu-main` (and
   offline `NEXT_PUBLIC_BAKE_PRINT=1` ink baking); the slow `OffscreenCanvas` worker path is retired.
   URL overrides (`?print=gpu|gpu-main|cpu|no-gpu|proof|off`) are preserved across internal links.
-- **Homepage full-bitrate video + crisp halftone + frosted glass:** The homepage plays the
-  original full-bitrate grayscale master `https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4`
-  (250 MB, 1600×900, 30 fps, 3,984 frames, 132.8 s, exact V2 chapter keyframes) under a filter-free
-  Safari-safe blend stack (`color-dodge` inverted `plate.ts` threshold `halftone-dodge.webp` +
-  `color-burn` dot-snap `halftone-burn.webp` + `screen` riso blue + `multiply` speckled
-  `paper-tile.webp`, baked by `scripts/bake-halftone-tiles.mjs`).
-  The translucent foreground panel (`z-index: 1`, `rgb(255 255 255 / 68%)`, zero backdrop blur)
-  screens the raw grayscale video (`z-index: 0`) BEFORE the four fixed print overlays (`z-index: 2`)
-  composite over both, printing video and panel onto one continuous 17.9° risograph halftone
-  screen while foreground text and posters sit crisply at `z-index: 3` (matching the
-  pre-optimization full-page shader in both Chrome and Safari). Case poster hover uses
-  `hover-tile.webp` (baked from `--hover-bg-color` `rgb(232, 232, 232)` through `plate.ts` +
-  `printFragment.ts`) so hovering lifts cleanly onto the exact pre-optimization 17.9° risograph
-  micro-dot highlight without darkening the poster or underlining the caption.
+- **Homepage video + halftone + frosted glass:** The homepage plays the grayscale master
+  `https://assets.alexya.ng/about/about-loop-print-900p-v3.mp4` (v2 frames with a luma-only 3×3
+  unsharp mask so dark areas keep shading; x264 slow/film CRF 16, 18.3 Mbps, 303.8 MB, 1600×900,
+  30 fps, 3,984 frames, 132.8 s, v2's 69 keyframes forced). It sits under a filter-free Safari-safe
+  blend stack: `color-dodge` `halftone-dodge.webp`, `color-burn` `halftone-burn.webp`, black and
+  white clamp layers (so Safari never prints black or white splotches), `screen` riso blue
+  modulated by `ink-film.webp` (the paper atlas's film mottle applied to the ink), then `multiply`
+  `paper-tile.webp`. All tiles come from `scripts/bake-halftone-tiles.mjs`; the screen is 17.9° at
+  1.5 CSS px pitch. The panel (`z-index: 1`, `rgb(255 255 255 / 64%)`, no backdrop blur) sits
+  under the fixed overlays (`z-index: 2`), so video and panel print on one continuous screen while
+  text and posters sit at `z-index: 3`.
+  Poster hover shows `hover-tile.webp` as a fixed (viewport-locked) background so its dots and
+  grain never move or rescale; the card fades in and its clip-path inset opens from 1% to 0.
+- **Homepage experiment (2026-12-18):** text and column width are 1.25× (`[data-home-page]` in
+  `app/globals.css`: 812px measure, 22.5px body, 27.5px h2, 375px posters; `--home-measure` comes
+  from `scripts/print-widths.mjs`). The rotating intro is word-by-word again: each word fades in
+  on the original 2 s spring and rises 10px, 250 ms apart; a phrase fades out over 450 ms after a
+  3 s hold (`components/media/textFadeIn.tsx`, `.ink-phrases` in `print.css`).
 - **Universal case media plates & dynamic UI:** `NativeMedia`, `PageMirror.resting()`, and
   `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
   arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.
   Dynamic video timestamps use pre-rendered risograph glyph sprites (`components/print/clock-glyphs.webp`,
   baked via `scripts/bake-clock-glyphs.mjs`), alongside printed styling for video scrub rails,
   Mantine `SegmentedControl` indicators, tooltips, and `CasePoster` hover cards.
-  Full-colour case reveals use document-locked `paper-tile.webp` multiply overlays inside isolated
-  wrappers so full-colour white matches the printed paper grain seamlessly.
+  Case stills, carousel slides and videos show their colour originals at 80% (`--media-colour`)
+  over the riso plate, so the print grain shows through; there is no colour fade. `MediaColour`
+  places the still colour planes, `.ink-colour` covers fitted carousel slides, and the colour video
+  sits over its plate video. Zooming a screenshot shows the colour original. Every plate and colour
+  layer is rounded with `clip-path` (WebKit ignores an ancestor's border-radius on composited video).
 - **Prior Phase 1–5 history (for reference):**
   Phase 5 (T-06) + T-01 harness (`scripts/perf-print.mjs`, report in
   [docs/reports/site-prerender-phase5-final.md](docs/reports/site-prerender-phase5-final.md)):
@@ -36,7 +43,7 @@
 - Phase 4 (T-05). Home, Emails and Cache import their own
   atom rules; only the two cases share `atoms.css`. Interaction states are decoded before use.
   Hover/focus swaps use CSS, wrapped links use one patch per fragment, and carousel slides stay
-  mounted and inert offstage. Three printed phrases rotate under a clip reveal. Neither their
+  mounted and inert offstage. Neither their
   transitions nor the native-size inspector pan requests a new print. Hardware movie/frost
   rendering continues independently. See the [Phase 4 proof and staging notes](docs/reports/site-prerender-phase4-states.md).
 - Phase 3 (T-04): real blue DOM proof on document-locked paper from SSR; no paper cover,
@@ -115,7 +122,10 @@
   document painting means there is no finite GL reach at viewport edges. Rubber-band scrolling and
   toolbar collapse still need a real iPhone check.
 - At 2× each cell is 0.5 CSS px independent of DPR. Text's 17.6° tint screen repeats every
-  1.875 CSS px (3.75 cells); its phase is local to each atom and the paper remains document-locked.
+  1.5 CSS px (3 cells); its phase is local to each atom and the paper remains document-locked.
+  Atom opacity is quantised to 64 levels (16 made hard-edged blotches in large dark areas; 64 is
+  indistinguishable from continuous ink at about half its size). White pinholes in the ink keep
+  5% of cells.
   The raster budget in `printBands.ts` now bounds only large live composites.
 - `npm run bake:paper` exports the page shader’s position-only gain and film to
   `components/print/paper.webp` (73,508 bytes, two periodic 512² planes, 256 CSS px per repeat).
@@ -146,18 +156,11 @@
   loading the original for ink. A native image multiplies its ink into the shared paper inside
   the rounded clip. The edge file is still checked; native frames skip rim reconstruction. Width, tone, dimensions
   and both files must match. Unmatched resting non-carousel frames use live hardware or a tinted native proof on CPU.
-  Re-run `npm run bake:print` for the additional native inspection and fitted carousel WebPs.
-  Inspection translates the full intrinsic-resolution print inside the keyline, falling back to
-  the original PNG when unverified. No-GL still supports decoded state ink and native-image proof.
-- The centred case screenshot or video (a comparison pair together) fades to its original colour
-  over 600 ms and back to ink before the next one lights up. Reduced motion switches immediately;
-  native-size inspection stays printed. The colour is "colour printed on this paper": original pixels
-  multiplied by `--print-paper` (rgb(237, 238, 242)) so white matches the print's white. The compositor
-  animates opacity only, on an isolated still wrapper (`print.css` multiply overlay) or on the original
-  video itself (`#case-print-paper` SVG filter). The fade never requests a GL pass.
+  Re-run `npm run bake:print` for the fitted carousel WebPs. Inspection pans the colour original
+  inside the keyline; no inspection plates are baked. No-GL still supports decoded state ink and native-image proof.
 - Case motion: hardware GL retains the live sharp pass. CPU uses matched 30 fps AVC
   plates only at matched widths. The original drives controls, sync and colour. Until the print is
-  playable (including a 404 or wrong size), keep the native recording visible as a tinted proof.
+  playable (including a 404 or wrong size), the colour recording shows alone.
   At phone tracks 384–423 and 424–447, stacked recordings use the staged full figure width
   and slide recordings use the centred media measure. The CPU path never generates a GL poster.
   Hardware reuses the paused print until a seek.
@@ -166,3 +169,4 @@
   `https://assets.alexya.ng/about/case-print-<sha256>.mp4` with byte ranges. The browser manifest is
   `components/print/caseVideoSizes.json`; see [results and limits](docs/reports/site-prerender-phase2-media.md).
 - Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart.
+- `tsconfig.json` excludes the nested `iot-demo/` repository so its work never breaks the type check.

@@ -4,12 +4,13 @@ import { type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import BackgroundVideoLoop from "./bgVideoLoop";
 
-// Play the original full-bitrate grayscale homepage master (250 MB, 30 fps,
-// exact V2 chapter keyframes) underneath flat Safari-safe CSS blend overlays:
-// inverted plate.ts halftone threshold (color-dodge) + crisp dot-snap
-// (color-burn) + riso blue ink (screen) + speckled paper (multiply).
+// Play the grayscale homepage master (V3: the V2 frames with plate.ts's
+// unsharp mask baked in, CRF 16, 18 Mbps, same 30 fps chapter keyframes)
+// underneath flat Safari-safe CSS blend overlays: inverted plate.ts halftone
+// threshold (color-dodge) + crisp dot-snap (color-burn) + riso blue ink at
+// the shader's film thickness (screen) + speckled paper (multiply).
 // Zero WebGL, zero CSS video filters.
-const source = "https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4";
+const source = "https://assets.alexya.ng/about/about-loop-print-900p-v3.mp4";
 const chapters = [0, 18, 30.767, 44.667, 55.867, 85.867, 101.4, 119.867];
 
 export default function PrintedHomeVideo(props: Omit<ComponentProps<typeof BackgroundVideoLoop>, "source" | "chapterStarts">) {

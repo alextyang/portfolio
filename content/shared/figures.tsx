@@ -78,9 +78,11 @@ export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: 
             <Image ref={source} src={print ? spacer : src} data-figure-src={src} width={width} height={height}
                 alt={alt} unoptimized draggable={false} data-print-figure={dark ? "reverse" : "paper"} />
             <span className="ink-window" aria-hidden="true">
+                <span className="ink-colour" />
                 <span className="ink-inspector" style={{
                     width, height,
-                    backgroundImage: detail ? 'var(--inspector, url("' + src + '"))' : "var(--inspector, none)",
+                    // Zoom shows the colour original at native size, on the print's paper.
+                    backgroundImage: detail ? 'url("' + src + '")' : "none",
                     transform: detail ? "translate3d(calc((100cqw - 100%) * " + detail.x +
                         "), calc((100cqh - 100%) * " + detail.y + "), 0)" : undefined,
                 }} />

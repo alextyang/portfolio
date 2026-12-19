@@ -138,6 +138,18 @@ h3 {
   color: var(--text-copy);
 }
 
+/* Homepage experiment: text and column at 1.25x. Case pages are unchanged.
+   --home-measure snaps per print width bucket, like --measure. */
+[data-home-page] {
+  --page-width: min(812px, var(--home-measure, 100%));
+  font-size: 20px;
+}
+[data-home-page] h2 { font-size: 27.5px }
+[data-home-page] :is(p, li, h3) { font-size: 22.5px }
+[data-home-page] p.small { font-size: 1.09375rem }
+[data-home-page] a.small { font-size: 1.09375rem }
+[data-home-page] a[data-print-src] { max-width: 375px }
+
 .tooltip-shadow {
   filter: drop-shadow(0px 6px 10px rgba(0, 0, 0, 0.15)) !important;
 }

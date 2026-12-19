@@ -168,9 +168,9 @@ export const printFragment = /* glsl */ `
             film *= 1.0 + 0.12 * smoothstep(0.55, 0.95, field) * smoothstep(0.6, 1.0, density);
             vec2 pinG = documentG * PIN_SCALE;
             vec2 pinCell = floor(pinG);
-            // step is zero below .93; the radial factor is zero at r >= .3.
+            // step is zero below .95; the radial factor is zero at r >= .3.
             // Only surviving cells need offsets, and only surviving radii fbm.
-            if (hash12(pinCell + uSeed * 5.0) >= 0.93) {
+            if (hash12(pinCell + uSeed * 5.0) >= 0.95) {
                 vec2 pinOff = vec2(hash12(pinCell + 3.1), hash12(pinCell + 8.7)) * 0.6 + 0.2;
                 float pinR = length(fract(pinG) - pinOff);
                 if (pinR < 0.3) {

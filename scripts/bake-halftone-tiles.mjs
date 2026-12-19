@@ -1,8 +1,8 @@
 import sharp from "sharp";
 
 // 1. Bake the two-pass zero-filter CSS halftone tiles (halftone-dodge.webp +
-//    halftone-burn.webp) matching plate.ts's exact 17.9-deg periodic screen
-//    (pitch 1.875 CSS px @2x) and inverted tonal curve (gamma 1/1.15, 1.35x
+//    halftone-burn.webp) matching plate.ts's periodic screen (17.8 deg,
+//    pitch 1.5 CSS px @2x) and inverted tonal curve (gamma 1/1.15, 1.35x
 //    contrast stretch, [0.03, 0.82] cut, 0.04 riso ground).
 //    In pure CSS over full-bitrate grayscale video (zero CSS filters, 100%
 //    Safari AVFoundation safe):
@@ -52,9 +52,9 @@ const dodgeBuf = Buffer.alloc(W * W * 3);
 const burnBuf = Buffer.alloc(W * W * 3);
 for (let y = 0; y < W; y++) {
     for (let x = 0; x < W; x++) {
-        // Periodic (65, 21) over 256 raster px -> 3.748 raster px = 1.874 CSS px @2x, 17.9 deg.
-        const u = (65 * (x + 0.5) + 21 * (y + 0.5)) / W;
-        const v = (-21 * (x + 0.5) + 65 * (y + 0.5)) / W;
+        // Periodic (81, 26) over 256 raster px -> 3.009 raster px = 1.504 CSS px @2x, 17.8 deg.
+        const u = (81 * (x + 0.5) + 26 * (y + 0.5)) / W;
+        const v = (-26 * (x + 0.5) + 81 * (y + 0.5)) / W;
         const thr = 0.5 + 0.25 * (Math.cos(2 * Math.PI * u) + Math.cos(2 * Math.PI * v));
         const jitter = (hash12(x + 7, y + 7) - 0.5) * 0.10;
         const targetD = Math.max(0.02, Math.min(0.98, thr + jitter));
@@ -160,8 +160,9 @@ const hoverD = 0.04 + 0.96 * hoverToe; // 0.09462 (grain = 1.0, not bare paper)
 const hoverPlate = new Float32Array(P * P);
 for (let y = 0; y < P; y++) {
     for (let x = 0; x < P; x++) {
-        const u = (130 * (x + 0.5) + 42 * (y + 0.5)) / P;
-        const v = (-42 * (x + 0.5) + 130 * (y + 0.5)) / P;
+        // Same finer content screen as plate.ts: (162, 52) over 512 -> 3.01 raster px.
+        const u = (162 * (x + 0.5) + 52 * (y + 0.5)) / P;
+        const v = (-52 * (x + 0.5) + 162 * (y + 0.5)) / P;
         const threshold = 0.5 + 0.25 * (Math.cos(2 * Math.PI * u) + Math.cos(2 * Math.PI * v));
         const jitter = (hash12(x + 7, y + 7) - 0.5) * 0.12;
         const ink = hoverD + jitter >= threshold ? 1 : 0;
@@ -205,6 +206,20 @@ for (let y = 0; y < P; y++) {
 await sharp(hoverRgb, { raw: { width: P, height: P, channels: 3 } })
     .webp({ lossless: true, effort: 6 }).toFile("components/print/hover-tile.webp");
 
+// 4. Bake ink-film.webp (512x512 RGB, 256x256 CSS px): the riso blue at the
+//    shader's base film thickness, f = 1 + (film - 0.5) / 3, exactly as
+//    printFragment.ts multiplies solid ink. Screened over the halftoned video,
+//    solid ink carries the same soft mottle instead of one flat colour; at
+//    f = 1 it is exactly the old flat rgb(45, 56, 138).
+const inkLinear = [45, 56, 138].map(linear);
+const filmInk = Buffer.alloc(P * P * 3);
+for (let i = 0; i < P * P; i++) {
+    const f = 1 + (film[i] / 255 - 0.5) / 3;
+    for (let c = 0; c < 3; c++) filmInk[3 * i + c] = srgb(uPaper[c] * (inkLinear[c] / uPaper[c]) ** f);
+}
+await sharp(filmInk, { raw: { width: P, height: P, channels: 3 } })
+    .webp({ lossless: true, effort: 6 }).toFile("components/print/ink-film.webp");
+
 const n = P * P;
-console.log("Baked halftone-dodge.webp, halftone-burn.webp, paper-specks.webp, hover-tile.webp; hover mean RGB:",
+console.log("Baked halftone-dodge.webp, halftone-burn.webp, paper-specks.webp, hover-tile.webp, ink-film.webp; hover mean RGB:",
     [Math.round(sr / n), Math.round(sg / n), Math.round(sb / n)]);

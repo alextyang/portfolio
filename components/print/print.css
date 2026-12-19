@@ -4,6 +4,9 @@ html[data-print] {
   --print-paper: rgb(237, 238, 242);
   --media-paper: url("./paper-tile.webp");
   --proof: rgb(45 56 138);
+  /* Case media show in colour from the start; the rest is the pre-printed
+     riso plate showing through, a light print over the colour. */
+  --media-colour: .8;
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px repeat scroll;
 }
 
@@ -58,6 +61,7 @@ html[data-print]:not([data-bake-ink]) body {
   isolation: isolate;
   pointer-events: none;
   z-index: 2;
+  opacity: var(--media-colour);
 }
 
 /* Colour printed on this paper: original pixels times the paper colour, so
@@ -161,8 +165,11 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
   background: white;
   mix-blend-mode: darken;
 }
+/* Riso blue at the shader's film thickness (scripts/bake-halftone-tiles.mjs):
+   solid ink keeps its soft mottle instead of one flat colour. Same 256px
+   period and viewport origin as the paper layer below. */
 [data-print-movie-ink] {
-  background: rgb(45 56 138);
+  background: url("./ink-film.webp") 0 0 / 256px 256px repeat;
   mix-blend-mode: screen;
 }
 [data-print-movie-paper] {
@@ -250,8 +257,12 @@ html[data-print-gl] [data-case-page] .case-video-colour {
   z-index: 2147483647;
   isolation: isolate;
   border-radius: calc(var(--case-radius) - var(--case-line-width) - var(--video-inset));
+  clip-path: inset(0 round calc(var(--case-radius) - var(--case-line-width) - var(--video-inset)));
   overflow: hidden;
-  opacity: 0;
+}
+/* Over a validated riso recording, let a light share of its print through. */
+html[data-print-gl] [data-case-page] .case-video-colour:has(> video[data-video-ink]) {
+  opacity: var(--media-colour);
 }
 html[data-print-gl] [data-case-page] .case-video-colour::after {
   content: "";
@@ -278,24 +289,6 @@ html[data-print-gl] [data-case-page] .case-video-colour::after {
   }
 }
 
-/* Never hide the original behind a missing, late or rejected recording.
-   Only a validated plate takes over; no GL poster on the CPU tier.
-   Use CSS screen blend (not SVG video filter) so macOS Safari tints video blue. */
-html[data-print-gl="software"] [data-case-page] .case-video-colour:has(> video:not([data-video-ink])) {
-  opacity: 1 !important;
-}
-html[data-print-gl="software"] [data-case-page] .case-video-colour:has(> video:not([data-video-ink]))::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: rgb(52 65 152);
-  mix-blend-mode: screen;
-}
-html[data-print-gl="software"] [data-case-page] .case-video video:not([data-video-ink]) {
-  filter: grayscale(1);
-}
 .case-image img[data-figure-proof] {
   background: var(--figure-proof) center / 100% 100% no-repeat;
   filter: grayscale(1) url(#case-print-ink);
@@ -436,16 +429,41 @@ html:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-visible)) i:no
   opacity: 1;
 }
 
+/* The original intro: each word fades in on a bounce-free 2 s spring and
+   rises 10px on cubic-bezier(.16,1,.3,1), 250 ms apart; the sentence fades
+   out over 450 ms ease-in. The rise steps in whole 0.5px print-raster cells
+   (the same curve, sampled), so a word never sits between raster cells. */
 .ink-phrases { display: grid }
 .ink-phrases > span { grid-area: 1 / 1; align-self: start }
 .ink-phrases [aria-hidden="true"] { opacity: 0; visibility: hidden }
-@media (prefers-reduced-motion: no-preference) {
-  .ink-phrases [aria-hidden="false"] { animation: ink-type 1.8s cubic-bezier(.2,.7,.3,1) }
-  .ink-phrases [aria-hidden="true"] { transition: opacity 320ms, visibility 0s 320ms }
-  @keyframes ink-type {
-    from { clip-path: inset(-4px 100% -4px -4px); opacity: 0 }
-    to { clip-path: inset(-4px); opacity: 1 }
-  }
+.ink-phrases [data-leaving] { opacity: 0; transition: opacity 450ms cubic-bezier(.42,0,1,1) }
+.ink-word { display: inline-block }
+.ink-phrases [data-enter] .ink-word {
+  animation: ink-word-in 2s linear backwards, ink-word-rise 2s step-end backwards;
+  animation-delay: calc(var(--word) * 250ms);
+}
+@keyframes ink-word-in {
+  0% { opacity: 0 } 5% { opacity: .079 } 10% { opacity: .236 } 15% { opacity: .403 }
+  20% { opacity: .551 } 25% { opacity: .671 } 30% { opacity: .764 } 35% { opacity: .833 }
+  40% { opacity: .883 } 45% { opacity: .919 } 50% { opacity: .944 } 55% { opacity: .962 }
+  60% { opacity: .974 } 65% { opacity: .983 } 70% { opacity: .988 } 80% { opacity: .995 }
+  90% { opacity: .998 } 100% { opacity: 1 }
+}
+@keyframes ink-word-rise {
+  0% { transform: translateY(10px) } 0.4% { transform: translateY(9.5px) }
+  1.23% { transform: translateY(9px) } 2.08% { transform: translateY(8.5px) }
+  2.97% { transform: translateY(8px) } 3.9% { transform: translateY(7.5px) }
+  4.88% { transform: translateY(7px) } 5.91% { transform: translateY(6.5px) }
+  7.01% { transform: translateY(6px) } 8.19% { transform: translateY(5.5px) }
+  9.47% { transform: translateY(5px) } 10.87% { transform: translateY(4.5px) }
+  12.43% { transform: translateY(4px) } 14.18% { transform: translateY(3.5px) }
+  16.18% { transform: translateY(3px) } 18.53% { transform: translateY(2.5px) }
+  21.37% { transform: translateY(2px) } 24.95% { transform: translateY(1.5px) }
+  29.75% { transform: translateY(1px) } 36.97% { transform: translateY(.5px) }
+  51.51%, 100% { transform: none }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ink-phrases [data-leaving] { transition: none }
 }
 
 /* Native and carousel prints are transmittance on a stationary paper
@@ -460,10 +478,29 @@ html:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-visible)) i:no
   pointer-events: none;
   isolation: isolate;
 }
+/* Slides move, so their colour lives here rather than in the overlay:
+   paper x (colour at --media-colour over the slide's riso print). */
 .case-image[data-fitted] .ink-window,
 .case-image[aria-pressed="true"] .ink-window {
-  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
+  background: white;
 }
+.case-image[data-fitted] .ink-window::after,
+.case-image[aria-pressed="true"] .ink-window::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
+  mix-blend-mode: multiply;
+}
+.ink-colour {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: var(--colour, none) 0 0 / 100% 100% no-repeat;
+}
+.case-image[data-fitted] .ink-colour { opacity: var(--media-colour) }
+.case-image[aria-pressed="true"] .ink-colour { opacity: 0 }
 .case-image[aria-pressed="true"] .ink-window { z-index: 2147483647 }
 .case-image[data-fitted] .ink-window::before {
   content: "";
@@ -530,15 +567,21 @@ html[data-print]:not([data-bake-ink]) .mantine-Tooltip-tooltip {
 }
 
 /* Match the pre-optimization full-page shader card hover: hover-tile.webp is
-   the exact plate.ts + printFragment.ts print of --hover-bg-color (rgb 232,232,232),
-   fading and scaling smoothly onto the card without darkening the poster or
-   underlining the caption copy. */
+   the exact plate.ts + printFragment.ts print of --hover-bg-color (rgb 232,232,232).
+   Print grain never moves: the tile is pinned to the viewport origin, the
+   same raster grid and phase as the fixed paper layer, and the card grows
+   by clipping (not scaling) while it fades in, without darkening the poster
+   or underlining the caption copy. */
 html[data-print]:not([data-bake-ink]) a[data-print-src]::after {
-  background: var(--print-paper) url("./hover-tile.webp") 0 0 / 256px 256px repeat !important;
+  background: var(--print-paper) url("./hover-tile.webp") 0 0 / 256px 256px repeat fixed !important;
+  scale: none !important;
+  clip-path: inset(1% round 0.5rem);
   opacity: 0;
+  transition: opacity 300ms ease-out, clip-path 300ms ease-out !important;
 }
 html[data-print]:not([data-bake-ink]) a[data-print-src]:hover::after {
   opacity: 1;
+  clip-path: inset(0 round 0.5rem);
 }
 html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-ink] {
   text-decoration: none;

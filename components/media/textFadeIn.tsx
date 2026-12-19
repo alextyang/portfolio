@@ -1,26 +1,66 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type CSSProperties } from "react";
 import { inkKey } from "../print/inkKey";
 
-// Keep every phrase laid out in the same cell. A turn changes the visible
-// surface, never the paragraph measure or the moving background's mask.
+// The original homepage animation: the first phrase is already in place on
+// first paint, then every 3 s hold the sentence fades out (450 ms) and the
+// next one rises in word by word (250 ms stagger, 2 s per word). After the
+// first, phrases follow a shuffled order. Each word is its own printed atom;
+// print.css moves it only in whole print-raster steps. Every phrase keeps
+// its place in one grid cell, so a turn never changes the paragraph measure.
+const STAGGER_MS = 250;
+const WORD_MS = 2000;
+const HOLD_MS = 3000;
+const FADE_OUT_MS = 450;
+
+function shuffled(count: number) {
+    const rest = Array.from({ length: count - 1 }, (_, i) => i + 1);
+    for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    return [0, ...rest];
+}
+
 export default function WritingText({ texts }: { texts: string[] }) {
-    const [current, setCurrent] = useState(0);
+    const [order, setOrder] = useState(() => texts.map((_, i) => i));
+    const [turn, setTurn] = useState(0);
+    const [leaving, setLeaving] = useState(false);
+    const [entering, setEntering] = useState(false);
+    const current = order[turn % order.length] ?? 0;
+
     useEffect(() => {
         if (texts.length < 2) return;
-        const motion = matchMedia("(prefers-reduced-motion: reduce)");
-        const timer = window.setInterval(() => {
-            if (!document.hidden && !motion.matches) setCurrent(i => (i + 1) % texts.length);
-        }, 6000);
-        return () => window.clearInterval(timer);
-    }, [texts.length]);
+        const words = texts[current].split(" ").length;
+        const reveal = (words - 1) * STAGGER_MS + WORD_MS;
+        const fade = window.setTimeout(() => setLeaving(true), reveal + HOLD_MS);
+        const next = window.setTimeout(() => {
+            setLeaving(false);
+            setEntering(true);
+            // Shuffle on the first turn, after hydration, then keep the order.
+            if (turn === 0) setOrder(shuffled(texts.length));
+            setTurn(t => t + 1);
+        }, reveal + HOLD_MS + FADE_OUT_MS);
+        return () => {
+            window.clearTimeout(fade);
+            window.clearTimeout(next);
+        };
+    }, [current, entering, texts, turn]);
 
     return (
         <span className="ink-phrases" data-slot="writing-text">
             {texts.map((line, i) => (
-                <span key={line} data-ink={"intro-" + inkKey(line)} aria-hidden={i !== current}>
-                    {line}
+                <span key={line} aria-hidden={i !== current}
+                    data-enter={i === current && entering ? "" : undefined}
+                    data-leaving={i === current && leaving ? "" : undefined}>
+                    {line.split(" ").map((word, w, all) => (
+                        <Fragment key={w}>
+                            <span className="ink-word" data-ink={"intro-" + inkKey(word)}
+                                style={{ "--word": w } as CSSProperties}>{word}</span>
+                            {w < all.length - 1 ? " " : null}
+                        </Fragment>
+                    ))}
                 </span>
             ))}
         </span>

@@ -63,13 +63,13 @@ export const plateFragment = /* glsl */ `
             d = max(d, toe);
         }
         // Paper features still use the original 1.5-raster-pixel units;
-        // the tint screen keeps its 1.875 CSS px pitch at 2× raster.
+        // the tint screen has a 1.5 CSS px pitch (3 raster px) at 2× raster.
         vec2 paper = (documentCell + 0.5) / 1.5;
         float ground = 0.04 * (1.0 + 0.5 * (noise(paper * 0.005 + 7.0) - 0.5));
         d = ground + (1.0 - ground) * d;
         float angle = radians(17.6);
         vec2 screen = vec2(cos(angle) * paper.x + sin(angle) * paper.y,
-                          -sin(angle) * paper.x + cos(angle) * paper.y) / 2.5;
+                          -sin(angle) * paper.x + cos(angle) * paper.y) / 2.0;
         float threshold = 0.5 + 0.25 * (cos(6.28318530718 * screen.x) + cos(6.28318530718 * screen.y));
         float jitter = (hash12(documentCell + 7.0) - 0.5) * 0.12;
 

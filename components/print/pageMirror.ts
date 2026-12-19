@@ -240,7 +240,7 @@ export class PageMirror {
         if (!ink || !ink.naturalWidth || !ink.naturalHeight) return false;
         const aspectDelta = Math.abs((ink.naturalWidth / ink.naturalHeight) - (area.width / area.height));
         return aspectDelta <= 0.05 &&
-            this.native.still(figure, ink, area, number(style.borderTopLeftRadius)) ? "ready" : false;
+            this.native.still(figure, ink, area, Math.max(0, number(style.borderTopLeftRadius) - inset)) ? "ready" : false;
     }
 
     private paintReplaced(element: Element, rect: DOMRect, style: CSSStyleDeclaration) {

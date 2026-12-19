@@ -15,6 +15,9 @@ function position(frame: HTMLElement, box: DOMRect, radius: number, grid = 2) {
         transform: "translate(" + (x - Math.floor(x)) + "px," + (y - Math.floor(y)) + "px)",
         width: width + "px",
         height: height + "px", borderRadius: radius + "px",
+        // WebKit does not clip a composited <video> to an ancestor's
+        // border-radius; a clip path rounds every plate on every engine.
+        clipPath: "inset(0 round " + radius + "px)",
         backgroundPosition: -x + "px " + -y + "px",
     });
 }
@@ -66,7 +69,8 @@ export class NativeMedia {
                 source, item, rect,
                 inset: parseFloat(style.borderLeftWidth),
                 objectFit: style.objectFit,
-                radius: parseFloat(style.borderTopLeftRadius),
+                // The plate covers the content box: its corner is the keyline's inner radius.
+                radius: Math.max(0, parseFloat(style.borderTopLeftRadius) - parseFloat(style.borderLeftWidth)),
             };
         });
         const motionRadii = new Map<HTMLVideoElement, number>();
