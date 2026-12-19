@@ -420,7 +420,36 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-15",
+   "title": "Colour charts in plain mode (Alex): Emails results graphics and Cache flowcharts get meaningful colour outside print mode; print stays ink-only",
+   "spec_refs": [
+    "product/spec.md#colour-charts-in-plain-mode"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/globals.css",
+    "content/**",
+    "components/**",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-04"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797666537.524
+ "updated_at": 1797666604.109
 }

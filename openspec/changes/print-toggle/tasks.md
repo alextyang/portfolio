@@ -44,3 +44,6 @@
 - [ ] **T-14**: Plain-mode lines (Alex): remove lines added or made solid for print mode, outside print mode (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, app/**/*.tsx, components/**, content/**, STATE.md, docs/reports/**
+- [ ] **T-15**: Colour charts in plain mode (Alex): Emails results graphics and Cache flowcharts get meaningful colour outside print mode; print stays ink-only (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#colour-charts-in-plain-mode
+  - allow_paths: app/globals.css, content/**, components/**, STATE.md, docs/reports/**

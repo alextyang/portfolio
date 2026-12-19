@@ -41,6 +41,14 @@ videos MAY use pre-made print files ("The pre-made media is fine, the rest isn't
 - **THEN** every visible non-media element, including carousel arrows, the Return arrow and the split-flap counter,
   is the shader's output, and anything that moves is reprinted while it moves
 
+### Requirement: Colour charts in plain mode
+The case-study charts (Emails results graphics, Cache flowcharts) SHALL show meaningful colour in plain mode and stay
+ink-only in print mode (Alex: "Add color to the charts in plain mode.").
+
+#### Scenario: Reading the Emails results in plain mode
+- **WHEN** a visitor views the Emails results charts with print off
+- **THEN** the charts use the site's chart colours to separate their series, and with print on they print in ink
+
 ### Requirement: No overscroll bounce
 Pages SHALL NOT scroll or rubber-band past their top and bottom edges (Alex: "prevent scrolling from going beyond the
 boundary of the page, prevent the safari-type rubberband that breaks the layouts"), in plain and print mode.
