@@ -14,7 +14,7 @@
 - [x] **T-04**: Phase 3: simple live shader print mode (one main-thread context, print each element once, live video planes, frosted panel), compared side by side with a local 2fb9a20 build (`status=verified | role=implementer | sha=c40578218d | verification=reconciled | worker=w-9b2127b8`)
   - spec_refs: product/spec.md#simple-live-shader-print-mode
   - allow_paths: components/**, app/**, STATE.md, docs/reports/**
-- [ ] **T-05**: Phase 4: measure the live print budget on Mac Safari/Chrome and a phone; fix misses in the shader path (no pre-baking in live mode, per Alex) (`status=pending | role=implementer`)
+- [ ] **T-05**: Phase 4: measure the live print budget on Mac Safari/Chrome and a phone; fix misses in the shader path, pre-baking media only (per Alex) (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#measured-pre-baking
   - allow_paths: scripts/**, components/**, docs/reports/**, STATE.md
 - [ ] **T-06**: Phase 5: keep the prebaked mode reachable as ?print=baked (no removal, per Alex); re-bake for the footer, stage, and sweep both modes (`status=pending | role=implementer`)
@@ -35,6 +35,6 @@
 - [ ] **T-11**: Plain-mode type and tone (Alex): undo print-motivated weight/darkness increases outside print mode (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, components/**, content/**, app/**/*.tsx, STATE.md, docs/reports/**
-- [ ] **T-12**: Everything through the shader (Alex): in live print mode every visible element, colour media included, is drawn by the print shader; no raw colour layers, unprinted elements or pre-rendered print files (`status=pending | role=implementer`)
+- [ ] **T-12**: Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#everything-through-the-shader
   - allow_paths: components/**, content/**, app/globals.css, app/layout.tsx, STATE.md, docs/reports/**

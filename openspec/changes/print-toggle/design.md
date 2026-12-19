@@ -142,11 +142,10 @@ both modes share `print.css` rules scoped by `data-print-gl`. After the footer l
   page is ready, then fades, with no blank or unprinted frame.
 - **Everything through the shader:** Alex, on the case studies: "Are you pre-rendering it? Or are you running the
   shader? Because I see tons of things that aren't being processed by the shader, despite me telling you to just use
-  the shader." An audit of live mode on main (`5a147dc`) found these bypassing the shader: the colour screenshot and
-  video layers (`.case-video-colour`, `.ink-colour`, raw media at 80 to 100% over the print), untagged elements
-  (carousel arrows, the Return arrow icon, the Emails split-flap hours counter, video control labels), and the
-  opt-in model itself (only `[data-ink]` elements print). Live mode becomes "everything through the shader": colour
-  media get their colour from a shader colour pass (mostly full colour, paper white, a slight print), every visible
-  element prints without opt-in tags, moving or animating elements reprint while they change, and live mode loads no
-  pre-rendered print files. This supersedes §5's pre-baking for live mode: budget misses are fixed in the shader path.
-  The footer printer art stays pre-baked (Alex's footer request); `?print=baked` stays as the separate kept mode.
+  the shader." Then: "The pre-made media is fine, the rest isn't." An audit of live mode on main (`5a147dc`) found
+  non-media content bypassing the shader: untagged elements (carousel arrows, the Return arrow icon, the Emails
+  split-flap hours counter, video control labels) and the opt-in model itself (only `[data-ink]` elements print).
+  Live mode becomes "everything but media through the shader": every visible non-media element prints without
+  opt-in tags, and anything that moves or animates reprints while it changes. Screenshots and videos may keep
+  pre-made print and colour files (so §5 pre-baking stays allowed for media only); the footer printer art stays
+  pre-baked; `?print=baked` stays as the separate kept mode.

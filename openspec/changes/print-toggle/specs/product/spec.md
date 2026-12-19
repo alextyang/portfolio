@@ -33,14 +33,14 @@ mode").
 - **THEN** its type weights, opacities and colours match the pre-print site, while print mode keeps the heavier values
 
 ### Requirement: Everything through the shader
-In live print mode every visible part of a page SHALL be drawn by the print shader, colour media included; no raw
-colour layer, unprinted element or pre-rendered print file SHALL show (Alex: "just use the shader"). Exceptions: the
-footer printer art and the paper texture used as a shader input.
+In live print mode every visible part of a page other than media SHALL be drawn live by the print shader: text,
+rules, borders, icons, arrows, controls, charts and animated figures (Alex: "just use the shader"). Screenshots and
+videos MAY use pre-made print files ("The pre-made media is fine, the rest isn't"), as may the footer printer art.
 
 #### Scenario: Scrolling a case study with print on
 - **WHEN** a visitor scrolls `/case/emails` or `/case/cache` in live print mode
-- **THEN** every visible element, including colour screenshots, videos, carousel arrows and the split-flap counter, is
-  the shader's output, and anything that moves is reprinted while it moves
+- **THEN** every visible non-media element, including carousel arrows, the Return arrow and the split-flap counter,
+  is the shader's output, and anything that moves is reprinted while it moves
 
 ### Requirement: Smooth transitions
 Turning print mode on or off, and moving between pages, SHALL be smooth: a short crossfade or progressive reveal, never

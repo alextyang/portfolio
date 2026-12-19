@@ -122,7 +122,7 @@
   },
   {
    "id": "T-05",
-   "title": "Phase 4: measure the live print budget on Mac Safari/Chrome and a phone; fix misses in the shader path (no pre-baking in live mode, per Alex)",
+   "title": "Phase 4: measure the live print budget on Mac Safari/Chrome and a phone; fix misses in the shader path, pre-baking media only (per Alex)",
    "spec_refs": [
     "product/spec.md#measured-pre-baking"
    ],
@@ -334,7 +334,7 @@
   },
   {
    "id": "T-12",
-   "title": "Everything through the shader (Alex): in live print mode every visible element, colour media included, is drawn by the print shader; no raw colour layers, unprinted elements or pre-rendered print files",
+   "title": "Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files",
    "spec_refs": [
     "product/spec.md#everything-through-the-shader"
    ],
@@ -363,5 +363,5 @@
    "blocked_reason": null
   }
  ],
- "updated_at": 1797666314.472
+ "updated_at": 1797666363.382
 }
