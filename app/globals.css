@@ -182,9 +182,12 @@ code {
 }
 
 /* Keep the prose measure. Figures use a centered, wider page grid, with
-   enough room at the edges for the print contour on small screens. */
+   enough room at the edges for the print contour on small screens.
+   Borders added for print stay transparent in plain mode so layout does
+   not shift between modes. */
 .case-body {
-  --case-line: var(--case-line-width) solid var(--case-rule-color);
+  --case-line-width: 2px;
+  --case-line: var(--case-line-width) solid transparent;
   --case-radius: 14px;
   --case-available: var(--figure-width);
   --case-width: min(1100px, var(--case-available));
@@ -193,12 +196,16 @@ code {
 
 /* The halftone breaks even a fully inked 1px rule into dashes. */
 html[data-print] .case-body {
-  --case-line-width: 2px;
   --case-rule-color: var(--text-light-large);
+  --case-line: var(--case-line-width) solid var(--case-rule-color);
 }
 
 .case-rule {
   height: var(--case-line-width);
+  background: transparent;
+}
+
+html[data-print] .case-rule {
   background: var(--case-rule-color);
 }
 
@@ -370,13 +377,14 @@ html[data-print] .case-video-rail {
 
 .case-video-rail span {
   display: block;
-  height: var(--case-line-width);
+  height: 1px;
   background: currentColor;
   transform: scaleX(var(--progress));
   transform-origin: left;
 }
 
 html[data-print] .case-video-rail span {
+  height: var(--case-line-width);
   transform: translateY(-0.5px) scaleX(var(--progress));
 }
 
@@ -574,6 +582,10 @@ html[data-print] .case-caption {
   }
 
   .figure-container tbody tr {
+    border-top: 1px solid var(--border-color);
+  }
+
+  html[data-print] .figure-container tbody tr {
     border-top: var(--case-line);
   }
 

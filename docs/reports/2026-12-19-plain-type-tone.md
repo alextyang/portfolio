@@ -40,3 +40,35 @@ Base document typography (`p`, `li`, `.sans`, `h1`–`h3`, `td`, `th`), case pag
   - `chromium-home-print.png` & `webkit-home-print.png`: differ only due to randomized background video chapter start; all DOM computed styles identical.
 - **Screenshots saved under `/Users/alexyang/Runtime/portfolio/tmp/thread-97cc40026b23/captures/{before,after}/`:**
   - `{chromium,webkit}-{home,emails,emails-fig,cache,cache-fig}-{plain,print}.png` (20 before + 20 after PNGs).
+
+---
+
+## Extra lines removed in plain mode (print-toggle T-14)
+
+Follow-up audit of every drawn line (borders, outlines, rules, dividers, solid replacements, SVG strokes) added or made solid since `15d4411^`. Plain mode drops every line that did not exist before the print work (using transparent borders/rules of the same `2px` thickness where needed so layout never shifts between modes) and restores the earlier form of lines that were changed. Print mode keeps all current lines scoped under `html[data-print]`.
+
+| Where | Plain now | Print kept (`html[data-print]`) | Introducing commit(s) |
+|---|---|---|---|
+| `components/content/homePageClient.tsx` (`[data-ink="centre"]` divider) | Pre-print dashed text rule `"-".repeat(400)` (`opacity-30`, `items-baseline`, `overflow-hidden`); solid rule span `hidden` | Solid `1px` full-ink `border-t border-black` (`--proof` in `print.css`); dashed span `hidden` (`display: none`) | `c935848`, `4452304`, `0133183`, `f8ab74d`, `3adce82` |
+| `app/globals.css` (`.case-rule` under case-study header) | `background: transparent` (`2px` height preserved for zero layout shift; no rule existed in `15d4411^`) | `height: 2px; background: var(--text-light-large)` | `25163b9`, `6d99b27`, `075fbfd`, `cef917b` |
+| `app/globals.css` (`.case-image img, .case-video` media frames) | `border: 2px solid transparent` (no visible outline; `2px` inset preserved for `.ink-window` zoom and layout stability; focus-visible still shows `--text-copy`) | `border: 2px solid var(--text-light-large)` | `25163b9`, `6d99b27`, `075fbfd` |
+| `app/globals.css` (`.case-column-cell` two-column top & middle dividers) | `border-top` / `border-left`: `2px solid transparent` (no borders existed in `ffc0ea8`–`686323a`) | `2px solid var(--text-light-large)` | `25163b9`, `6d99b27`, `075fbfd` |
+| `app/globals.css` (`.figure-container table` outer `border-block`) | `border-block: 2px solid transparent` (Mantine's built-in light row dividers remain; no outer rules existed in `15d4411^`) | `border-block: 2px solid var(--text-light-large)` | `25163b9`, `6d99b27`, `075fbfd` |
+| `app/globals.css` (mobile `@media (max-width: 859px)` `.figure-container tbody tr`) | `border-top: 1px solid var(--border-color)` (`rgb(235, 235, 235)`, matching Mantine's subtle desktop row dividers on stacked mobile rows) | `border-top: 2px solid var(--text-light-large)` | `25163b9`, `6d99b27`, `075fbfd` |
+
+Unchanged pre-print lines verified identical to `15d4411^`: case-page back/return arrow SVG `strokeWidth={1.75}` (`app/case/[caseStudySlug]/page.tsx`), `SafeTooltip` inline underline (`components/content/caseBody.tsx`), `SegmentedContent` active tab `1px` `--underline-color` underline (`components/content/segmentedContent.tsx`), Resume/Contact `border-t border-black/12` (`components/content/landingHeader.tsx`), and the T-13 plain-mode homepage poster hover outline (`components/content/casePoster.tsx`, explicitly kept).
+
+### Borderline items left alone (T-14)
+
+- **Cache pros/cons `QualityTag` outlines (`components/ui/qualityTag.tsx`, `526ed63` / `0e28784`):** Outlined pills with 4-bar signal icons replaced solid colour Mantine `<Pill>` badges so quality reads without colour (and with higher text contrast). Left as-is for Alex to decide whether plain mode should keep them or restore solid fills.
+- **Screenshot/video drop shadows (`15d4411^` `shadow-md`):** Pre-print figures used soft drop shadows instead of borders; T-14 removes the print outlines without re-adding drop shadows.
+- **Brand-new UI lines with no earlier version:** Emails carousel edge strips (`1px solid var(--border-color)` in `81b54a9`), video scrubber rail (`1px` at `30%` / `1px` played bar / `2px` playhead in `66423cd`), printed Emails results charts (`.rf-*`), Cache flowcharts (`.cf-*`), and the footer printer switch.
+
+### Verification (T-14)
+
+- `npx tsc --noEmit -p .`, `npx eslint components/content/homePageClient.tsx`, and `npm run build` passed (0 errors).
+- Served on `http://127.0.0.1:4380` via `next start` (stopped after) and captured `1440×900` and `390×844` views in Chromium (`before/` vs `after/` under `/Users/alexyang/Runtime/portfolio/tmp/thread-97cc40026b23/captures-t14/`):
+  - Plain mode: dashed `"-".repeat(400)` restored on home (`centreSolidDisplay: "none"`), `.case-rule` `background: rgba(0, 0, 0, 0)`, `.case-image img`, `.case-video`, `.case-column-cell`, and `.figure-container table` borders all `2px solid rgba(0, 0, 0, 0)`, mobile `tbody tr` `1px solid rgb(235, 235, 235)`, `.case-video-rail span` `1px`.
+  - Print mode (`?print=on`): computed styles 100% identical across all views; `chromium-desktop-emails-header-print.png` and `chromium-desktop-emails-cols-print.png` pixel-identical (`max=0`, `mean=0.0000`, `>0=0.000%`).
+  - WebKit: all 13 `before` views and `webkit-desktop-home-plain.png` `after` captured; remaining WebKit `after` screenshots timed out in the shared `ops browser` WebKit engine daemon (`page.screenshot: Timeout 30000ms exceeded` / `light browser: request failed (timed out)`).
+

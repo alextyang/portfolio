@@ -105,7 +105,11 @@ export default function HomePageClient({
 
                 <main className="relative w-full mt-5 px-4 md:px-0">
                     <PosterGlyphCanvasHost>
-                        <p data-ink="centre" className="sans small mt-20! mb-0! flex items-center"><span className="min-w-0 opacity-60">Developer @ Center Centre&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t border-black opacity-30 [html[data-print]_&]:opacity-100" /></p>
+                        <p data-ink="centre" className="sans small mt-20! mb-0! flex items-baseline [html[data-print]_&]:items-center overflow-hidden [html[data-print]_&]:overflow-visible">
+                            <span className="shrink-0 [html[data-print]_&]:min-w-0 opacity-60">Developer @ Center Centre&nbsp;&nbsp;</span>
+                            <span aria-hidden="true" className="opacity-30 ml-1 flex-1 overflow-hidden whitespace-nowrap [html[data-print]_&]:hidden">{"-".repeat(400)}</span>
+                            <span aria-hidden="true" className="hidden [html[data-print]_&]:block ml-1 flex-1 border-t border-black" />
+                        </p>
                         <p data-ink="work">
                             I made the systems behind the business easier for the team to use and adapt as its needs changed.
                         </p>
