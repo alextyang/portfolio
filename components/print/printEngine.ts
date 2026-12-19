@@ -160,19 +160,30 @@ export function startPrint(canvas: HTMLCanvasElement) {
             if (locationKey !== location.href) return navigate();
             if (liveLayers) {
                 if (record.attributeName === "data-ink-ready" || record.attributeName === "data-ink-state" ||
-                    record.attributeName === "data-ink-sampling") continue;
+                    record.attributeName === "data-ink-sampling" || record.attributeName === "data-live-ink" ||
+                    record.attributeName === "data-live-frame" || record.attributeName === "data-live-frame-ready" ||
+                    record.attributeName === "data-live-border-hidden" || record.attributeName === "data-live-svg-ready" ||
+                    record.attributeName === "data-live-rail-ready" || record.attributeName === "data-live-flip-ready" ||
+                    record.attributeName === "data-ink-instant") continue;
                 if (record.attributeName === "style") {
-                    if (target.closest("[data-print-glass], [data-home-page] > .fixed")) wake();
+                    if (target.matches(".case-video-rail")) liveLayers.updateDynamic();
+                    else if (target.closest("[data-print-glass], [data-home-page] > .fixed")) wake();
+                    continue;
+                }
+                if (record.attributeName === "data-flip-from" || record.attributeName === "data-flip-shown" ||
+                    record.attributeName === "data-flip-started") {
+                    liveLayers.updateDynamic();
                     continue;
                 }
                 if (record.attributeName === "data-ink" || record.type === "childList" ||
                     record.attributeName === "data-show" || record.attributeName === "data-enter" ||
                     record.attributeName === "aria-hidden" || record.attributeName === "aria-pressed" ||
+                    record.attributeName === "inert" ||
                     record.attributeName === "data-figure-src" || record.attributeName === "class") {
                     liveLayers.layout();
                 }
                 if (record.type === "characterData" || record.attributeName === "data-show") {
-                    const ink = target.closest<HTMLElement>("[data-ink]");
+                    const ink = target.closest<HTMLElement>("[data-ink], [data-live-ink]");
                     if (ink) liveLayers.invalidateInk(ink);
                 } else if (record.attributeName === "data-enter" || record.attributeName === "aria-hidden" ||
                     record.attributeName === "class") {
@@ -197,7 +208,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         attributes: true,
         childList: true,
         characterData: true,
-        attributeFilter: ["class", "style", "aria-pressed", "aria-hidden", "data-show", "data-enter", "data-ink", "data-figure-src", "data-ink-ready"],
+        attributeFilter: ["class", "style", "aria-pressed", "aria-hidden", "inert", "data-show", "data-enter", "data-ink", "data-figure-src", "data-ink-ready", "data-flip-from", "data-flip-shown", "data-flip-started"],
     });
 
     const resize = new ResizeObserver(() => {
@@ -232,12 +243,21 @@ export function startPrint(canvas: HTMLCanvasElement) {
     document.addEventListener("animationstart", event => {
         if (!liveLayers || !(event.target instanceof Element)) return;
         if (event.animationName === "ink-fade") return;
-        const ink = event.target.closest<HTMLElement>("[data-ink]");
+        if (event.target.matches(".case-carousel-slide")) {
+            liveLayers.layout();
+            liveLayers.pulseTransitions(420);
+            return;
+        }
+        const ink = event.target.closest<HTMLElement>("[data-ink], [data-live-ink]");
         if (ink) requestAnimationFrame(() => liveLayers?.invalidate(ink));
     }, { capture: true, signal });
     for (const type of ["transitionstart", "transitionend"]) {
         document.addEventListener(type, event => {
-            if (event.target instanceof Element && event.target.closest("[data-home-page] > .fixed")) wake();
+            if (!(event.target instanceof Element)) return;
+            if (event.target.closest("[data-home-page] > .fixed")) wake();
+            if (liveLayers && (event.target.closest("[data-ink-action]") || event.target.matches(".mantine-SegmentedControl-indicator"))) {
+                liveLayers.pulseTransitions(360);
+            }
         }, { capture: true, signal });
     }
     for (const type of ["loadeddata", "play", "playing", "pause", "seeked"]) {

@@ -1,6 +1,7 @@
 import { MediaColour } from "./mediaColour";
 import { PageMirror } from "./pageMirror";
 import { mirrorAtom } from "./atomPrinter";
+import { autoTagLiveInk, encodeCanvas, LiveExtras, revokeIfBlob, snapDoc } from "./liveExtras";
 import { intersect, pad, place, RASTER, type Stats } from "./printBands";
 import type { MediaBox } from "./printGL";
 import type { Input, Frost } from "./liveFrame";
@@ -42,10 +43,6 @@ const hasIdle = typeof window !== "undefined" &&
     typeof window.requestIdleCallback === "function" &&
     typeof window.cancelIdleCallback === "function";
 
-function snapDoc(n: number) {
-    return Math.round(n * RASTER) / RASTER;
-}
-
 function elementSignature(el: HTMLElement) {
     const img = el.matches("[data-print-poster]") ? el.querySelector("img") : null;
     return img ? (img.currentSrc || img.getAttribute("src") || "") : (el.textContent ?? "");
@@ -66,37 +63,6 @@ function hasInkPixels(canvas: HTMLCanvasElement) {
         if (data[i] > 0) return true;
     }
     return false;
-}
-
-function encodeCanvas(
-    canvas: HTMLCanvasElement,
-    done: (url: string | null) => void,
-) {
-    // View Transitions suppress idle/rendering tasks in Chromium and WebKit,
-    // which stalls canvas.toBlob() for ~1s per element; use synchronous toDataURL
-    // only while preparing a transition snapshot and keep async toBlob elsewhere.
-    if (document.documentElement.hasAttribute("data-vt-preparing")) {
-        try {
-            const url = canvas.toDataURL("image/png");
-            canvas.width = 0;
-            canvas.height = 0;
-            done(url);
-        } catch {
-            canvas.width = 0;
-            canvas.height = 0;
-            done(null);
-        }
-        return;
-    }
-    canvas.toBlob(blob => {
-        canvas.width = 0;
-        canvas.height = 0;
-        done(blob ? URL.createObjectURL(blob) : null);
-    });
-}
-
-function revokeIfBlob(url: string) {
-    if (url.startsWith("blob:")) URL.revokeObjectURL(url);
 }
 
 function waitImage(img: HTMLImageElement, done: () => void) {
@@ -132,6 +98,7 @@ export class PrintLayers {
     private readonly stillQueue = new Set<HTMLImageElement>();
     private readonly resizeObserver: ResizeObserver;
     private readonly visibility: IntersectionObserver;
+    private readonly extras: LiveExtras;
     private readonly initialWaiting = new Set<HTMLElement>();
     private readonly initialTargets = new Set<HTMLElement>();
     private readonly readyListeners = new Set<() => void>();
@@ -150,6 +117,7 @@ export class PrintLayers {
 
     constructor(private gpu: Printer, private wake: () => void, private host: HTMLElement) {
         this.mirror = new PageMirror(this.invalidate, undefined, true);
+        this.extras = new LiveExtras(gpu, host);
         this.resizeObserver = new ResizeObserver(changes => {
             for (const { target } of changes) {
                 if (!(target instanceof HTMLElement) || !target.hasAttribute("data-ink")) continue;
@@ -179,7 +147,18 @@ export class PrintLayers {
             videoFrames: this.videoFrames,
             pendingInk: this.inkQueue.size,
             pendingStills: this.stillQueue.size,
+            ...this.extras.metrics(),
         };
+    }
+
+    updateDynamic() {
+        if (this.disposed) return;
+        this.extras.updateDynamic();
+    }
+
+    pulseTransitions(ms = 360) {
+        if (this.disposed) return;
+        this.extras.pulseSync(ms);
     }
 
     onScreenReady(listener: () => void) {
@@ -215,6 +194,7 @@ export class PrintLayers {
 
     scroll() {
         this.colour?.scroll();
+        this.extras.scroll();
         if (this.inkQueue.size || this.stillQueue.size) this.scheduleSlice();
         // Keep the home frosted panel locked to scrollY while mounted;
         // on case pages with no visible playing videos, scrolling prints nothing.
@@ -255,6 +235,16 @@ export class PrintLayers {
         if (!entry) {
             this.rescan = true;
             this.wake();
+            return;
+        }
+        // For live-clock updates (e.g. .case-video-time-plain ticking every second),
+        // keep the previous printed image visible until the new print swaps in.
+        if (el.matches(".case-video-time-plain") && entry.states.has("rest")) {
+            entry.generation++;
+            entry.printing = false;
+            entry.skipped = false;
+            entry.content = "";
+            this.printInkElement(el, "rest", true);
             return;
         }
         this.resetInkEntry(el, entry, true);
@@ -355,10 +345,15 @@ export class PrintLayers {
     }
 
     private inspect() {
-        // 1. Static [data-ink] elements.
+        // 0. Automatically discover untagged visible non-media text nodes in live mode.
+        autoTagLiveInk(this.host);
+
+        // 1. Static [data-ink] and auto-tagged [data-live-ink] elements.
         const currentInk = new Set<HTMLElement>();
-        for (const el of document.querySelectorAll<HTMLElement>("[data-ink]")) {
+        for (const el of document.querySelectorAll<HTMLElement>("[data-ink], [data-live-ink]")) {
             if (this.host.contains(el)) continue;
+            // RailPrinter draws the playhead together with the rail and filled bar.
+            if (el.getAttribute("data-ink") === "video-playhead") continue;
             currentInk.add(el);
             let entry = this.inkEntries.get(el);
             if (!entry) {
@@ -385,6 +380,18 @@ export class PrintLayers {
                 if (inView) this.initialWaiting.add(el);
                 if (inView || (!this.initialDone && isPoster)) this.initialTargets.add(el);
                 this.inkQueue.add(el);
+            } else if (el.hasAttribute("data-live-ink") && entry.states.has("rest") &&
+                entry.content !== elementSignature(el)) {
+                if (el.matches(".case-video-time-plain")) {
+                    entry.generation++;
+                    entry.printing = false;
+                    entry.skipped = false;
+                    entry.content = "";
+                    this.printInkElement(el, "rest", true);
+                } else {
+                    this.resetInkEntry(el, entry, true);
+                    this.inkQueue.add(el);
+                }
             } else if (!entry.states.has("rest") && !entry.printing && !entry.skipped && !this.inkQueue.has(el)) {
                 this.inkQueue.add(el);
             }
@@ -465,6 +472,7 @@ export class PrintLayers {
 
         if (!this.colour && document.querySelector(".case-body")) this.colour = new MediaColour(this.host);
         this.colour?.index(this.bounds);
+        this.extras.scan();
         this.rescan = false;
         this.scheduleSlice();
     }
@@ -603,9 +611,9 @@ export class PrintLayers {
         this.notifyReady();
     }
 
-    private printInkElement(el: HTMLElement, state: string) {
+    private printInkElement(el: HTMLElement, state: string, replace = false) {
         const entry = this.inkEntries.get(el);
-        if (!entry || !el.isConnected || (state === "rest" && (entry.printing || entry.states.has("rest")))) {
+        if (!entry || !el.isConnected || (!replace && state === "rest" && (entry.printing || entry.states.has("rest")))) {
             this.settleInitial(el);
             return;
         }
@@ -875,12 +883,13 @@ export class PrintLayers {
 
     interact(target: EventTarget | null) {
         if (this.disposed || !(target instanceof Element) || this.host.contains(target)) return;
+        this.extras.interact(target);
         const candidates = new Set<HTMLElement>();
-        const direct = target.closest<HTMLElement>("[data-ink]");
+        const direct = target.closest<HTMLElement>("[data-ink], [data-live-ink]");
         if (direct) candidates.add(direct);
         const owner = target.closest<HTMLElement>(INTERACTIVE_OWNER);
         if (owner) {
-            for (const el of owner.querySelectorAll<HTMLElement>("[data-ink]")) candidates.add(el);
+            for (const el of owner.querySelectorAll<HTMLElement>("[data-ink], [data-live-ink]")) candidates.add(el);
         }
         for (const el of candidates) {
             const entry = this.inkEntries.get(el);
@@ -1233,6 +1242,10 @@ export class PrintLayers {
         this.initialApply.length = 0;
         this.resizeObserver.disconnect();
         this.visibility.disconnect();
+        this.extras.dispose();
+        for (const el of document.querySelectorAll<HTMLElement>("[data-live-ink]")) {
+            delete el.dataset.liveInk;
+        }
         this.colour?.dispose();
         this.host.removeAttribute("data-video-ready");
 

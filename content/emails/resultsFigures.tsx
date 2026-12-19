@@ -121,7 +121,7 @@ const savedSeconds = (now: number) => Math.floor(((now - SAVED_SINCE) / WEEK_MS)
 // 0 to 7 rolls through every digit between, like a split-flap display settling.
 function FlipDigit({ target }: { target: number }) {
     const [shown, setShown] = useState(target);
-    const [flip, setFlip] = useState<{ from: number; to: number; ms: number } | null>(null);
+    const [flip, setFlip] = useState<{ from: number; to: number; ms: number; startedAt: number } | null>(null);
 
     useEffect(() => {
         // The flaps exist only while turning; removing them lets the print mirror redraw.
@@ -136,14 +136,22 @@ function FlipDigit({ target }: { target: number }) {
                 return;
             }
             const next = (shown + 1) % 10;
-            setFlip({ from: shown, to: next, ms: next === target ? 420 : 110 });
+            setFlip({ from: shown, to: next, ms: next === target ? 420 : 110, startedAt: performance.now() });
             setShown(next);
         });
         return () => window.cancelAnimationFrame(frame);
     }, [flip, shown, target]);
 
     return (
-        <span className="rf-flip-card" style={flip ? { "--flip-ms": `${flip.ms}ms` } as CSSProperties : undefined}>
+        <span
+            className="rf-flip-card"
+            data-flip-shown={shown}
+            data-flip-from={flip ? flip.from : undefined}
+            data-flip-to={flip ? flip.to : undefined}
+            data-flip-ms={flip ? flip.ms : undefined}
+            data-flip-started={flip ? flip.startedAt : undefined}
+            style={flip ? { "--flip-ms": `${flip.ms}ms` } as CSSProperties : undefined}
+        >
             <span className="rf-flip-half is-top"><span>{shown}</span></span>
             <span className="rf-flip-half is-bottom"><span>{flip ? flip.from : shown}</span></span>
             {flip && <>

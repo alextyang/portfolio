@@ -587,8 +587,8 @@ html[data-print] .case-image[data-ink-only][aria-pressed="true"] .ink-inspector 
    2. Video scrub rail, Mantine SegmentedControl indicator, Mantine Tooltip
       popups, and CasePoster hover cards match the riso blue & paper aesthetic. */
 .case-video-time-ink { display: none }
-html[data-print]:not([data-bake-ink]) .case-video-time-plain { display: none }
-html[data-print]:not([data-bake-ink]) .case-video-time-ink {
+html[data-print-gl="software"]:not([data-bake-ink]) .case-video-time-plain { display: none }
+html[data-print-gl="software"]:not([data-bake-ink]) .case-video-time-ink {
   display: inline-flex;
   align-items: center;
   height: 18px;
@@ -608,14 +608,19 @@ html[data-print]:not([data-bake-ink]) .case-video-time-ink {
   background-position: calc(var(--g) * -12px - 3.75px) calc(var(--v, 0) * -18px);
 }
 
-html[data-print]:not([data-bake-ink]) .case-video-rail {
+html[data-print-gl="software"]:not([data-bake-ink]) .case-video-rail {
   background: rgb(45 56 138 / 32%);
 }
-html[data-print]:not([data-bake-ink]) .case-video-rail span {
+html[data-print-gl="software"]:not([data-bake-ink]) .case-video-rail span {
   background: var(--proof);
 }
 
-html[data-print]:not([data-bake-ink]) .mantine-SegmentedControl-indicator {
+html[data-print-gl="software"]:not([data-bake-ink]) .mantine-SegmentedControl-indicator {
+  border-bottom: 2px solid var(--proof) !important;
+  background: rgb(45 56 138 / 7%) !important;
+}
+
+html[data-print-gl="hardware"]:not([data-bake-ink]) .mantine-SegmentedControl-indicator {
   border-bottom: 2px solid var(--proof) !important;
   background: rgb(45 56 138 / 7%) !important;
 }
@@ -625,6 +630,64 @@ html[data-print]:not([data-bake-ink]) .mantine-Tooltip-tooltip {
   color: var(--proof) !important;
   border: 2px solid var(--proof) !important;
   box-shadow: 0 6px 14px rgb(45 56 138 / 16%) !important;
+}
+
+/* Live hardware shader extras: auto-tagged ink, shell borders/fills, inline SVGs,
+   moving video scrub rails, and the live split-flap hours counter. */
+html[data-print-gl="hardware"] [data-live-ink] {
+  --ink-left: -4px;
+  --ink-top: -4px;
+}
+html[data-print-gl="hardware"] [data-live-ink]:not([data-ink="video-playhead"]) {
+  position: relative;
+}
+html[data-print-gl="hardware"] [data-live-ink][data-ink-ready]::before {
+  content: "";
+  position: absolute;
+  inset: var(--ink-top) -4px -4px var(--ink-left);
+  pointer-events: none;
+  background: var(--live-ink) 0 0 / 100% 100% no-repeat;
+}
+html[data-print-gl="hardware"] [data-live-frame] {
+  position: relative;
+}
+html[data-print-gl="hardware"] .mantine-SegmentedControl-indicator[data-live-frame] {
+  position: absolute;
+}
+html[data-print-gl="hardware"] .case-carousel-marquee {
+  z-index: 1;
+}
+html[data-print-gl="hardware"] [data-live-frame-ready]::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  z-index: 0;
+  background: var(--live-frame) 0 0 / 100% 100% no-repeat;
+}
+html[data-print-gl="hardware"] [data-live-frame-ready] {
+  border-color: transparent !important;
+  background-color: transparent !important;
+}
+html[data-print-gl="hardware"] [data-live-border-hidden] {
+  border-color: transparent !important;
+}
+html[data-print-gl="hardware"] [data-live-svg-ready] {
+  opacity: 0 !important;
+}
+html[data-print-gl="hardware"] [data-live-rail-ready],
+html[data-print-gl="hardware"] [data-live-rail-ready] span,
+html[data-print-gl="hardware"] [data-live-rail-ready] i {
+  opacity: 0 !important;
+}
+html[data-print-gl="hardware"] [data-live-flip-ready] .rf-flip-card {
+  opacity: 0 !important;
+}
+html[data-print-gl="hardware"] [data-page-print-overlay] :is([data-print-frame], [data-print-svg], [data-print-rail], [data-print-flip]) {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+  z-index: 3;
 }
 
 /* Match the pre-optimization full-page shader card hover: hover-tile.webp is

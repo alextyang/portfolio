@@ -58,14 +58,28 @@
   sits directly on the plain white page background from `--page-top` using regular `poster.png`
   covers (same layout as the non-video Resume/Contact subpages). Print mode (`?print=on|baked|cpu|gpu|…`)
   keeps the background video, frosted/tinted panel, keyed posters, and phone spacer unchanged.
-- **Simple live shader (`printLayers.ts`, `printEngine.ts`, `livePrinter.ts`, `liveFrame.ts`, `pageTransitions.ts`):**
+- **Simple live shader (`printLayers.ts`, `liveExtras.ts`, `printEngine.ts`, `livePrinter.ts`, `liveFrame.ts`, `pageTransitions.ts`):**
   One hardware-only main-thread WebGL context opens when print turns on (and is disposed/lost
-  immediately on switch off). Static `[data-ink]` elements (including repeated carousel marquee
-  labels and keyed homepage posters `poster-keyed.png`) are printed once via
-  `mirrorAtom` + `PrintGL.draw(..., { atom: true })` into `--live-ink` blob URLs in document-space
-  coordinates (matching `paper.webp` and the document-locked `paper-tile.webp`), in-view first then
-  by distance in ≤ 8 ms idle slices; the initial above-the-fold batch swaps together with a 150 ms
-  crossfade. The shared homepage glyph shader
+  immediately on switch off). Static `[data-ink]` elements and auto-tagged `[data-live-ink]` text
+  nodes (added by `autoTagLiveInk` in `components/print/liveExtras.ts` so live coverage no longer
+  relies on hand-placed `[data-ink]` tags — covering split-flap labels, live video clock digits,
+  and any other visible text outside `SKIP_ROOT`, `.rf-flip-card`, and `.case-video-time-ink`;
+  repeated carousel marquee labels and keyed homepage posters `poster-keyed.png` included) are
+  printed once via `mirrorAtom` + `PrintGL.draw(..., { atom: true })` into `--live-ink` blob URLs
+  in document-space coordinates (matching `paper.webp` and the document-locked `paper-tile.webp`),
+  in-view first then by distance in ≤ 8 ms idle slices; the initial above-the-fold batch swaps
+  together with a 150 ms crossfade. When `[data-live-ink]` text changes (e.g. video clock ticking),
+  it re-queues and keeps the previous image visible until the replacement decodes.
+  `components/print/liveExtras.ts` routes every remaining non-media visual through the live shader
+  in hardware mode (`data-print-gl="hardware"`): `SvgPrinter` prints inline `<svg>` icons/arrows
+  (Return arrows, carousel arrows; identical SVGs share one GPU draw and track ancestor opacity and
+  transforms); `FramePrinter` prints shell-only borders and backgrounds (`.case-image img[data-print-figure]`,
+  `.case-video`, `.case-column-cell`, `.case-carousel-edge button`, `.mantine-SegmentedControl-indicator`,
+  `.mantine-Tooltip-tooltip`) with cached hover/focus states; `RailPrinter` prints `.case-video-rail`
+  tracks, fill bars, and playheads; and `FlipPrinter` prints the Emails `.rf-flip` split-flap board
+  live onto `<canvas data-print-flip>` at ~30 fps while folding (stopping when settled). Only
+  screenshots, videos, colour layers, and the pre-baked footer risograph printer art stay pre-made.
+  The shared homepage glyph shader
   (`components/media/glyphImageHoverNoise.tsx` + `components/content/posterGlyphCanvasHost.tsx`,
   `cellSize: 16`, `hoveredCellSize: 6`, `dpr: 3`, `0.72 s` cubic reveal curve, `frameloop="demand"`,
   `gl={{ alpha: true }}`, `uTime = 0`) runs in **plain mode only** (`renderer === "off"`). In live
@@ -112,8 +126,14 @@
   `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
   arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.
   Dynamic video timestamps use pre-rendered risograph glyph sprites (`components/print/clock-glyphs.webp`,
-  baked via `scripts/bake-clock-glyphs.mjs`), alongside printed styling for video scrub rails,
-  Mantine `SegmentedControl` indicators, tooltips, and `CasePoster` hover cards.
+  baked via `scripts/bake-clock-glyphs.mjs`) in prebaked mode only (`html[data-print-gl="software"]:not([data-bake-ink])`);
+  in live hardware mode, the real DOM clock text and `.case-video-rail` print through the shader
+  (`liveExtras.ts`), alongside printed styling for Mantine `SegmentedControl` indicators, tooltips,
+  and `CasePoster` hover cards.
+  `html` and `body` set `overscroll-behavior: none; overscroll-behavior-y: none;` (`app/globals.css`)
+  in both plain and print modes so scrolling stops at the top and bottom edges without shifting
+  fixed layers. Use `node scripts/print-audit.mjs` to verify live coverage across `/`,
+  `/case/emails`, and `/case/cache`.
   Case stills, carousel slides and videos show their colour originals at 80% (`--media-colour`)
   over the riso plate, so the print grain shows through; there is no colour fade. `MediaColour`
   places the still colour planes, `.ink-colour` covers fitted carousel slides, and the colour video

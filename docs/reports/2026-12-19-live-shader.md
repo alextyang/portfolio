@@ -130,3 +130,51 @@ Server: `http://127.0.0.1:4360` (light `ops browser` engines, Apple M4 Max GPU, 
 - **Cold-start note:** On WebKit's very first cold toggle ON (`plain -> print` before shader/video warmup), `openPrinter` + remote Oracle video can approach the `3000 ms` `whenScreenReady` safety cap (`cbEndMs: 3107`), keeping the plain page opaque underneath until the fade starts; warm toggles and `Return`/`back` run in `322–1041 ms`.
 - **Screenshots:** `/Users/alexyang/Runtime/portfolio/tmp/thread-102ee0933b02/verify/` (`chr-plain-home.png`, `chr-print-home.png`, `chr-baked-home.png`, `chr-1440-plain-hover-{1,2}.png`, `chr-1440-print-idle.png`, `chr-1440-print-hover.png`, `chr-390-plain-home.png`, `chr-390-toggle-on-footer.png`, `chr-390-print-home.png`, `wk-390-plain-home.png`, `wk-390-print-home.png`, `wk-1440-baked-home.png`, `seq-chr-toggle-off-{1..6}.png`, `seq-chr-toggle-on-{1..6}.png`, `seq-chr-print-nav-{1..6}.png`).
 - **Not verified:** `prefers-reduced-motion: reduce` live browser emulation (`ops browser` has no reduced-motion flag; 80 ms rule verified in CSS), real iPhone Safari hardware, WebKit `toggle ON` mid-transition screenshot sequence, and WebGL-disabled fallback end-to-end. Pre-existing note: on mobile `<640px` live hardware mode, `.site-footer::before` frosted backing only targets `[data-print-foreground]` (prebaked mode), so the printer switch sits over the printed video (left untouched per footer-design constraint).
+
+## Everything through the shader and no overscroll (T-12)
+
+Date: 2026-12-19  
+Branch: `ops-worker/w-17aad705` (on top of T-10 commit `af74682`)  
+Server: `http://127.0.0.1:4360` (light `ops browser` engines, Apple M4 Max GPU, DPR 2)
+
+### Implementation summary
+- **`components/print/liveExtras.ts` (new):** Prints all remaining non-media DOM visuals in live hardware mode (`data-print-gl="hardware"`):
+  - `autoTagLiveInk`: walks visible text nodes outside `[data-ink]`, `[data-live-ink]`, `.rf-flip-card`, `.case-video-time-ink`, and `SKIP_ROOT`, stamping `data-live-ink="1"` so live coverage no longer relies on hand-placed `[data-ink]` tags. `printLayers.ts` re-queues `[data-live-ink]` when text changes (keeping the previous image visible until decode finishes so ticking video clocks do not blink).
+  - `SvgPrinter`: prints visible inline `<svg>` icons/arrows (`Return` arrows, `svg.case-carousel-arrow`), inlining computed `stroke`/`fill`/`opacity` for WebKit `data:image/svg+xml`, caching identical SVGs (22 carousel arrows = 2 GPU draws), and syncing position and ancestor opacity on scroll/hover.
+  - `FramePrinter`: prints shell-only borders and backgrounds on `.case-image img[data-print-figure]`, `.case-video`, `.case-column-cell`, `.case-carousel-edge button`, `.mantine-SegmentedControl-indicator`, and `.mantine-Tooltip-tooltip`, with cached hover/focus states (overlay cache + `sigPre` fast path reduced 740 redundant draws to 26).
+  - `RailPrinter`: prints `.case-video-rail` (1px track, 2px filled bar, 2×11px playhead) into `<canvas data-print-rail>` at locked document origin, redrawing only when `--progress` or rect changes.
+  - `FlipPrinter`: prints the Emails `.rf-flip` split-flap board live onto `<canvas data-print-flip>` using `liningFamily()` Baskervville digits (`content/emails/resultsFigures.tsx` records `startedAt` and `data-flip-*` attributes with zero visual change in plain/baked mode). Animates `rotateX` folds throttled to `>= 33 ms` (~30 fps), defers scroll scans via `rAF`, and stops looping when settled (0 idle draws).
+- **Pre-made exceptions unchanged:** Screenshots, videos, colour layers, and the footer risograph printer art stay pre-made. `components/print/print.css` scopes `.case-video-time-plain`/`.case-video-time-ink` (`clock-glyphs.webp`) and `.case-video-rail` CSS fill rules to `html[data-print-gl="software"]:not([data-bake-ink])` so `?print=baked` and ink-only timeline recordings remain unchanged.
+- **No overscroll bounce (`app/globals.css`):** Added `overscroll-behavior: none; overscroll-behavior-y: none;` on `html` and `body` (no other `overflow: auto/scroll` document scrollers exist).
+- **Repeatable audit (`scripts/print-audit.mjs`):** Upgraded from `tmp/print-audit.js` with `--js`, `--url`, `--engine`, `--viewport`, `--tabs`; checks ancestor visibility (`display`, `visibility`, `opacity`, `inert`), unprinted text, SVGs, borders, non-white fills, prebaked `clock-glyphs` visibility, `allowedMedia`, `colourLayers`, and `inkOnlyColourLeaks`.
+
+### Before / after audit
+
+| Route (1440×900, Chromium) | Before (`af74682`, visible) | After (`scripts/print-audit.mjs`) |
+|---|---|---|
+| `/` | 0 text / 0 SVG / 0 borders* | **0** (`inkReady: 12`, `inkOnlyColourLeaks: 0`) |
+| `/case/emails` | 21 text (`.rf-flip` digits/colons/labels), 22 SVGs (Return + 21 carousel arrows), 26 borders, 38 fills, plus `clock-glyphs.webp` | **0** (`inkReady: 128`, `svgOverlays: 22`, `frameReady: 26`, `railReady: 10`, `flipReady: 1`, `inkOnlyColourLeaks: 0`) |
+| `/case/cache` | 0 text, 2 SVGs (Return arrows), 11 borders, 7 fills, plus `clock-glyphs.webp` | **0** (`inkReady: 78`, `svgOverlays: 2`, `frameReady: 11`, `railReady: 4`, `inkOnlyColourLeaks: 0`) |
+
+\*The rough pre-T-12 script flagged 25 hidden Resume/Contact text nodes (ancestor `opacity: 0`); real-visibility audit found 0 on `/`.
+
+Across all 12 engine/viewport/route combinations (`Chromium` & `WebKit` × `1440×900` & `390×844` × `/`, `/case/emails`, `/case/cache`), `scripts/print-audit.mjs` reported `unprintedTotal: 0` and `inkOnlyColourLeaks: 0` (`task-456` Chromium, `task-478` WebKit). On the post-throttle build (`task-492`/`task-499`), WebKit `/case/emails` reported `0`; Chromium `/case/emails` briefly caught 4 mid-swap items (`2× SPAN | Pause` + `2× svg`) right after scrolling, which settled to `unprintedTotal: 0` (`inkReady: 128`, `svgOverlays: 22`, `frameReady: 26`, `railReady: 10`, `flipReady: 1`) on re-check.
+
+`?print=baked` regression check (`/case/emails?print=baked`, Chromium): `gl: "software"`, `atoms: true`, `liveInk: 0`, `svgOv: 0`, `clockInkVisible: true`.
+
+### Budgets & overscroll (1440×900 `/case/emails`, build `task-492` / `task-499`)
+
+| Metric | Chromium | WebKit |
+|---|---|---|
+| `maxScrollMs` (`print:scroll`) | **3.6 ms** (down from 17.2 ms) | **1 ms** |
+| `svgCount` / `svgDraws` | 22 / **2** | 22 / **2** |
+| `frameCount` / `frameDraws` | 26 / **26** (down from 740) | 26 / **26** |
+| `railCount` / `railDraws` | 10 / **26** | 10 / **34** |
+| `flip` (`boards` / `draws` / `maxMs`) | 1 / **37** (down from 964) / **23.3 ms** | 1 / **28** / **76 ms** |
+| `maxDrawMs` / `maxMainMs` (incl. cold/video entry) | 99.8 ms / 623 ms | 77 ms / 392 ms |
+| Overscroll clamp (`wheel` ±800 px) | `yTop: 0`, `yBot: 13623 <= 13623` (`overscrollBehavior: "none"`) | `yTop: 0`, `yBot: 13622 <= 13622` (`overscrollBehavior: "none"`) |
+
+Note on > 16 ms spikes: steady-state scrolling (`print:scroll`) stays well under 16 ms (`3.6 ms` Chromium, `1 ms` WebKit), and `FlipPrinter` settles to 0 idle draws after folding. However, `flip.maxMs` spikes above 16 ms on the first/cold draw (`23.3 ms` Chromium, `76 ms` WebKit) when rasterizing and uploading the 500×80 @ 2× board canvas through the shader, and `maxDrawMs`/`maxMainMs` reflect cold/video-entry frames.
+
+- **Screenshots:** `/Users/alexyang/Runtime/portfolio/tmp/thread-102ee0933b02/verify/` (`t12-chr-emails-top-arrow.png`, `t12-chr-emails-flip-mid.png`, `t12-chr-emails-flip-settled.png`, `t12-chr-emails-video-controls.png`, `t12-chr-emails-carousel-arrows.png`, `t12-chr-emails-bottom-return.png`, `t12-chr-overscroll-top-before.png`, `t12-chr-overscroll-top-after.png`, `t12-chr-overscroll-bottom.png`, `t12-wk-emails-top-arrow.png`, `t12-wk-emails-flip.png`, `t12-wk-emails-video-controls.png`, `t12-wk-emails-carousel-arrows.png`).
+- **Not verified:** Real iPhone Safari rubber-band scrolling was NOT tested; macOS Safari trackpad gesture overscroll bounce was not tested (only `WheelEvent` dispatch in headless Chromium/WebKit); WebKit `toggle ON` was not re-tested after T-12; `flip.maxMs` cold first-draw spike (> 16 ms) remains unoptimized; `t12-chr-emails-video-controls.png` was captured mid `0:00→0:01` swap (elapsed clock confirmed visible in `t12-chr-emails-bottom-return.png` and `t12-wk-emails-video-controls.png`).

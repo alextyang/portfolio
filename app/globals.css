@@ -64,6 +64,11 @@ html:not([data-print]) [data-ink="centre"] .border-black {
   --color-foreground: var(--foreground);
 }
 
+html {
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
@@ -73,6 +78,8 @@ body {
   font-optical-sizing: auto;
   font-style: normal;
   overflow-x: clip;
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
 }
 
 

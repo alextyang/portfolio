@@ -1,0 +1,1026 @@
+import { place, RASTER } from "./printBands";
+import { liningFamily } from "./liningDigits";
+import type { Printer } from "./livePrinter";
+
+const GUTTER = 4;
+const PROOF_RGB = "rgb(45, 56, 138)";
+const PAPER_RGB = "rgb(237, 238, 242)";
+const RAIL_TRACK_RGB = "rgba(45, 56, 138, 0.32)";
+
+export function snapDoc(n: number) {
+    return Math.round(n * RASTER) / RASTER;
+}
+
+export function encodeCanvas(canvas: HTMLCanvasElement, done: (url: string | null) => void) {
+    // View Transitions suppress idle/rendering tasks in Chromium and WebKit,
+    // which stalls canvas.toBlob() for ~1s per element; use synchronous toDataURL
+    // only while preparing a transition snapshot and keep async toBlob elsewhere.
+    if (document.documentElement.hasAttribute("data-vt-preparing")) {
+        try {
+            const url = canvas.toDataURL("image/png");
+            canvas.width = 0;
+            canvas.height = 0;
+            done(url);
+        } catch {
+            canvas.width = 0;
+            canvas.height = 0;
+            done(null);
+        }
+        return;
+    }
+    canvas.toBlob(blob => {
+        canvas.width = 0;
+        canvas.height = 0;
+        done(blob ? URL.createObjectURL(blob) : null);
+    });
+}
+
+export function revokeIfBlob(url: string) {
+    if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+}
+
+export function isTransparentColor(color: string) {
+    if (!color || color === "transparent") return true;
+    const m = /rgba?\(([^)]+)\)/.exec(color);
+    if (m) {
+        const parts = m[1].split(/[,\s/]+/).filter(Boolean);
+        return parts.length >= 4 && Number.parseFloat(parts[3]) <= 0.005;
+    }
+    const ok = /\/\s*([\d.]+)\s*\)$/.exec(color);
+    if (ok) return Number.parseFloat(ok[1]) <= 0.005;
+    return false;
+}
+
+export function isActuallyVisible(el: Element, ignoreSelfOpacity = false): boolean {
+    if (!el.isConnected) return false;
+    for (let node: Element | null = el; node; node = node.parentElement) {
+        if (node.hasAttribute("inert")) return false;
+        const style = getComputedStyle(node);
+        if (style.display === "none" || style.visibility === "hidden") return false;
+        if (!(node === el && ignoreSelfOpacity) && Number(style.opacity) <= 0.01) return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0.5 && r.height > 0.5;
+}
+
+function getEffectiveOpacity(el: Element): number {
+    let op = 1;
+    for (let node: Element | null = el; node; node = node.parentElement) {
+        const s = getComputedStyle(node);
+        if (s.visibility === "hidden" || s.display === "none") return 0;
+        op *= Number(s.opacity);
+        if (op <= 0.005) return 0;
+    }
+    return op;
+}
+
+function hasVisibleBorder(style: CSSStyleDeclaration) {
+    const sides = [
+        [style.borderTopWidth, style.borderTopStyle, style.borderTopColor],
+        [style.borderRightWidth, style.borderRightStyle, style.borderRightColor],
+        [style.borderBottomWidth, style.borderBottomStyle, style.borderBottomColor],
+        [style.borderLeftWidth, style.borderLeftStyle, style.borderLeftColor],
+    ] as const;
+    return sides.some(([w, st, c]) => Number.parseFloat(w) > 0 && st !== "none" && !isTransparentColor(c));
+}
+
+function isPaperOrWhite(color: string) {
+    if (isTransparentColor(color)) return true;
+    const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(color);
+    if (!m) return false;
+    const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+    return r >= 250 && g >= 250 && b >= 250;
+}
+
+const SKIP_ROOT = "[data-page-print-overlay], [data-print-movie], [data-print-halftone-dodge], [data-print-halftone-burn], [data-print-halftone-clamp], [data-print-movie-ink], [data-print-movie-paper], script, style, noscript, .sr-only, .printer-art-stack, [data-print-glass], .ink-window";
+
+// Print inline SVGs once via the live shader, sharing cached outputs for
+// identical icons (e.g. repeated carousel arrows), and track CSS transform/opacity
+// during hover transitions (e.g. Return arrow slide) without re-running WebGL.
+class SvgPrinter {
+    private readonly entries = new Map<SVGSVGElement, {
+        img: HTMLImageElement;
+        url: string;
+        key: string;
+        generation: number;
+    }>();
+    private readonly cache = new Map<string, string>();
+    private readonly pending = new Set<string>();
+    private count = 0;
+    private disposed = false;
+
+    constructor(private gpu: Printer, private host: HTMLElement) {}
+
+    get metrics() { return this.entries.size; }
+    get draws() { return this.count; }
+
+    scan() {
+        const active = new Set<SVGSVGElement>();
+        for (const svg of document.querySelectorAll<SVGSVGElement>("svg")) {
+            if (svg.closest(SKIP_ROOT)) continue;
+            if (svg.closest("[data-ink], [data-live-ink]")) continue;
+            if (!isActuallyVisible(svg, svg.dataset.liveSvgReady === "1")) continue;
+            const rect = svg.getBoundingClientRect();
+            if (rect.width < 2 || rect.height < 2) continue;
+            active.add(svg);
+            this.ensure(svg, rect);
+        }
+        for (const [svg, entry] of this.entries) {
+            if (!active.has(svg) || !svg.isConnected) {
+                entry.generation++;
+                entry.img.remove();
+                delete svg.dataset.liveSvgReady;
+                this.entries.delete(svg);
+            }
+        }
+    }
+
+    syncPositions() {
+        for (const [svg, entry] of this.entries) {
+            if (!svg.isConnected || !isActuallyVisible(svg, svg.dataset.liveSvgReady === "1")) {
+                entry.img.style.display = "none";
+                continue;
+            }
+            entry.img.style.display = "block";
+            const rect = svg.getBoundingClientRect();
+            entry.img.style.left = `${rect.left + scrollX - GUTTER}px`;
+            entry.img.style.top = `${rect.top + scrollY - GUTTER}px`;
+            entry.img.style.width = `${rect.width + GUTTER * 2}px`;
+            entry.img.style.height = `${rect.height + GUTTER * 2}px`;
+            // Include ancestor opacity so Return arrow fades match plain CSS exactly.
+            const parent = svg.parentElement;
+            const op = parent ? getEffectiveOpacity(parent) : 1;
+            entry.img.style.opacity = String(op);
+        }
+    }
+
+    private ensure(svg: SVGSVGElement, rect: DOMRect) {
+        const style = getComputedStyle(svg);
+        const w = Math.round(rect.width * RASTER) / RASTER;
+        const h = Math.round(rect.height * RASTER) / RASTER;
+        const key = `${w}x${h}|${style.color}|${style.stroke}|${style.strokeWidth}|${style.fill}|${svg.innerHTML}`;
+        const existing = this.entries.get(svg);
+        if (existing && existing.key === key) {
+            this.positionOne(svg, existing.img, rect);
+            return;
+        }
+        const cached = this.cache.get(key);
+        if (cached) {
+            this.mount(svg, key, cached, rect);
+            return;
+        }
+        if (this.pending.has(key)) return;
+        this.pending.add(key);
+
+        const clone = svg.cloneNode(true) as SVGSVGElement;
+        clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        clone.setAttribute("width", String(w));
+        clone.setAttribute("height", String(h));
+        clone.removeAttribute("data-live-svg-ready");
+        clone.style.opacity = "1";
+        clone.style.color = style.color;
+        clone.style.stroke = style.stroke;
+        clone.style.strokeWidth = style.strokeWidth;
+        clone.style.strokeLinecap = style.strokeLinecap;
+        clone.style.strokeLinejoin = style.strokeLinejoin;
+        clone.style.fill = style.fill;
+        clone.style.overflow = "visible";
+        // Inline computed fill/stroke on child primitives so WebKit data:image/svg+xml
+        // resolves currentColor identically to the live DOM.
+        const origShapes = svg.querySelectorAll("path, circle, rect, line, polyline, polygon");
+        const cloneShapes = clone.querySelectorAll("path, circle, rect, line, polyline, polygon");
+        for (let i = 0; i < origShapes.length && i < cloneShapes.length; i++) {
+            const cs = getComputedStyle(origShapes[i]);
+            const el = cloneShapes[i] as SVGElement;
+            el.style.stroke = cs.stroke;
+            el.style.strokeWidth = cs.strokeWidth;
+            el.style.strokeLinecap = cs.strokeLinecap;
+            el.style.strokeLinejoin = cs.strokeLinejoin;
+            el.style.fill = cs.fill;
+            el.style.opacity = cs.opacity;
+        }
+
+        const svgMarkup = new XMLSerializer().serializeToString(clone);
+        const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+        const srcImg = new Image();
+        srcImg.onload = () => {
+            if (this.disposed) {
+                this.pending.delete(key);
+                return;
+            }
+            const outW = w + GUTTER * 2;
+            const outH = h + GUTTER * 2;
+            const srcCanvas = document.createElement("canvas");
+            srcCanvas.width = Math.max(1, Math.round(outW * RASTER));
+            srcCanvas.height = Math.max(1, Math.round(outH * RASTER));
+            const ctx = srcCanvas.getContext("2d");
+            if (!ctx) {
+                this.pending.delete(key);
+                return;
+            }
+            ctx.scale(RASTER, RASTER);
+            ctx.drawImage(srcImg, GUTTER, GUTTER, w, h);
+
+            const originX = snapDoc(rect.left + scrollX - GUTTER);
+            const originY = snapDoc(rect.top + scrollY - GUTTER);
+            const outRect = new DOMRect(originX, originY, outW, outH);
+            const outCanvas = document.createElement("canvas");
+            outCanvas.width = srcCanvas.width;
+            outCanvas.height = srcCanvas.height;
+            const ok = this.gpu.draw(
+                { rect: outRect, dpr: RASTER, layers: [{ rect: outRect, source: srcCanvas }], atom: true },
+                outCanvas,
+            );
+            srcCanvas.width = 0;
+            srcCanvas.height = 0;
+            if (!ok) {
+                outCanvas.width = 0;
+                outCanvas.height = 0;
+                this.pending.delete(key);
+                return;
+            }
+            this.count++;
+            encodeCanvas(outCanvas, url => {
+                this.pending.delete(key);
+                if (!url || this.disposed) {
+                    if (url) revokeIfBlob(url);
+                    return;
+                }
+                const decoded = new Image();
+                decoded.src = url;
+                void decoded.decode().then(() => {
+                    if (this.disposed) {
+                        revokeIfBlob(url);
+                        return;
+                    }
+                    this.cache.set(key, url);
+                    // Mount onto every currently matching SVG sharing this key.
+                    for (const el of document.querySelectorAll<SVGSVGElement>("svg")) {
+                        if (el.closest(SKIP_ROOT) || el.closest("[data-ink], [data-live-ink]")) continue;
+                        if (!isActuallyVisible(el, el.dataset.liveSvgReady === "1")) continue;
+                        const s = getComputedStyle(el);
+                        const r = el.getBoundingClientRect();
+                        const ew = Math.round(r.width * RASTER) / RASTER;
+                        const eh = Math.round(r.height * RASTER) / RASTER;
+                        const ekey = `${ew}x${eh}|${s.color}|${s.stroke}|${s.strokeWidth}|${s.fill}|${el.innerHTML}`;
+                        if (ekey === key && this.entries.get(el)?.key !== key) this.mount(el, key, url, r);
+                    }
+                }, () => revokeIfBlob(url));
+            });
+        };
+        srcImg.onerror = () => {
+            this.pending.delete(key);
+        };
+        srcImg.src = svgUrl;
+    }
+
+    private mount(svg: SVGSVGElement, key: string, url: string, rect: DOMRect) {
+        let entry = this.entries.get(svg);
+        if (!entry) {
+            const img = document.createElement("img");
+            img.dataset.printSvg = "";
+            img.setAttribute("aria-hidden", "true");
+            img.src = url;
+            this.host.append(img);
+            entry = { img, url, key, generation: 0 };
+            this.entries.set(svg, entry);
+        } else if (entry.url !== url || entry.key !== key) {
+            entry.img.src = url;
+            entry.url = url;
+            entry.key = key;
+        }
+        svg.dataset.liveSvgReady = "1";
+        this.positionOne(svg, entry.img, rect);
+    }
+
+    private positionOne(svg: SVGSVGElement, img: HTMLImageElement, rect: DOMRect) {
+        img.style.display = "block";
+        img.style.left = `${rect.left + scrollX - GUTTER}px`;
+        img.style.top = `${rect.top + scrollY - GUTTER}px`;
+        img.style.width = `${rect.width + GUTTER * 2}px`;
+        img.style.height = `${rect.height + GUTTER * 2}px`;
+        const parent = svg.parentElement;
+        img.style.opacity = String(parent ? getEffectiveOpacity(parent) : 1);
+    }
+
+    dispose() {
+        this.disposed = true;
+        for (const [svg, entry] of this.entries) {
+            entry.img.remove();
+            delete svg.dataset.liveSvgReady;
+        }
+        this.entries.clear();
+        for (const url of this.cache.values()) revokeIfBlob(url);
+        this.cache.clear();
+        this.pending.clear();
+    }
+}
+
+// Print shell-only CSS borders and background fills (screenshots/videos borders,
+// .case-column-cell rules, .case-carousel-edge borders & hover fills, Mantine
+// SegmentedControl indicator, Tooltip popup shell) via the live shader.
+class FramePrinter {
+    private readonly entries = new Map<HTMLElement, {
+        mode: "pseudo" | "overlay";
+        canvas?: HTMLCanvasElement;
+        states: Map<string, { url: string; sig: string }>;
+        activeState: string;
+        origin: { x: number; y: number };
+        sig: string;
+        savedBorder: string;
+        savedBg: string;
+    }>();
+    private count = 0;
+    private disposed = false;
+
+    constructor(private gpu: Printer, private host: HTMLElement) {}
+
+    get metrics() { return this.entries.size; }
+    get draws() { return this.count; }
+
+    scan() {
+        const active = new Set<HTMLElement>();
+        const candidates = document.querySelectorAll<HTMLElement>(
+            ".case-image img[data-print-figure], .case-video, .case-column-cell, .case-carousel-edge button, .mantine-SegmentedControl-indicator, .mantine-Tooltip-tooltip",
+        );
+        for (const el of candidates) {
+            if (el.closest(SKIP_ROOT) || el.closest("[data-ink], [data-live-ink]")) continue;
+            if (!isActuallyVisible(el)) continue;
+            const style = getComputedStyle(el);
+            const hasBorder = hasVisibleBorder(style);
+            const hasBg = !isPaperOrWhite(style.backgroundColor);
+            if (!hasBorder && !hasBg && !this.entries.has(el)) continue;
+            active.add(el);
+            const isOverlay = el.tagName === "IMG" || el.matches(".case-video");
+            const mode = isOverlay ? "overlay" : "pseudo";
+            const stateKey = this.stateKey(el);
+            this.ensure(el, mode, stateKey);
+        }
+        for (const [el, entry] of this.entries) {
+            if (!active.has(el) || !el.isConnected) {
+                this.drop(el, entry);
+                this.entries.delete(el);
+            }
+        }
+    }
+
+    interact(target: EventTarget | null) {
+        if (!(target instanceof Element)) return;
+        const button = target.closest<HTMLElement>(".case-carousel-edge button");
+        if (!button) return;
+        const entry = this.entries.get(button);
+        if (!entry) return;
+        const nextState = this.stateKey(button);
+        if (nextState === entry.activeState) return;
+        this.ensure(button, entry.mode, nextState);
+    }
+
+    syncPositions() {
+        for (const [el, entry] of this.entries) {
+            if (entry.mode !== "overlay" || !entry.canvas) continue;
+            if (!el.isConnected || !isActuallyVisible(el)) {
+                entry.canvas.style.display = "none";
+                continue;
+            }
+            const rect = el.getBoundingClientRect();
+            entry.canvas.style.display = "block";
+            entry.canvas.style.left = `${rect.left + scrollX - GUTTER}px`;
+            entry.canvas.style.top = `${rect.top + scrollY - GUTTER}px`;
+            entry.canvas.style.width = `${rect.width + GUTTER * 2}px`;
+            entry.canvas.style.height = `${rect.height + GUTTER * 2}px`;
+        }
+    }
+
+    private stateKey(el: HTMLElement) {
+        if (el.matches(".case-carousel-edge button")) {
+            if (el.matches(":focus-visible")) return "focus";
+            if (el.matches(":hover")) return "hover";
+        }
+        return "rest";
+    }
+
+    private ensure(el: HTMLElement, mode: "pseudo" | "overlay", stateKey: string) {
+        let entry = this.entries.get(el);
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const sigPre = `${Math.round(rect.width * 2)}x${Math.round(rect.height * 2)}|${stateKey}`;
+
+        // Fast path: skip un-hiding and re-reading border/bg when box size hasn't changed
+        // and we already cached this state (prevents forced style recalcs and redundant draws).
+        if (entry && entry.activeState === stateKey && entry.sig === sigPre) {
+            if (entry.mode === "overlay") this.apply(el, entry, "", rect);
+            return;
+        }
+
+        // Read original unmasked border/bg by clearing our own hide marker temporarily.
+        const wasHidden = el.hasAttribute("data-live-frame-ready") || el.hasAttribute("data-live-border-hidden");
+        const prevReady = el.dataset.liveFrameReady;
+        const prevBorderHidden = el.dataset.liveBorderHidden;
+        if (wasHidden) {
+            delete el.dataset.liveFrameReady;
+            delete el.dataset.liveBorderHidden;
+        }
+        const style = getComputedStyle(el);
+        const bt = Number.parseFloat(style.borderTopWidth) || 0;
+        const br = Number.parseFloat(style.borderRightWidth) || 0;
+        const bb = Number.parseFloat(style.borderBottomWidth) || 0;
+        const bl = Number.parseFloat(style.borderLeftWidth) || 0;
+        const bColors = [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor];
+        const bStyles = [style.borderTopStyle, style.borderRightStyle, style.borderBottomStyle, style.borderLeftStyle];
+        const radii = [
+            Number.parseFloat(style.borderTopLeftRadius) || 0,
+            Number.parseFloat(style.borderTopRightRadius) || 0,
+            Number.parseFloat(style.borderBottomRightRadius) || 0,
+            Number.parseFloat(style.borderBottomLeftRadius) || 0,
+        ];
+        const bg = mode === "overlay" ? "transparent" : style.backgroundColor;
+        if (wasHidden) {
+            if (prevReady !== undefined) el.dataset.liveFrameReady = prevReady;
+            if (prevBorderHidden !== undefined) el.dataset.liveBorderHidden = prevBorderHidden;
+        }
+
+        const sig = `${Math.round(rect.width * 2)}x${Math.round(rect.height * 2)}|${bt},${br},${bb},${bl}|${bColors.join(",")}|${bStyles.join(",")}|${radii.join(",")}|${bg}`;
+
+        if (!entry) {
+            const origin = {
+                x: snapDoc(rect.left + scrollX - GUTTER),
+                y: snapDoc(rect.top + scrollY - GUTTER),
+            };
+            entry = { mode, states: new Map(), activeState: stateKey, origin, sig: "", savedBorder: "", savedBg: "" };
+            this.entries.set(el, entry);
+        }
+
+        const cached = entry.states.get(stateKey);
+        if (cached && cached.sig === sig) {
+            entry.activeState = stateKey;
+            entry.sig = sigPre;
+            this.apply(el, entry, cached.url, rect);
+            return;
+        }
+
+        const outW = rect.width + GUTTER * 2;
+        const outH = rect.height + GUTTER * 2;
+        // Guard extremely tall boxes (e.g. long carousels) within safe texture limits.
+        const scale = Math.min(RASTER, 4096 / Math.max(outW, outH));
+        const pxW = Math.max(1, Math.round(outW * scale));
+        const pxH = Math.max(1, Math.round(outH * scale));
+        const srcCanvas = document.createElement("canvas");
+        srcCanvas.width = pxW;
+        srcCanvas.height = pxH;
+        const ctx = srcCanvas.getContext("2d");
+        if (!ctx) return;
+
+        ctx.scale(scale, scale);
+        ctx.translate(GUTTER, GUTTER);
+        const w = rect.width, h = rect.height;
+
+        if (!isTransparentColor(bg) && !isPaperOrWhite(bg)) {
+            ctx.beginPath();
+            ctx.roundRect(0, 0, w, h, radii);
+            ctx.fillStyle = bg;
+            ctx.fill();
+        }
+        const uniform = bt === br && br === bb && bb === bl && bt > 0 &&
+            bStyles.every(s => s === "solid") &&
+            bColors.every(c => c === bColors[0]) && !isTransparentColor(bColors[0]);
+        if (uniform) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.roundRect(0, 0, w, h, radii);
+            ctx.clip();
+            ctx.lineWidth = bt * 2;
+            ctx.strokeStyle = bColors[0];
+            ctx.stroke();
+            ctx.restore();
+        } else {
+            if (bt > 0 && bStyles[0] !== "none" && !isTransparentColor(bColors[0])) {
+                ctx.fillStyle = bColors[0];
+                ctx.fillRect(0, 0, w, bt);
+            }
+            if (br > 0 && bStyles[1] !== "none" && !isTransparentColor(bColors[1])) {
+                ctx.fillStyle = bColors[1];
+                ctx.fillRect(w - br, 0, br, h);
+            }
+            if (bb > 0 && bStyles[2] !== "none" && !isTransparentColor(bColors[2])) {
+                ctx.fillStyle = bColors[2];
+                ctx.fillRect(0, h - bb, w, bb);
+            }
+            if (bl > 0 && bStyles[3] !== "none" && !isTransparentColor(bColors[3])) {
+                ctx.fillStyle = bColors[3];
+                ctx.fillRect(0, 0, bl, h);
+            }
+        }
+
+        const outRect = new DOMRect(entry.origin.x, entry.origin.y, outW, outH);
+        const outCanvas = mode === "overlay" ? (entry.canvas ?? document.createElement("canvas")) : document.createElement("canvas");
+        outCanvas.width = pxW;
+        outCanvas.height = pxH;
+        const ok = this.gpu.draw(
+            { rect: outRect, dpr: scale, layers: [{ rect: outRect, source: srcCanvas }], atom: true },
+            outCanvas,
+        );
+        srcCanvas.width = 0;
+        srcCanvas.height = 0;
+        if (!ok) {
+            if (mode === "pseudo") {
+                outCanvas.width = 0;
+                outCanvas.height = 0;
+            }
+            return;
+        }
+        this.count++;
+        entry.sig = sigPre;
+        entry.activeState = stateKey;
+
+        if (mode === "overlay") {
+            entry.states.set(stateKey, { url: "", sig });
+            if (!entry.canvas) {
+                outCanvas.dataset.printFrame = "";
+                outCanvas.setAttribute("aria-hidden", "true");
+                entry.canvas = outCanvas;
+                this.host.append(outCanvas);
+            }
+            el.dataset.liveBorderHidden = "1";
+            outCanvas.style.display = "block";
+            outCanvas.style.left = `${rect.left + scrollX - GUTTER}px`;
+            outCanvas.style.top = `${rect.top + scrollY - GUTTER}px`;
+            outCanvas.style.width = `${outW}px`;
+            outCanvas.style.height = `${outH}px`;
+            return;
+        }
+
+        el.dataset.liveFrame = "";
+        encodeCanvas(outCanvas, url => {
+            if (!url || this.disposed || !el.isConnected) {
+                if (url) revokeIfBlob(url);
+                return;
+            }
+            const img = new Image();
+            img.src = url;
+            void img.decode().then(() => {
+                if (this.disposed || !el.isConnected) {
+                    revokeIfBlob(url);
+                    return;
+                }
+                const prev = entry!.states.get(stateKey);
+                entry!.states.set(stateKey, { url, sig });
+                if (entry!.activeState === stateKey) {
+                    this.apply(el, entry!, url, rect);
+                }
+                if (prev && prev.url !== url) {
+                    const stale = prev.url;
+                    requestAnimationFrame(() => revokeIfBlob(stale));
+                }
+            }, () => revokeIfBlob(url));
+        });
+    }
+
+    private apply(el: HTMLElement, entry: NonNullable<ReturnType<FramePrinter["entries"]["get"]>>, url: string, rect: DOMRect) {
+        if (entry.mode === "overlay") {
+            if (entry.canvas) {
+                entry.canvas.style.display = "block";
+                entry.canvas.style.left = `${rect.left + scrollX - GUTTER}px`;
+                entry.canvas.style.top = `${rect.top + scrollY - GUTTER}px`;
+                entry.canvas.style.width = `${rect.width + GUTTER * 2}px`;
+                entry.canvas.style.height = `${rect.height + GUTTER * 2}px`;
+            }
+            el.dataset.liveBorderHidden = "1";
+            return;
+        }
+        el.dataset.liveFrame = "";
+        el.style.setProperty("--live-frame", `url(${url})`);
+        el.dataset.liveFrameReady = "live";
+    }
+
+    private drop(el: HTMLElement, entry: NonNullable<ReturnType<FramePrinter["entries"]["get"]>>) {
+        entry.canvas?.remove();
+        for (const s of entry.states.values()) revokeIfBlob(s.url);
+        entry.states.clear();
+        delete el.dataset.liveFrame;
+        delete el.dataset.liveFrameReady;
+        delete el.dataset.liveBorderHidden;
+        el.style.removeProperty("--live-frame");
+    }
+
+    dispose() {
+        this.disposed = true;
+        for (const [el, entry] of this.entries) this.drop(el, entry);
+        this.entries.clear();
+    }
+}
+
+// Print every visible .case-video-rail (unfilled track + filled bar + playhead tick)
+// live through the shader at a locked document-space origin. Redraws only when
+// --progress or rect changes; zero draws while paused.
+class RailPrinter {
+    private readonly entries = new Map<HTMLElement, {
+        canvas: HTMLCanvasElement;
+        origin: { x: number; y: number };
+        sig: string;
+    }>();
+    private count = 0;
+
+    constructor(private gpu: Printer, private host: HTMLElement) {}
+
+    get metrics() { return this.entries.size; }
+    get draws() { return this.count; }
+
+    scan() {
+        const active = new Set<HTMLElement>();
+        for (const rail of document.querySelectorAll<HTMLElement>(".case-video-rail")) {
+            if (rail.closest(SKIP_ROOT) || !isActuallyVisible(rail, rail.dataset.liveRailReady === "1")) continue;
+            active.add(rail);
+            this.renderRail(rail);
+        }
+        for (const [rail, entry] of this.entries) {
+            if (!active.has(rail) || !rail.isConnected) {
+                entry.canvas.remove();
+                delete rail.dataset.liveRailReady;
+                this.entries.delete(rail);
+            }
+        }
+    }
+
+    private renderRail(rail: HTMLElement) {
+        const rect = rail.getBoundingClientRect();
+        if (rect.width < 2) return;
+        const progress = Math.max(0, Math.min(1, Number.parseFloat(rail.style.getPropertyValue("--progress")) || 0));
+        const x = snapDoc(rect.left + scrollX - GUTTER);
+        const y = snapDoc(rect.top + scrollY - 8);
+        const sig = `${Math.round(rect.width * 2)}|${x},${y}|${progress.toFixed(4)}`;
+        let entry = this.entries.get(rail);
+        if (entry && entry.sig === sig) return;
+
+        const outW = rect.width + GUTTER * 2;
+        const outH = 18;
+        const srcCanvas = document.createElement("canvas");
+        srcCanvas.width = Math.max(1, Math.round(outW * RASTER));
+        srcCanvas.height = Math.max(1, Math.round(outH * RASTER));
+        const ctx = srcCanvas.getContext("2d");
+        if (!ctx) return;
+
+        ctx.scale(RASTER, RASTER);
+        // Unfilled 1px track centred at y=8.5, matching globals.css .case-video-rail.
+        ctx.fillStyle = RAIL_TRACK_RGB;
+        ctx.fillRect(GUTTER, 8, rect.width, 1);
+        // Played 2px bar.
+        ctx.fillStyle = PROOF_RGB;
+        ctx.fillRect(GUTTER, 7.5, rect.width * progress, 2);
+        // 2x11px playhead mark matching .case-video-rail i (top: -5px -> y=3).
+        ctx.fillRect(GUTTER + rect.width * progress - 1, 3, 2, 11);
+
+        if (!entry) {
+            const canvas = document.createElement("canvas");
+            canvas.dataset.printRail = "";
+            canvas.setAttribute("aria-hidden", "true");
+            this.host.append(canvas);
+            entry = { canvas, origin: { x, y }, sig: "" };
+            this.entries.set(rail, entry);
+        }
+        const outRect = new DOMRect(entry.origin.x, entry.origin.y, outW, outH);
+        place(entry.canvas, new DOMRect(rect.left + scrollX - GUTTER, rect.top + scrollY - 8, outW, outH), RASTER);
+        const ok = this.gpu.draw(
+            { rect: outRect, dpr: RASTER, layers: [{ rect: outRect, source: srcCanvas }], atom: true },
+            entry.canvas,
+        );
+        srcCanvas.width = 0;
+        srcCanvas.height = 0;
+        if (!ok) return;
+        entry.sig = sig;
+        this.count++;
+        rail.dataset.liveRailReady = "1";
+    }
+
+    dispose() {
+        for (const [rail, entry] of this.entries) {
+            entry.canvas.remove();
+            delete rail.dataset.liveRailReady;
+        }
+        this.entries.clear();
+    }
+}
+
+// Print the Emails split-flap hours-saved cards (.rf-flip) live through the shader,
+// animating the 3D rotateX fold on rAF while flipping and holding the last print
+// with zero draws once settled.
+class FlipPrinter {
+    private readonly entries = new Map<HTMLElement, {
+        canvas: HTMLCanvasElement;
+        srcCanvas: HTMLCanvasElement;
+        srcCtx: CanvasRenderingContext2D;
+        origin: { x: number; y: number };
+        sig: string;
+        animating: boolean;
+        lastDraw: number;
+    }>();
+    private rafId = 0;
+    private maxMs = 0;
+    private count = 0;
+    private disposed = false;
+
+    constructor(private gpu: Printer, private host: HTMLElement) {}
+
+    get metrics() { return { boards: this.entries.size, maxMs: +this.maxMs.toFixed(2), draws: this.count }; }
+
+    scan() {
+        const active = new Set<HTMLElement>();
+        for (const board of document.querySelectorAll<HTMLElement>(".rf-flip")) {
+            if (board.closest(SKIP_ROOT) || !isActuallyVisible(board)) continue;
+            active.add(board);
+            this.renderBoard(board);
+        }
+        for (const [board, entry] of this.entries) {
+            if (!active.has(board) || !board.isConnected) {
+                entry.canvas.remove();
+                delete board.dataset.liveFlipReady;
+                this.entries.delete(board);
+            }
+        }
+    }
+
+    scheduleScan() {
+        if (this.rafId || this.disposed) return;
+        this.rafId = requestAnimationFrame(() => {
+            this.rafId = 0;
+            if (this.disposed) return;
+            let anyAnimating = false;
+            for (const board of document.querySelectorAll<HTMLElement>(".rf-flip")) {
+                if (board.closest(SKIP_ROOT) || !isActuallyVisible(board)) continue;
+                if (this.renderBoard(board)) anyAnimating = true;
+            }
+            if (anyAnimating) this.ensureLoop();
+        });
+    }
+
+    private ensureLoop() {
+        if (this.rafId || this.disposed) return;
+        const tick = () => {
+            this.rafId = 0;
+            if (this.disposed) return;
+            let anyAnimating = false;
+            for (const board of this.entries.keys()) {
+                if (this.renderBoard(board)) anyAnimating = true;
+            }
+            if (anyAnimating) this.rafId = requestAnimationFrame(tick);
+        };
+        this.rafId = requestAnimationFrame(tick);
+    }
+
+    private renderBoard(board: HTMLElement): boolean {
+        const cards = Array.from(board.querySelectorAll<HTMLElement>(".rf-flip-card"));
+        if (!cards.length) return false;
+        const boardRect = board.getBoundingClientRect();
+        if (boardRect.width <= 0 || boardRect.height <= 0) return false;
+        // Skip off-screen updates while idle; still render once so audits see it printed.
+        const inView = boardRect.bottom > -40 && boardRect.top < innerHeight + 40;
+        let entry = this.entries.get(board);
+        if (entry && !inView) return false;
+
+        const now = performance.now();
+        let animating = false;
+        const cardStates = cards.map(card => {
+            const shown = card.dataset.flipShown ?? "0";
+            const from = card.dataset.flipFrom;
+            const to = card.dataset.flipTo;
+            const ms = Number(card.dataset.flipMs) || 420;
+            const startedAt = Number(card.dataset.flipStarted) || 0;
+            let phase = -1;
+            if (from !== undefined && to !== undefined && startedAt > 0) {
+                const raw = (now - startedAt) / ms;
+                if (raw >= 0 && raw < 1) {
+                    phase = raw;
+                    animating = true;
+                }
+            }
+            return { card, rect: card.getBoundingClientRect(), shown, from, to, phase };
+        });
+
+        const sig = cardStates.map(c => `${c.shown}:${c.phase >= 0 ? c.phase.toFixed(3) : "s"}`).join("|") +
+            `|${Math.round(boardRect.width)}x${Math.round(boardRect.height)}`;
+        if (entry && entry.sig === sig) {
+            if (animating) this.ensureLoop();
+            return animating;
+        }
+        // Throttle mid-flip redraws to ~30 fps so GPU draws stay low while looking smooth.
+        if (entry && animating && now - entry.lastDraw < 33) {
+            this.ensureLoop();
+            return true;
+        }
+
+        const t0 = performance.now();
+        const origin = entry?.origin ?? {
+            x: snapDoc(boardRect.left + scrollX - GUTTER),
+            y: snapDoc(boardRect.top + scrollY - GUTTER),
+        };
+        const outW = boardRect.width + GUTTER * 2;
+        const outH = boardRect.height + GUTTER * 2;
+        const pxW = Math.max(1, Math.round(outW * RASTER));
+        const pxH = Math.max(1, Math.round(outH * RASTER));
+        if (!entry) {
+            const canvas = document.createElement("canvas");
+            canvas.dataset.printFlip = "";
+            canvas.setAttribute("aria-hidden", "true");
+            this.host.append(canvas);
+            const srcCanvas = document.createElement("canvas");
+            const srcCtx = srcCanvas.getContext("2d");
+            if (!srcCtx) {
+                canvas.remove();
+                return false;
+            }
+            entry = { canvas, srcCanvas, srcCtx, origin, sig: "", animating: false, lastDraw: 0 };
+            this.entries.set(board, entry);
+        }
+        const { srcCanvas, srcCtx: ctx } = entry;
+        if (srcCanvas.width !== pxW) srcCanvas.width = pxW;
+        if (srcCanvas.height !== pxH) srcCanvas.height = pxH;
+        ctx.resetTransform();
+        ctx.clearRect(0, 0, pxW, pxH);
+        ctx.scale(RASTER, RASTER);
+
+        const drawHalf = (
+            x: number, y: number, w: number, h: number,
+            isTop: boolean, digit: string, font: string, scaleY = 1, alpha = 1,
+        ) => {
+            const halfH = h / 2 - 1;
+            const r = Math.min(5, halfH);
+            const radii = isTop ? [r, r, 0, 0] : [0, 0, r, r];
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            if (scaleY !== 1) {
+                const pivotY = isTop ? y + halfH : y + h / 2 + 1;
+                ctx.translate(0, pivotY);
+                ctx.scale(1, Math.max(0.02, scaleY));
+                ctx.translate(0, -pivotY);
+            }
+            const topY = isTop ? y : y + h / 2 + 1;
+            ctx.beginPath();
+            ctx.roundRect(x, topY, w, halfH, radii);
+            ctx.fillStyle = PROOF_RGB;
+            ctx.fill();
+            ctx.clip();
+            ctx.fillStyle = PAPER_RGB;
+            ctx.font = font;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(digit, x + w / 2, y + h / 2 + 2);
+            ctx.restore();
+        };
+
+        for (const c of cardStates) {
+            const x = c.rect.left - boardRect.left + GUTTER;
+            const y = c.rect.top - boardRect.top + GUTTER;
+            const w = c.rect.width, h = c.rect.height;
+            const s = getComputedStyle(c.card);
+            const family = /baskervville/i.test(s.fontFamily)
+                ? `${liningFamily()}, ${s.fontFamily}`
+                : s.fontFamily;
+            const font = `${s.fontWeight} ${s.fontSize} ${family}`;
+            if (c.phase < 0 || c.from === undefined || c.to === undefined) {
+                drawHalf(x, y, w, h, true, c.shown, font);
+                drawHalf(x, y, w, h, false, c.shown, font);
+            } else {
+                // Base halves behind the turning flap match content/emails/resultsFigures.tsx.
+                drawHalf(x, y, w, h, true, c.shown, font);
+                drawHalf(x, y, w, h, false, c.from, font);
+                if (c.phase < 0.5) {
+                    const p = c.phase * 2;
+                    // ease-in fold of top flap from 0 to 90deg.
+                    const angle = (p * p) * (Math.PI / 2);
+                    drawHalf(x, y, w, h, true, c.from, font, Math.cos(angle));
+                } else {
+                    const p = (c.phase - 0.5) * 2;
+                    // ease-out unfold of bottom flap from 90deg to 0.
+                    const inv = 1 - p;
+                    const angle = (inv * inv) * (Math.PI / 2);
+                    drawHalf(x, y, w, h, false, c.to, font, Math.cos(angle));
+                }
+            }
+        }
+
+        const outRect = new DOMRect(entry.origin.x, entry.origin.y, outW, outH);
+        place(entry.canvas, new DOMRect(boardRect.left + scrollX - GUTTER, boardRect.top + scrollY - GUTTER, outW, outH), RASTER);
+        const ok = this.gpu.draw(
+            { rect: outRect, dpr: RASTER, layers: [{ rect: outRect, source: srcCanvas }], atom: true },
+            entry.canvas,
+        );
+        this.maxMs = Math.max(this.maxMs, performance.now() - t0);
+        if (!ok) return animating;
+        entry.sig = sig;
+        entry.animating = animating;
+        entry.lastDraw = now;
+        this.count++;
+        board.dataset.liveFlipReady = "1";
+        if (animating) this.ensureLoop();
+        return animating;
+    }
+
+    dispose() {
+        this.disposed = true;
+        cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+        for (const [board, entry] of this.entries) {
+            entry.canvas.remove();
+            entry.srcCanvas.width = 0;
+            entry.srcCanvas.height = 0;
+            delete board.dataset.liveFlipReady;
+        }
+        this.entries.clear();
+    }
+}
+
+export class LiveExtras {
+    readonly svgs: SvgPrinter;
+    readonly frames: FramePrinter;
+    readonly rails: RailPrinter;
+    readonly flips: FlipPrinter;
+    private syncRaf = 0;
+    private syncUntil = 0;
+
+    constructor(gpu: Printer, host: HTMLElement) {
+        this.svgs = new SvgPrinter(gpu, host);
+        this.frames = new FramePrinter(gpu, host);
+        this.rails = new RailPrinter(gpu, host);
+        this.flips = new FlipPrinter(gpu, host);
+    }
+
+    metrics() {
+        return {
+            svgCount: this.svgs.metrics,
+            svgDraws: this.svgs.draws,
+            frameCount: this.frames.metrics,
+            frameDraws: this.frames.draws,
+            railCount: this.rails.metrics,
+            railDraws: this.rails.draws,
+            flip: this.flips.metrics,
+        };
+    }
+
+    scan() {
+        this.svgs.scan();
+        this.frames.scan();
+        this.rails.scan();
+        this.flips.scan();
+    }
+
+    updateDynamic() {
+        this.rails.scan();
+        this.flips.scan();
+    }
+
+    interact(target: EventTarget | null) {
+        this.frames.interact(target);
+        this.svgs.syncPositions();
+        this.pulseSync(320);
+    }
+
+    scroll() {
+        // Defer flip scanning off the synchronous scroll handler to keep print:scroll < 16 ms.
+        this.flips.scheduleScan();
+        this.svgs.syncPositions();
+    }
+
+    pulseSync(durationMs = 300) {
+        this.syncUntil = Math.max(this.syncUntil, performance.now() + durationMs);
+        if (this.syncRaf) return;
+        const step = () => {
+            this.syncRaf = 0;
+            this.svgs.syncPositions();
+            this.frames.syncPositions();
+            if (performance.now() < this.syncUntil) {
+                this.syncRaf = requestAnimationFrame(step);
+            }
+        };
+        this.syncRaf = requestAnimationFrame(step);
+    }
+
+    dispose() {
+        cancelAnimationFrame(this.syncRaf);
+        this.syncRaf = 0;
+        this.svgs.dispose();
+        this.frames.dispose();
+        this.rails.dispose();
+        this.flips.dispose();
+    }
+}
+
+// Automatically discover any visible non-media element containing direct text
+// that is not already inside an explicit [data-ink] block, stamping data-live-ink
+// so live hardware mode never depends on hand-placed tags for coverage.
+export function autoTagLiveInk(host: HTMLElement) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const tagged: HTMLElement[] = [];
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+        if (!node.textContent?.trim()) continue;
+        const el = node.parentElement;
+        if (!el || host.contains(el)) continue;
+        if (el.closest(SKIP_ROOT)) continue;
+        if (el.closest("[data-ink], [data-live-ink], .rf-flip-card, .case-video-time-ink")) continue;
+        if (!isActuallyVisible(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 0.5 || r.height < 0.5) continue;
+        el.dataset.liveInk = "1";
+        tagged.push(el);
+    }
+    return tagged;
+}
