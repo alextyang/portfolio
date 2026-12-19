@@ -163,3 +163,7 @@ both modes share `print.css` rules scoped by `data-print-gl`. After the footer l
   chart" (both modes).
 - **Collage video control:** "in both modes, the collage section at the bottom should get one video control, not one
   beneath every video." The Emails tool gallery gets one shared control line, like the Cache recording pairs.
+- **Plain-mode carousel side panels:** "Make the carousel side panel a different style in plain mode." The Emails
+  carousel's full-height edge strips stay in print mode; plain mode gets compact, contemporary previous/next controls.
+- **Side-projects gallery hidden:** "hide/disable the two-column video figure below 'What we did with the time' in
+  both modes, for now." Not rendered in any mode; code and media kept.

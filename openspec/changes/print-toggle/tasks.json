@@ -505,7 +505,35 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-18",
+   "title": "Plain-mode carousel side panels (Alex): compact contemporary previous/next controls instead of the full-height edge strips, outside print mode",
+   "spec_refs": [
+    "product/spec.md#plain-mode-charts"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "components/**",
+    "app/globals.css",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-17"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797666815.921
+ "updated_at": 1797666878.009
 }

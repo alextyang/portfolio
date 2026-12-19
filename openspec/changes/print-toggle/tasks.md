@@ -53,3 +53,6 @@
 - [ ] **T-17**: Hide the Emails side-projects gallery for now (Alex): the two-column video figure under 'What we did with the time', in all modes (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#stat-subheaders-for-results-charts
   - allow_paths: content/**, STATE.md
+- [ ] **T-18**: Plain-mode carousel side panels (Alex): compact contemporary previous/next controls instead of the full-height edge strips, outside print mode (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-charts
+  - allow_paths: components/**, app/globals.css, STATE.md, docs/reports/**
