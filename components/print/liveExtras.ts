@@ -151,6 +151,8 @@ class SvgPrinter {
             const parent = svg.parentElement;
             const op = parent ? getEffectiveOpacity(parent) : 1;
             entry.img.style.opacity = String(op);
+            const tf = getComputedStyle(svg).transform;
+            entry.img.style.transform = tf === "none" ? "" : tf;
         }
     }
 
@@ -301,6 +303,8 @@ class SvgPrinter {
         img.style.height = `${rect.height + GUTTER * 2}px`;
         const parent = svg.parentElement;
         img.style.opacity = String(parent ? getEffectiveOpacity(parent) : 1);
+        const tf = getComputedStyle(svg).transform;
+        img.style.transform = tf === "none" ? "" : tf;
     }
 
     dispose() {
@@ -341,7 +345,7 @@ class FramePrinter {
     scan() {
         const active = new Set<HTMLElement>();
         const candidates = document.querySelectorAll<HTMLElement>(
-            ".case-image img[data-print-figure], .case-video, .case-column-cell, .case-carousel-edge button, .mantine-SegmentedControl-indicator, .mantine-Tooltip-tooltip",
+            ".case-image img[data-print-figure], .case-video, .case-column-cell, .case-carousel-edge button, .case-carousel-tab, .case-disclosure-toggle, .mantine-SegmentedControl-indicator, .mantine-Tooltip-tooltip",
         );
         for (const el of candidates) {
             if (el.closest(SKIP_ROOT) || el.closest("[data-ink], [data-live-ink]")) continue;
@@ -395,6 +399,9 @@ class FramePrinter {
         if (el.matches(".case-carousel-edge button")) {
             if (el.matches(":focus-visible")) return "focus";
             if (el.matches(":hover")) return "hover";
+        }
+        if (el.matches(".case-carousel-tab")) {
+            return el.getAttribute("aria-selected") === "true" ? "selected" : "rest";
         }
         return "rest";
     }

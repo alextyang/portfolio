@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 
 // Case-study steps shown one at a time. A tab bar at the top and edge controls on the sides
 // switch steps ("Stage 2 →"); clicking or tapping either swaps to that step.
-export function CaseCarousel({ labels, tabLabels, slides }: { labels: string[]; tabLabels?: string[]; slides: ReactNode[] }) {
+export function CaseCarousel({ labels, tabSubtitles, slides }: { labels: string[]; tabSubtitles?: string[]; slides: ReactNode[] }) {
     const id = useId();
     const ref = useRef<HTMLDivElement>(null);
     const [active, setActive] = useState(0);
@@ -55,29 +55,35 @@ export function CaseCarousel({ labels, tabLabels, slides }: { labels: string[]; 
         show(next, "tab");
     };
 
-    const tabs = tabLabels ?? labels;
-
     return (
         <div ref={ref} className="case-carousel">
-            <div className="case-carousel-tabs sans" role="tablist" aria-label="Case study pages">
-                {tabs.map((tabLabel, index) => (
-                    <button
-                        key={index}
-                        ref={el => { tabRefs.current[index] = el; }}
-                        id={`${id}-tab-${index}`}
-                        type="button"
-                        role="tab"
-                        aria-selected={index === active}
-                        aria-controls={`${id}-panel-${index}`}
-                        tabIndex={index === active ? 0 : -1}
-                        data-ink-action=""
-                        className="case-carousel-tab"
-                        onClick={() => show(index, "slide")}
-                        onKeyDown={event => onTabKeyDown(event, index)}
-                    >
-                        <span className="ink-tab" data-ink={"tab-" + inkKey(tabLabel)}>{tabLabel}</span>
-                    </button>
-                ))}
+            <div className="case-carousel-tabs sans" role="tablist" aria-label="Case study stages">
+                {labels.map((label, index) => {
+                    const subtitle = tabSubtitles?.[index] || "";
+                    const isActive = index === active;
+                    return (
+                        <button
+                            key={index}
+                            ref={el => { tabRefs.current[index] = el; }}
+                            id={`${id}-tab-${index}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            aria-controls={`${id}-panel-${index}`}
+                            aria-label={subtitle ? `${label}: ${subtitle}` : label}
+                            tabIndex={isActive ? 0 : -1}
+                            data-ink-action=""
+                            className={isActive ? "case-carousel-tab is-active" : "case-carousel-tab"}
+                            onClick={() => show(index, "slide")}
+                            onKeyDown={event => onTabKeyDown(event, index)}
+                        >
+                            <span className="ink-tab case-carousel-tab-body" data-ink={"tab-" + inkKey(subtitle ? `${label}-${subtitle}` : label)}>
+                                <span className="case-carousel-tab-title">{label}</span>
+                                {subtitle && <span className="case-carousel-tab-sub">{subtitle}</span>}
+                            </span>
+                        </button>
+                    );
+                })}
             </div>
             {slides.map((slide, index) => (
                 <div key={index} id={`${id}-panel-${index}`} role="tabpanel" aria-labelledby={`${id}-tab-${index}`}

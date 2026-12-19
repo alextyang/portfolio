@@ -2186,7 +2186,7 @@ html:not([data-print]) .rf-note {
 
 html:not([data-print]) .rf-dimension {
   height: 1.5rem;
-  margin: 0.9rem 0;
+  margin: 1.4rem 0;
   border-left: 1.5px solid rgba(35, 116, 59, 0.45);
   border-right: 1.5px solid rgba(35, 116, 59, 0.45);
 }
@@ -2207,7 +2207,7 @@ html:not([data-print]) .rf-dimension > span {
 
 html:not([data-print]) .rf-axis {
   height: 1.75rem;
-  margin-top: 1.25rem;
+  margin-top: 1.5rem;
   border-top: 1px solid var(--chart-border);
   font-size: 0.8125rem;
   color: var(--chart-muted);
@@ -2589,7 +2589,7 @@ html:not([data-print]) .rf-ledger-label {
 }
 
 html:not([data-print]) .rf-ledger-foot {
-  margin-top: 0.7rem;
+  margin-top: 0.85rem;
   font-size: 0.8125rem;
   color: var(--chart-muted);
 }
@@ -3009,16 +3009,17 @@ html:not([data-print]) .case-carousel-edge.is-left button:hover .case-carousel-a
   }
 }
 
-/* Carousel top tablist (both modes, matching SegmentedContent tabs). */
+/* Carousel top tablist (both modes, matching SegmentedContent tabs).
+   Shows "Stage N" with the muted stage title beneath on wider screens, and only
+   "Stage N" on phones so all three tabs sit cleanly in one row with no overflow. */
 .case-carousel-tabs {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: baseline;
-  gap: 0.35rem 1rem;
-  margin-bottom: 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 0.75rem;
+  margin-bottom: 1.75rem;
 }
 
 .case-carousel-slide > h1:first-child {
@@ -3027,17 +3028,44 @@ html:not([data-print]) .case-carousel-edge.is-left button:hover .case-carousel-a
 
 .case-carousel-tab {
   position: relative;
-  padding: 0.25rem 0.35rem 0.35rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 0.45rem 0.55rem 0.6rem;
   border: 0;
-  border-bottom: 1px solid transparent;
+  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-light-large);
   font-family: var(--sans), sans-serif;
-  font-size: 0.875rem;
-  font-weight: 300;
-  line-height: 1.35;
+  text-align: left;
   cursor: pointer;
   transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.case-carousel-tab-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.case-carousel-tab-title {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.case-carousel-tab-sub {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 350;
+  line-height: 1.3;
+  color: var(--text-light);
+  text-wrap: balance;
 }
 
 .case-carousel-tab:hover {
@@ -3051,13 +3079,20 @@ html:not([data-print]) .case-carousel-edge.is-left button:hover .case-carousel-a
 
 .case-carousel-tab[aria-selected="true"] {
   color: var(--text-heading);
-  font-weight: 450;
   border-bottom-color: var(--underline-color);
 }
 
+.case-carousel-tab[aria-selected="true"] .case-carousel-tab-sub {
+  color: var(--text-light-large);
+}
+
 html:not([data-print]) .case-carousel-tab[aria-selected="true"] {
-  border-bottom: 2px solid var(--chart-after);
+  border-bottom-color: var(--chart-after);
   color: var(--text-heading);
+}
+
+html:not([data-print]) .case-carousel-tab[aria-selected="true"] .case-carousel-tab-title {
+  color: var(--chart-after);
 }
 
 html[data-print]:not([data-bake-ink]) .case-carousel-tab[aria-selected="true"] {
@@ -3065,15 +3100,26 @@ html[data-print]:not([data-bake-ink]) .case-carousel-tab[aria-selected="true"] {
   background: rgb(45 56 138 / 7%);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .case-carousel-tabs {
-    gap: 0.25rem 0.65rem;
-    margin-bottom: 1.15rem;
+    gap: 0.35rem;
+    margin-bottom: 1.25rem;
   }
 
   .case-carousel-tab {
-    font-size: 0.8125rem;
-    padding: 0.3rem 0.25rem;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0.4rem 0.35rem;
+    text-align: center;
+  }
+
+  .case-carousel-tab-title {
+    font-size: 0.875rem;
+  }
+
+  .case-carousel-tab-sub {
+    display: none;
   }
 }
 
@@ -3113,10 +3159,14 @@ html[data-print]:not([data-bake-ink]) .case-carousel-tab[aria-selected="true"] {
 }
 
 .case-disclosure-label {
+  position: relative;
+  z-index: 1;
   display: inline-block;
 }
 
 .case-disclosure-right {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
