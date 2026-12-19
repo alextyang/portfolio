@@ -52,8 +52,8 @@ export const caseStudies: readonly CaseStudy[] = [
         slug: "cache",
 
         // For preview cards
-        previewTitle: "Enrollment Data Cache",
-        previewSubtitle: "270 lines of Next.js that took product data on our static sites from a 5–30-second wait to rendering with the page.",
+        previewTitle: "Dynamic Data in Static Sites",
+        previewSubtitle: "A runtime Airtable proxy that provides live data on first paint, inside stateless static sites, saving 5–30s of friction.",
 
         primaryField: "Backend",
         fieldTags: ["Backend", "Frontend"],
@@ -68,8 +68,8 @@ export const caseStudies: readonly CaseStudy[] = [
         coverImageAlt: "",
 
         // For case study page
-        title: "Preloading Enrollment Data on Static Course Sites",
-        subtitle: "A runtime Airtable proxy that grew into a browser-side snapshot, with the original direct-request path kept as the fallback.",
+        title: "Dynamic Data in Static Sites",
+        subtitle: "A runtime Airtable proxy that provides live data on first paint, inside stateless static websites, by serving its own cache. Saving 5–30s of a missing call to action.",
     },
     {
         slug: "songs",
