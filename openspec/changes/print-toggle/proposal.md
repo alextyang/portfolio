@@ -41,7 +41,8 @@ files only where they clearly help.
   mode is live.
 - **Non-Goals:** changing the plain site's design beyond fixing gaps found while making it the default; a new look
   for print mode (the target stays the pre-optimization shader view); printing on devices without hardware graphics
-  (depends on decision 1); deleting files from the asset server (needs Alex's separate approval).
+  (depends on decision 1); removing the prebaked pre-render system or its asset-server files (Alex: "Keep the
+  prebaked mode though, don't remove it yet").
 
 ## Phases (each ships on its own)
 0. **Now:** finish the fix in progress (original screen size, no stripe pattern; 1.25x experiment reverted).
@@ -51,8 +52,8 @@ files only where they clearly help.
 3. **Simple live shader:** the new print mode behind the switch, checked side by side against the pre-optimization
    build.
 4. **Measure, then pre-bake only what misses the budget.**
-5. **Retire the old pre-render system** (code, bake scripts and their docs); asset-server files stay until Alex
-   approves removing them.
+5. **Keep the prebaked mode.** Today's pre-rendered print stays available as its own mode (`?print=baked`), re-baked
+   for the new footer; nothing is removed for now (Alex, 2026-12-18).
 
 ## Open decisions
 

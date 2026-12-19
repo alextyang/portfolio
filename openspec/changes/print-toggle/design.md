@@ -9,14 +9,15 @@ phase 3 compares against a local build of that commit in a separate worktree.
 |---|---|---|
 | Plain (default) | no `data-print` | The unfiltered site. Print CSS is inert because every print rule is scoped under `html[data-print]`. |
 | Print | `data-print="1"`, `data-print-gl="hardware"` | The live shader (section 4). |
+| Prebaked print | `data-print="1"`, `data-print-gl="software"`, `data-atoms` | Today's zero-WebGL pre-rendered print, kept as its own mode (`?print=baked`). |
 | Print unavailable | plain, plus `data-print-unavailable` on the switch | Plain site; the switch is disabled with a note (decision 1). |
 
 - **Server HTML is always plain.** `app/layout.tsx` stops emitting `data-print` and stops probing the atom host, so
   pages stay static and the first paint is always correct for the default.
 - **Choice:** `localStorage["print-mode"] = "on" | "off"` (decision 2). A tiny inline script at the start of
   `<head>` sets `data-print` before first paint for returning visitors who chose print. URL `?print=on|off` wins
-  over storage and is carried across internal links, as `?print=` is today. The existing developer values
-  (`gpu`, `gpu-main`, `cpu`, `proof`, `off`) are removed in phase 5.
+  over storage and is carried across internal links, as `?print=` is today. `?print=baked` opens the prebaked
+  mode; the existing developer values (`gpu`, `gpu-main`, `cpu`, `proof`) keep working.
 - **One store:** `printMode.ts` keeps `setPrintMode` and `usePagePrintMode` and adds `togglePrintMode()`, which
   updates storage, the attribute and the event the hooks already listen to. Nothing reloads the page.
 - **Switching on:** the plain page stays fully visible until each element's print is ready, then that element swaps
@@ -101,18 +102,13 @@ Pre-bake only what misses a budget row, from this candidate list, highest expect
 
 Already baked and kept: `paper.webp`, the grey home-video master, the case screenshot originals.
 
-## 6. Retire the old pre-render system (phase 5)
+## 6. Keep the prebaked mode (phase 5)
 
-Delete once phase 3 is live and verified: the atom bake (`scripts/bake-print.mjs`, `bake-state-plates.mjs`,
-`components/print/atoms*.css`, `atoms.json`, `nativeAtoms.ts`, `nativeStates.ts`, `verifyInk.worker.ts`), the
-CSS halftone tiles and their stack in `print.css`, native plates and colour planes (`nativeMedia.ts`,
-`nativePlates.ts`, `mediaColour.ts`), the pre-printed case and home videos (`bake-case-video.mjs`, `bake-video.mjs`,
-`case-ink.c`, `print-avc.c`, `caseVideoSizes.json`, `homeVideoSizes.json`), the worker path (`livePrint.worker.ts`),
-the layout-width snapping (`print-widths.mjs`, `widths.css`, if nothing else uses it) and the clock glyph sprite.
-Update `STATE.md` and archive the `site-prerender` change.
-
-Files on the asset server (about 14,000 print images and the pre-printed videos) are left in place. Removing them
-needs Alex's approval, done through `ops remove`.
+Alex: "Keep the prebaked mode though, don't remove it yet." The zero-WebGL pre-render system (atoms, CSS halftone
+tiles, native plates, pre-printed videos, width snapping) stays in the code and on the asset host, reachable as
+`?print=baked` (and, until phase 3 lands, from the footer switch per decision 4). The live shader must not break it:
+both modes share `print.css` rules scoped by `data-print-gl`. After the footer lands, re-bake (`npm run bake:print --
+--chrome`) so the footer's text has prebaked ink, stage the new files, and check both modes.
 
 ## Executable Fitness Checks
 - `npm run build` and `npx tsc --noEmit -p .` pass; `npx eslint` is clean on changed files.
@@ -122,4 +118,4 @@ needs Alex's approval, done through `ops remove`.
   `?print=on|off` overrides.
 - Print mode: side-by-side captures against the local `2fb9a20` build in Safari and Chrome at 1440×900 and phone
   width; the budget table above, measured.
-- Phase 5: no remaining imports of the deleted modules; the build no longer needs `bake:print`.
+- Phase 5: `?print=baked` loads every prebaked piece with no fallbacks on home, Emails and Cache (WebKit and Chromium sweeps), footer included.

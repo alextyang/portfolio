@@ -35,3 +35,11 @@ Pre-baked print files SHALL exist only for elements that miss the print mode bud
 #### Scenario: Budget review
 - **WHEN** phase 4 measurement is complete
 - **THEN** every pre-baked file is justified by a recorded budget miss
+
+### Requirement: Prebaked mode kept
+The prebaked zero-WebGL print SHALL remain available as its own mode (`?print=baked`), including the new footer, and
+SHALL NOT be removed by this change.
+
+#### Scenario: Opening the prebaked mode
+- **WHEN** a visitor opens any page with `?print=baked`
+- **THEN** every prebaked piece loads with no fallbacks, the footer included

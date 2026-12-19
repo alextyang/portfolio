@@ -17,6 +17,6 @@
 - [ ] **T-05**: Phase 4: measure the print mode budget on Mac Safari/Chrome and a phone; pre-bake only rows that miss it (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#measured-pre-baking
   - allow_paths: scripts/**, components/**, docs/reports/**, STATE.md
-- [ ] **T-06**: Phase 5: retire the zero-WebGL pre-render system (atoms, CSS halftone tiles, native plates, pre-printed videos, worker, width snapping); update STATE.md; asset-server files kept pending approval (`status=pending | role=implementer`)
-  - spec_refs: product/spec.md#simple-live-shader-print-mode, product/spec.md#measured-pre-baking
-  - allow_paths: scripts/**, components/**, app/**, content/**, package.json, STATE.md, docs/**
+- [ ] **T-06**: Phase 5: keep the prebaked mode reachable as ?print=baked (no removal, per Alex); re-bake for the footer, stage, and sweep both modes (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#prebaked-mode-kept
+  - allow_paths: components/print/**, scripts/**, STATE.md, docs/reports/**
