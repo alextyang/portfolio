@@ -29,7 +29,7 @@ export const caseStudies: readonly CaseStudy[] = [
         slug: "emails",
 
         // For preview cards
-        previewTitle: "Content Operations App",
+        previewTitle: "Automating Email Production",
         previewSubtitle: "Cut email production time by 75% for a team designing at least 100 emails per month.",
 
         primaryField: "Fullstack",
@@ -46,7 +46,7 @@ export const caseStudies: readonly CaseStudy[] = [
 
         // For case study page
         title: "Automating Email Production",
-        subtitle: "Cutting hands-on production time by 75% while keeping the team's editing tools and final QA review intact.",
+        subtitle: "Cut email production time by 75% for a team designing at least 100 emails per month, while keeping the team's editing tools and final QA review intact.",
     },
     {
         slug: "cache",
