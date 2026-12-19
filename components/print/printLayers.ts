@@ -20,6 +20,7 @@ type InkEntry = {
     initial: boolean;
     printing: boolean;
     skipped: boolean;
+    blankRetries: number;
 };
 
 type StillEntry = {
@@ -47,6 +48,23 @@ function snapDoc(n: number) {
 function elementSignature(el: HTMLElement) {
     const img = el.matches("[data-print-poster]") ? el.querySelector("img") : null;
     return img ? (img.currentSrc || img.getAttribute("src") || "") : (el.textContent ?? "");
+}
+
+const MAX_BLANK_RETRIES = 5;
+const BLANK_RETRY_MS = 250;
+
+function hasInkPixels(canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx || !canvas.width || !canvas.height) return false;
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    // Fast strided pass first, then exact scan before declaring blank.
+    for (let i = 3; i < data.length; i += 64) {
+        if (data[i] > 0) return true;
+    }
+    for (let i = 3; i < data.length; i += 4) {
+        if (data[i] > 0) return true;
+    }
+    return false;
 }
 
 function waitImage(img: HTMLImageElement, done: () => void) {
@@ -239,6 +257,7 @@ export class PrintLayers {
         entry.activeState = "rest";
         entry.printing = false;
         entry.skipped = false;
+        entry.blankRetries = 0;
         delete el.dataset.inkReady;
         delete el.dataset.inkState;
         el.style.removeProperty("--live-ink");
@@ -287,6 +306,7 @@ export class PrintLayers {
                     initial: inView,
                     printing: false,
                     skipped: false,
+                    blankRetries: 0,
                 };
                 this.inkEntries.set(el, entry);
                 this.resizeObserver.observe(el);
@@ -498,7 +518,7 @@ export class PrintLayers {
 
     private printInkElement(el: HTMLElement, state: string) {
         const entry = this.inkEntries.get(el);
-        if (!entry || !el.isConnected || (state === "rest" && entry.printing)) {
+        if (!entry || !el.isConnected || (state === "rest" && (entry.printing || entry.states.has("rest")))) {
             this.settleInitial(el);
             return;
         }
@@ -533,7 +553,7 @@ export class PrintLayers {
         }
         entry.skipped = false;
 
-        // Wait for poster images to finish loading before printing.
+        // Wait for poster images to finish loading and decoding before printing.
         if (el.matches("[data-print-poster]")) {
             const img = el.querySelector("img");
             if (img && (!img.complete || !img.naturalWidth)) {
@@ -542,7 +562,7 @@ export class PrintLayers {
                 if (!this.waitingImages.has(img)) {
                     this.waitingImages.add(img);
                     waitImage(img, () => {
-                        if (this.disposed || !el.isConnected) return;
+                        if (this.disposed || !el.isConnected || entry.states.has("rest") || entry.printing) return;
                         entry.skipped = false;
                         this.inkQueue.add(el);
                         this.scheduleSlice();
@@ -599,7 +619,9 @@ export class PrintLayers {
         const token = entry.generation;
         const inkCanvas = document.createElement("canvas");
         let drawn = false;
+        const expectsInk = el.matches("[data-print-poster]") || !!el.querySelector("img") || content.trim().length > 0;
         let loadingImage = false;
+        let blankOutput = false;
         try {
             // Temporarily unmask the source DOM without CSS transitions so
             // getComputedStyle reads final ink/underline/opacity synchronously.
@@ -616,7 +638,11 @@ export class PrintLayers {
                     { rect: capture.rect, dpr: RASTER, layers: [{ rect: capture.rect, source: capture.src }], atom: true },
                     inkCanvas,
                 );
-                this.staticPrinted++;
+                if (drawn && expectsInk && !hasInkPixels(inkCanvas)) {
+                    blankOutput = true;
+                    drawn = false;
+                }
+                if (drawn) this.staticPrinted++;
             }
         } catch {
             drawn = false;
@@ -630,12 +656,32 @@ export class PrintLayers {
             entry.skipped = true;
             void this.mirror.imagesReady().catch(() => {}).finally(() => {
                 if (this.disposed || !el.isConnected || entry.generation !== token) return;
+                if (state === "rest" && (entry.states.has("rest") || entry.printing)) return;
                 entry.skipped = false;
                 this.inkQueue.add(el);
                 this.scheduleSlice();
             });
             return;
         }
+
+        if (blankOutput) {
+            inkCanvas.width = 0;
+            inkCanvas.height = 0;
+            if (entry.blankRetries < MAX_BLANK_RETRIES) {
+                entry.blankRetries++;
+                entry.skipped = true;
+                window.setTimeout(() => {
+                    if (this.disposed || !el.isConnected || entry.generation !== token) return;
+                    if (state === "rest" && (entry.states.has("rest") || entry.printing)) return;
+                    entry.skipped = false;
+                    this.inkQueue.add(el);
+                    this.scheduleSlice();
+                }, BLANK_RETRY_MS);
+            }
+            this.settleInitial(el);
+            return;
+        }
+        entry.blankRetries = 0;
 
         if (!drawn) {
             inkCanvas.width = 0;
@@ -670,6 +716,7 @@ export class PrintLayers {
                     return;
                 }
                 const shared = !!edgeKey;
+                let prevToRevoke: string | undefined;
                 if (edgeKey) {
                     const existing = this.edgeCache.get(edgeKey);
                     if (existing) {
@@ -684,11 +731,12 @@ export class PrintLayers {
                     this.edgeCache.set(edgeKey, url);
                 } else {
                     const prev = entry.states.get(state);
-                    if (prev && !prev.shared) URL.revokeObjectURL(prev.url);
+                    if (prev && prev.url !== url && !prev.shared) prevToRevoke = prev.url;
                 }
                 entry.states.set(state, { url, shared });
                 const apply = () => {
                     if (this.disposed || entry.generation !== token || !el.isConnected) return;
+                    if (entry.states.get(state)?.url !== url) return;
                     if (entry.activeState === state) this.applyInkState(el, entry, state, url);
                 };
                 if (!this.initialDone && entry.initial && state === "rest") {
@@ -696,6 +744,12 @@ export class PrintLayers {
                     this.settleInitial(el);
                 } else {
                     apply();
+                }
+                // Wait until after the next paint before revoking a replaced URL
+                // so a stale batched callback or compositor frame never reads it.
+                if (prevToRevoke) {
+                    const stale = prevToRevoke;
+                    requestAnimationFrame(() => URL.revokeObjectURL(stale));
                 }
             }, () => {
                 if (entry.generation === token) entry.printing = false;
