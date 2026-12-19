@@ -74,3 +74,6 @@
 - [ ] **T-24**: Remove the intro paragraph under the Emails 'Crafting a Wizard' heading (Alex) (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, STATE.md
+- [ ] **T-25**: Calmer spacing in the Emails Results section (Alex), both modes (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-charts
+  - allow_paths: app/globals.css, content/**, STATE.md, docs/reports/**

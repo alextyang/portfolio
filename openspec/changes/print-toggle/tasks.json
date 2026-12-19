@@ -691,7 +691,36 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-25",
+   "title": "Calmer spacing in the Emails Results section (Alex), both modes",
+   "spec_refs": [
+    "product/spec.md#plain-mode-charts"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/globals.css",
+    "content/**",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-20",
+    "T-15"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797667387.054
+ "updated_at": 1797667424.457
 }
