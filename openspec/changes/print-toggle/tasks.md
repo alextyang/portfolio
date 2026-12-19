@@ -92,3 +92,6 @@
 - [x] **T-30**: Cache case renamed 'Dynamic Data in Static Sites' on both pages; preview summary and case subtitle set to Alex's short and long wording (Alex) (`status=verified | role=implementer | sha=43686aba1d | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, app/**/*.tsx, STATE.md
+- [ ] **T-31**: Rounded media corners clean in every mode, size and engine: no image, video, colour or paper poking past or gapping inside the rounded border (Alex) (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: app/globals.css, components/print/**, components/content/**, content/shared/**, components/media/**, STATE.md, docs/reports/**

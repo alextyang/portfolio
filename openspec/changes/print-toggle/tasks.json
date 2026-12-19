@@ -465,7 +465,7 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null,
-   "updated_at": "2026-12-19T09:06:04.150494Z"
+   "updated_at": "2026-12-19T09:15:21.661900Z"
   },
   {
    "id": "T-16",
@@ -896,7 +896,38 @@
    "updated_at": "2026-12-19T08:47:54.696031Z",
    "verified_at": "2026-12-19T08:47:54.696031Z",
    "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
+  },
+  {
+   "id": "T-31",
+   "title": "Rounded media corners clean in every mode, size and engine: no image, video, colour or paper poking past or gapping inside the rounded border (Alex)",
+   "spec_refs": [
+    "product/spec.md#plain-mode-type-and-tone"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/globals.css",
+    "components/print/**",
+    "components/content/**",
+    "content/shared/**",
+    "components/media/**",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-12"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797671498.326
+ "updated_at": 1797671826.133
 }
