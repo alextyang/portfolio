@@ -22,12 +22,12 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "verified",
+   "status": "in_progress",
    "worker_id": "w-78fa95ca",
    "verified_sha": "247e963fee6acf6c72044e9bc1fa1b9a0badc76b",
    "verified_by": "ops spec reconcile",
    "blocked_reason": null,
-   "updated_at": "2026-12-19T04:25:10.450056Z",
+   "updated_at": "2026-12-19T04:36:24.572519Z",
    "verified_at": "2026-12-19T04:25:10.450056Z",
    "reconciled_reason": "Live on alexya.ng: server HTML has no data-print, plain homepage has 0 video tags and no print requests (checked in real Safari); ?print=on still opens the print with 20 atoms ready"
   },
@@ -111,11 +111,12 @@
     "T-03"
    ],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
+   "status": "in_progress",
+   "worker_id": "w-9b2127b8",
    "verified_sha": null,
    "verified_by": null,
-   "blocked_reason": null
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T05:03:00.542981Z"
   },
   {
    "id": "T-05",
@@ -198,6 +199,64 @@
     "T-03"
    ],
    "review_required": true,
+   "status": "verified",
+   "worker_id": "w-b15f8230",
+   "verified_sha": "c0b5ded80d4d1b7137527fbdd5796bec7bf3a4df",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T04:51:35.825620Z",
+   "verified_at": "2026-12-19T04:51:35.825620Z",
+   "reconciled_reason": "Live on alexya.ng: real Safari shows the flat printer centred with only its label; outline when off, grained filled print when on; switch toggles without reload; images served from /_next/static/media (200 through Cloudflare)"
+  },
+  {
+   "id": "T-08",
+   "title": "Ink-only figures (Alex): Web Inspector network timelines and other chart-like media show only their print in both print modes, no colour layer",
+   "spec_refs": [
+    "product/spec.md#ink-only-figures"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "components/**",
+    "content/**",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-04"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-09",
+   "title": "Homepage poster glyph shader (Alex): restore GlyphImageHoverNoiseMesh on the homepage posters in plain mode, printed live underneath the print shader in print mode",
+   "spec_refs": [
+    "product/spec.md#homepage-poster-glyph-shader"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "components/**",
+    "AGENTS.md",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-04"
+   ],
+   "review_required": true,
    "status": "pending",
    "worker_id": null,
    "verified_sha": null,
@@ -205,5 +264,5 @@
    "blocked_reason": null
   }
  ],
- "updated_at": 1797654549.294
+ "updated_at": 1797657983.673
 }

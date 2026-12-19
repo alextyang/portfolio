@@ -114,3 +114,16 @@ both modes share `print.css` rules scoped by `data-print-gl`. After the footer l
 - Print mode: side-by-side captures against the local `2fb9a20` build in Safari and Chrome at 1440×900 and phone
   width; the budget table above, measured.
 - Phase 5: `?print=baked` loads every prebaked piece with no fallbacks on home, Emails and Cache (WebKit and Chromium sweeps), footer included.
+
+## 7. Additions from review (Alex, 2026-12-18)
+
+- **Ink-only figures:** "the chart should not replace itself, its not a color-needed figure." The Cache recording
+  pairs put a Web Inspector network timeline (the comparison video) beside each screen recording; in print mode its
+  colour layer covers the print. Mark chart-like media ink-only (a `CaseVideo` comparison option or a data attribute
+  on the figure) so neither the prebaked colour wrapper nor the live shader's colour pass applies to them.
+- **Homepage poster glyph shader:** "add back the original glyph shader on the homepage, including underneath the
+  print mode shader." Restore `GlyphImageHoverNoiseMesh` (deleted in the poster print port, last version at the
+  commit before `9930dc2`) with its shared poster canvas host and the poster hover/phone-centred reveal. Plain mode
+  shows it directly (the homepage's only WebGL). In live print mode its canvas is a moving source: the print shader
+  prints it per frame while it is visible and changing, the same way it prints videos, and holds the last print when
+  it is still. Prebaked mode keeps its baked posters. `AGENTS.md`'s poster-reveal rule names the restored mesh again.

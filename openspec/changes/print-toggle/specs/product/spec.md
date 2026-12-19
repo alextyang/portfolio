@@ -2,11 +2,22 @@
 
 ### Requirement: Plain site by default
 Every page SHALL load as the plain, unfiltered site for every visitor who has not turned print mode on, with no
-request to the print asset host and no WebGL context.
+request to the print asset host and no WebGL context, except the homepage poster glyph shader (next requirement).
 
 #### Scenario: First visit
 - **WHEN** a visitor opens any page with no saved choice and no `?print=` parameter
 - **THEN** the page renders plain, and the server HTML carries no `data-print` attribute
+
+### Requirement: Homepage poster glyph shader
+The homepage case posters SHALL render through the original glyph shader (`GlyphImageHoverNoiseMesh`: the poster
+drawn as glyph cells that resolve to the image on hover, or when centred on a phone) in plain mode, and in print mode
+the print shader SHALL print that glyph rendering rather than the bare image (Alex: "add back the original glyph
+shader on the homepage, including underneath the print mode shader").
+
+#### Scenario: Hovering a poster
+- **WHEN** a visitor hovers a homepage poster, in plain or print mode
+- **THEN** the glyph cells resolve to the poster with the original reveal timing, and in print mode that motion is
+  printed live without moving or resampling the paper grain
 
 ### Requirement: Footer printer switch
 Every page SHALL end with a footer containing a flat side-view (2D) Swiss-modernist drawing of a risograph printer that
@@ -50,3 +61,12 @@ SHALL NOT be removed by this change.
 #### Scenario: Opening the prebaked mode
 - **WHEN** a visitor opens any page with `?print=baked`
 - **THEN** every prebaked piece loads with no fallbacks, the footer included
+
+### Requirement: Ink-only figures
+Charts and chart-like recordings (the Web Inspector network timelines beside the Cache screen recordings, the drawn
+Emails and Cache charts) SHALL show only their print in both print modes, with no colour layer over or in place of
+the print. Colour stays for figures that need it (screens, photos).
+
+#### Scenario: Watching a network timeline in print mode
+- **WHEN** a visitor views a Cache recording pair in print mode
+- **THEN** the network timeline stays printed in ink the whole time; only the screen recording beside it shows colour
