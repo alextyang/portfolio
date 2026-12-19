@@ -6,6 +6,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { nativeAtoms } from "./nativeAtoms";
 import { inkTables } from "./inkTables";
 import { disablePrintMode, printModeKind, setPrintMode, usePagePrintMode } from "./printMode";
+import {
+    handlePopStateTransition,
+    navigateWithTransition,
+    notifyRouteCommitted,
+    registerPrintEngine,
+} from "./pageTransitions";
 
 const load = () => import("./printEngine");
 const early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
@@ -22,6 +28,7 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
     const params = useSearchParams();
     const canvas = useRef<HTMLCanvasElement>(null);
     const engine = useRef<ReturnType<typeof import("./printEngine").startPrint> | null>(null);
+    const lastCommittedPath = useRef(path);
 
     // Apply print opt-in / saved choice / URL overrides on mount.
     // Plain mode has no preconnect, no atom requests, and no printEngine import.
@@ -58,8 +65,12 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
         void (early ?? load()).then(({ startPrint }) => {
             if (disposed) return;
             const started = startPrint(target);
-            if (disposed) started.dispose();
-            else engine.current = started;
+            if (disposed) {
+                started.dispose();
+            } else {
+                engine.current = started;
+                registerPrintEngine(started);
+            }
         }).catch(error => {
             if (disposed) return;
             console.warn("Live print unavailable; turning print mode off.", error);
@@ -69,13 +80,15 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
         });
         return () => {
             disposed = true;
+            registerPrintEngine(null);
             engine.current?.dispose();
             engine.current = null;
         };
     }, [enabled]);
 
-    // Preserve ?print= and ?stats= across internal links, and keep poster
-    // navigation client-side in print mode so the root overlay stays mounted.
+    // Preserve ?print= and ?stats= across internal links, keep navigation
+    // client-side so the overlay stays mounted, and crossfade page changes
+    // in both plain and print modes (including browser back/forward).
     useLayoutEffect(() => {
         const handleInternalLink = (event: MouseEvent) => {
             if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
@@ -87,22 +100,51 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
             if (!isInternalPage) return;
             const current = new URLSearchParams(location.search);
             const carry = ["print", "stats"].filter(key => current.has(key));
-            const isPoster = link.matches("a[data-print-src]") && link.pathname.startsWith("/case/");
-            if (!carry.length && !(enabled && isPoster)) return;
-            event.preventDefault();
             const next = new URLSearchParams(link.search);
             for (const key of carry) {
                 if (!next.has(key)) next.set(key, current.get(key)!);
             }
             const query = next.toString();
-            router.push(link.pathname + (query ? "?" + query : "") + link.hash);
+            const dest = link.pathname + (query ? "?" + query : "") + link.hash;
+            const pathChanged = link.pathname !== location.pathname;
+            if (!pathChanged && !carry.length) return;
+            event.preventDefault();
+            if (pathChanged) {
+                navigateWithTransition(link.pathname, () => router.push(dest));
+            } else {
+                router.push(dest);
+            }
         };
-        document.addEventListener("click", handleInternalLink);
-        return () => document.removeEventListener("click", handleInternalLink);
-    }, [enabled, router]);
+        const handlePopState = () => {
+            handlePopStateTransition(lastCommittedPath.current);
+        };
+        type NavEventLike = Event & { navigationType?: string; destination?: { url: string } };
+        const nav = (window as Window & {
+            navigation?: {
+                addEventListener: (type: "navigate", listener: (e: NavEventLike) => void) => void;
+                removeEventListener: (type: "navigate", listener: (e: NavEventLike) => void) => void;
+            };
+        }).navigation;
+        const handleNavigate = (event: NavEventLike) => {
+            if (event.navigationType !== "traverse" || !event.destination?.url) return;
+            const dest = new URL(event.destination.url);
+            if (dest.origin !== location.origin || dest.pathname === location.pathname) return;
+            handlePopStateTransition(location.pathname, dest.pathname);
+        };
+        document.addEventListener("click", handleInternalLink, true);
+        window.addEventListener("popstate", handlePopState, true);
+        nav?.addEventListener("navigate", handleNavigate);
+        return () => {
+            document.removeEventListener("click", handleInternalLink, true);
+            window.removeEventListener("popstate", handlePopState, true);
+            nav?.removeEventListener("navigate", handleNavigate);
+        };
+    }, [router]);
 
     useLayoutEffect(() => {
         engine.current?.navigate();
+        lastCommittedPath.current = path;
+        notifyRouteCommitted(path);
     }, [path, params]);
 
     return enabled ? (

@@ -525,7 +525,7 @@ export default function GlyphImageHoverNoise({
                     orthographic
                     dpr={dpr}
                     frameloop="demand"
-                    gl={{ alpha: true, preserveDrawingBuffer: true }}
+                    gl={{ alpha: true }}
                     camera={{ position: [0, 0, 5], zoom: 100 }}
                     onCreated={({ gl }) => {
                         gl.setClearColor("#000000", 0);

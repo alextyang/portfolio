@@ -1,7 +1,6 @@
 import { MediaColour } from "./mediaColour";
 import { PageMirror } from "./pageMirror";
 import { mirrorAtom } from "./atomPrinter";
-import { getGlyphPosters, subscribeGlyphChange } from "./glyphBridge";
 import { intersect, pad, place, RASTER, type Stats } from "./printBands";
 import type { MediaBox } from "./printGL";
 import type { Input, Frost } from "./liveFrame";
@@ -22,6 +21,7 @@ type InkEntry = {
     printing: boolean;
     skipped: boolean;
     blankRetries: number;
+    failed?: boolean;
 };
 
 type StillEntry = {
@@ -68,6 +68,37 @@ function hasInkPixels(canvas: HTMLCanvasElement) {
     return false;
 }
 
+function encodeCanvas(
+    canvas: HTMLCanvasElement,
+    done: (url: string | null) => void,
+) {
+    // View Transitions suppress idle/rendering tasks in Chromium and WebKit,
+    // which stalls canvas.toBlob() for ~1s per element; use synchronous toDataURL
+    // only while preparing a transition snapshot and keep async toBlob elsewhere.
+    if (document.documentElement.hasAttribute("data-vt-preparing")) {
+        try {
+            const url = canvas.toDataURL("image/png");
+            canvas.width = 0;
+            canvas.height = 0;
+            done(url);
+        } catch {
+            canvas.width = 0;
+            canvas.height = 0;
+            done(null);
+        }
+        return;
+    }
+    canvas.toBlob(blob => {
+        canvas.width = 0;
+        canvas.height = 0;
+        done(blob ? URL.createObjectURL(blob) : null);
+    });
+}
+
+function revokeIfBlob(url: string) {
+    if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+}
+
 function waitImage(img: HTMLImageElement, done: () => void) {
     const finish = () => {
         img.removeEventListener("load", finish);
@@ -101,20 +132,14 @@ export class PrintLayers {
     private readonly stillQueue = new Set<HTMLImageElement>();
     private readonly resizeObserver: ResizeObserver;
     private readonly visibility: IntersectionObserver;
-    private readonly glyphStates = new Map<string, {
-        canvas: HTMLCanvasElement;
-        poster: HTMLElement;
-        sourceCanvas: HTMLCanvasElement;
-        version: number;
-        key: string;
-    }>();
-    private readonly unsubscribeGlyph: () => void;
     private readonly initialWaiting = new Set<HTMLElement>();
+    private readonly initialTargets = new Set<HTMLElement>();
+    private readonly readyListeners = new Set<() => void>();
     private readonly initialApply: Array<() => void> = [];
     private initialDone = false;
     private initialTimer = 0;
     private sliceHandle = 0;
-    private sliceIsIdle = false;
+    private sliceMode: "raf" | "idle" | "timer" = "raf";
     private rescan = true;
     private colour?: MediaColour;
     private disposed = false;
@@ -122,12 +147,9 @@ export class PrintLayers {
     private staticPrinted = 0;
     private stillsPrinted = 0;
     private videoFrames = 0;
-    private glyphFrames = 0;
-    private glyphMaxMs = 0;
 
     constructor(private gpu: Printer, private wake: () => void, private host: HTMLElement) {
         this.mirror = new PageMirror(this.invalidate, undefined, true);
-        this.unsubscribeGlyph = subscribeGlyphChange(() => this.wake());
         this.resizeObserver = new ResizeObserver(changes => {
             for (const { target } of changes) {
                 if (!(target instanceof HTMLElement) || !target.hasAttribute("data-ink")) continue;
@@ -155,24 +177,45 @@ export class PrintLayers {
             staticPrinted: this.staticPrinted,
             stillsPrinted: this.stillsPrinted,
             videoFrames: this.videoFrames,
-            glyphFrames: this.glyphFrames,
-            glyphMaxMs: +this.glyphMaxMs.toFixed(2),
             pendingInk: this.inkQueue.size,
             pendingStills: this.stillQueue.size,
         };
     }
 
+    onScreenReady(listener: () => void) {
+        this.readyListeners.add(listener);
+        return () => {
+            this.readyListeners.delete(listener);
+        };
+    }
+
+    private notifyReady() {
+        for (const listener of this.readyListeners) listener();
+    }
+
+    isFirstScreenReady() {
+        if (this.rescan) return false;
+        for (const el of this.initialTargets) {
+            if (!el.isConnected) continue;
+            const entry = this.inkEntries.get(el);
+            if (!entry || entry.failed) continue;
+            const box = this.measureInkBox(el);
+            if (!el.matches("[data-print-poster]") && !this.isPrintable(el, box)) continue;
+            if (el.dataset.inkReady !== "live") return false;
+        }
+        for (const [source, entry] of this.stills) {
+            if (!source.isConnected || entry.carousel || entry.done) continue;
+            if (entry.rect.bottom > scrollY && entry.rect.top < scrollY + innerHeight &&
+                entry.rect.right > scrollX && entry.rect.left < scrollX + innerWidth) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     scroll() {
         this.colour?.scroll();
         if (this.inkQueue.size || this.stillQueue.size) this.scheduleSlice();
-        // Wake if a glyph poster updated while offscreen and may now be in view.
-        for (const entry of getGlyphPosters()) {
-            const state = this.glyphStates.get(entry.id);
-            if (!state || state.version !== entry.version) {
-                this.wake();
-                break;
-            }
-        }
         // Keep the home frosted panel locked to scrollY while mounted;
         // on case pages with no visible playing videos, scrolling prints nothing.
         if (this.hasFixedHomeVideo()) this.wake();
@@ -264,7 +307,7 @@ export class PrintLayers {
 
     private revokeStates(entry: InkEntry) {
         for (const state of entry.states.values()) {
-            if (!state.shared) URL.revokeObjectURL(state.url);
+            if (!state.shared) revokeIfBlob(state.url);
         }
         entry.states.clear();
     }
@@ -280,8 +323,10 @@ export class PrintLayers {
         entry.printing = false;
         entry.skipped = false;
         entry.blankRetries = 0;
+        entry.failed = false;
         delete el.dataset.inkReady;
         delete el.dataset.inkState;
+        delete el.dataset.inkInstant;
         el.style.removeProperty("--live-ink");
     }
 
@@ -293,6 +338,10 @@ export class PrintLayers {
         this.initialWaiting.clear();
         const batch = this.initialApply.splice(0);
         if (!batch.length) return;
+        if (document.documentElement.hasAttribute("data-vt-preparing")) {
+            for (const apply of batch) apply();
+            return;
+        }
         requestAnimationFrame(() => {
             if (this.disposed) return;
             for (const apply of batch) apply();
@@ -309,12 +358,13 @@ export class PrintLayers {
         // 1. Static [data-ink] elements.
         const currentInk = new Set<HTMLElement>();
         for (const el of document.querySelectorAll<HTMLElement>("[data-ink]")) {
-            if (this.host.contains(el) || el.hasAttribute("data-glyph-poster")) continue;
+            if (this.host.contains(el)) continue;
             currentInk.add(el);
             let entry = this.inkEntries.get(el);
             if (!entry) {
                 const box = this.measureInkBox(el);
                 const visible = this.isPrintable(el, box);
+                const isPoster = el.matches("[data-print-poster]");
                 const inView = !this.initialDone && visible &&
                     box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
                 entry = {
@@ -333,6 +383,7 @@ export class PrintLayers {
                 this.inkEntries.set(el, entry);
                 this.resizeObserver.observe(el);
                 if (inView) this.initialWaiting.add(el);
+                if (inView || (!this.initialDone && isPoster)) this.initialTargets.add(el);
                 this.inkQueue.add(el);
             } else if (!entry.states.has("rest") && !entry.printing && !entry.skipped && !this.inkQueue.has(el)) {
                 this.inkQueue.add(el);
@@ -344,6 +395,7 @@ export class PrintLayers {
                 this.resizeObserver.unobserve(el);
                 this.inkQueue.delete(el);
                 this.initialWaiting.delete(el);
+                this.initialTargets.delete(el);
                 this.inkEntries.delete(el);
             }
         }
@@ -480,7 +532,8 @@ export class PrintLayers {
 
     private cancelSlice() {
         if (!this.sliceHandle) return;
-        if (this.sliceIsIdle && hasIdle) window.cancelIdleCallback(this.sliceHandle);
+        if (this.sliceMode === "idle" && hasIdle) window.cancelIdleCallback(this.sliceHandle);
+        else if (this.sliceMode === "timer") clearTimeout(this.sliceHandle);
         else cancelAnimationFrame(this.sliceHandle);
         this.sliceHandle = 0;
     }
@@ -488,11 +541,14 @@ export class PrintLayers {
     private scheduleSlice() {
         if (this.disposed || this.sliceHandle) return;
         if (!this.inkQueue.size && !this.stillQueue.size) return;
-        if (!this.initialDone || !hasIdle) {
-            this.sliceIsIdle = false;
+        if (document.documentElement.hasAttribute("data-vt-preparing")) {
+            this.sliceMode = "timer";
+            this.sliceHandle = window.setTimeout(() => this.runSlice(), 0);
+        } else if (!this.initialDone || !hasIdle) {
+            this.sliceMode = "raf";
             this.sliceHandle = requestAnimationFrame(() => this.runSlice());
         } else {
-            this.sliceIsIdle = true;
+            this.sliceMode = "idle";
             this.sliceHandle = window.requestIdleCallback(deadline => this.runSlice(deadline), { timeout: 60 });
         }
     }
@@ -501,7 +557,12 @@ export class PrintLayers {
         this.sliceHandle = 0;
         if (this.disposed) return;
         const start = performance.now();
-        const budget = deadline ? Math.min(IDLE_BUDGET_MS, Math.max(0, deadline.timeRemaining() - 1)) : IDLE_BUDGET_MS;
+        const preparing = document.documentElement.hasAttribute("data-vt-preparing");
+        const budget = preparing
+            ? Infinity
+            : deadline
+                ? Math.min(IDLE_BUDGET_MS, Math.max(0, deadline.timeRemaining() - 1))
+                : IDLE_BUDGET_MS;
         let count = 0;
 
         while (this.inkQueue.size || this.stillQueue.size) {
@@ -531,11 +592,15 @@ export class PrintLayers {
     }
 
     private applyInkState(el: HTMLElement, entry: InkEntry, state: string, url: string) {
+        if (document.documentElement.hasAttribute("data-vt-preparing") && !el.hasAttribute("data-ink-ready")) {
+            el.dataset.inkInstant = "1";
+        }
         el.style.setProperty("--live-ink", "url(" + url + ")");
         el.dataset.inkReady = "live";
         if (state === "rest") delete el.dataset.inkState;
         else el.dataset.inkState = state;
         entry.activeState = state;
+        this.notifyReady();
     }
 
     private printInkElement(el: HTMLElement, state: string) {
@@ -580,6 +645,12 @@ export class PrintLayers {
             const img = el.querySelector("img");
             if (img && (!img.complete || !img.naturalWidth)) {
                 restore();
+                if (img.complete && !img.naturalWidth) {
+                    entry.failed = true;
+                    this.settleInitial(el);
+                    this.notifyReady();
+                    return;
+                }
                 entry.skipped = true;
                 if (!this.waitingImages.has(img)) {
                     this.waitingImages.add(img);
@@ -590,7 +661,7 @@ export class PrintLayers {
                         this.scheduleSlice();
                     });
                 }
-                this.settleInitial(el);
+                if (!document.documentElement.hasAttribute("data-vt-preparing")) this.settleInitial(el);
                 return;
             }
         }
@@ -699,6 +770,9 @@ export class PrintLayers {
                     this.inkQueue.add(el);
                     this.scheduleSlice();
                 }, BLANK_RETRY_MS);
+            } else {
+                entry.failed = true;
+                this.notifyReady();
             }
             this.settleInitial(el);
             return;
@@ -708,7 +782,9 @@ export class PrintLayers {
         if (!drawn) {
             inkCanvas.width = 0;
             inkCanvas.height = 0;
+            entry.failed = true;
             this.settleInitial(el);
+            this.notifyReady();
             return;
         }
 
@@ -719,21 +795,19 @@ export class PrintLayers {
             entry.content = content;
         }
 
-        inkCanvas.toBlob(blob => {
-            inkCanvas.width = 0;
-            inkCanvas.height = 0;
-            if (!blob || this.disposed || entry.generation !== token || !el.isConnected) {
+        encodeCanvas(inkCanvas, url => {
+            if (!url || this.disposed || entry.generation !== token || !el.isConnected) {
+                if (url) revokeIfBlob(url);
                 if (entry.generation === token) entry.printing = false;
                 this.settleInitial(el);
                 return;
             }
-            const url = URL.createObjectURL(blob);
             const img = new Image();
             img.src = url;
             void img.decode().then(() => {
                 if (entry.generation === token) entry.printing = false;
                 if (this.disposed || entry.generation !== token || !el.isConnected) {
-                    URL.revokeObjectURL(url);
+                    revokeIfBlob(url);
                     this.settleInitial(el);
                     return;
                 }
@@ -742,7 +816,7 @@ export class PrintLayers {
                 if (edgeKey) {
                     const existing = this.edgeCache.get(edgeKey);
                     if (existing) {
-                        URL.revokeObjectURL(url);
+                        revokeIfBlob(url);
                         entry.states.set(state, { url: existing, shared: true });
                         if (entry.activeState === state || state === "rest") {
                             this.applyInkState(el, entry, state, existing);
@@ -769,20 +843,20 @@ export class PrintLayers {
                 }
                 // Wait until after the next paint before revoking a replaced URL
                 // so a stale batched callback or compositor frame never reads it.
-                if (prevToRevoke) {
+                if (prevToRevoke && prevToRevoke.startsWith("blob:")) {
                     const stale = prevToRevoke;
                     requestAnimationFrame(() => URL.revokeObjectURL(stale));
                 }
             }, () => {
                 if (entry.generation === token) entry.printing = false;
-                URL.revokeObjectURL(url);
+                revokeIfBlob(url);
                 this.settleInitial(el);
             });
         });
     }
 
     private resolveState(el: HTMLElement): string {
-        if (el.hasAttribute("data-print-poster") || el.hasAttribute("data-glyph-poster") || el.closest("a[data-print-src]")) return "rest";
+        if (el.hasAttribute("data-print-poster") || el.closest("a[data-print-src]")) return "rest";
         const owner = el.closest<HTMLElement>(INTERACTIVE_OWNER);
         if (owner) {
             if (owner.matches(":active")) return "active";
@@ -846,7 +920,7 @@ export class PrintLayers {
         entry.canvas?.remove();
         entry.canvas = null;
         if (entry.fittedUrl) {
-            URL.revokeObjectURL(entry.fittedUrl);
+            revokeIfBlob(entry.fittedUrl);
             entry.fittedUrl = undefined;
             const frame = source.parentElement;
             if (frame?.dataset.fitted === "live") {
@@ -862,7 +936,7 @@ export class PrintLayers {
         entry.canvas?.remove();
         entry.canvas = null;
         if (entry.fittedUrl) {
-            URL.revokeObjectURL(entry.fittedUrl);
+            revokeIfBlob(entry.fittedUrl);
             entry.fittedUrl = undefined;
             const frame = source.parentElement;
             if (frame?.dataset.fitted === "live") {
@@ -904,34 +978,32 @@ export class PrintLayers {
                 entry.printing = false;
                 return;
             }
-            scratch.toBlob(blob => {
-                scratch.width = 0;
-                scratch.height = 0;
-                if (!blob || this.disposed || entry.generation !== token || !source.isConnected) {
+            encodeCanvas(scratch, url => {
+                if (!url || this.disposed || entry.generation !== token || !source.isConnected) {
+                    if (url) revokeIfBlob(url);
                     entry.printing = false;
                     return;
                 }
-                const url = URL.createObjectURL(blob);
                 const img = new Image();
                 img.src = url;
                 void img.decode().then(() => {
                     if (this.disposed || entry.generation !== token || !source.isConnected) {
-                        URL.revokeObjectURL(url);
+                        revokeIfBlob(url);
                         return;
                     }
                     const frame = source.parentElement;
                     if (!frame) {
-                        URL.revokeObjectURL(url);
+                        revokeIfBlob(url);
                         return;
                     }
-                    if (entry.fittedUrl) URL.revokeObjectURL(entry.fittedUrl);
+                    if (entry.fittedUrl) revokeIfBlob(entry.fittedUrl);
                     entry.fittedUrl = url;
                     entry.printing = false;
                     entry.done = true;
                     frame.style.setProperty("--fitted", "url(" + url + ")");
                     frame.dataset.fitted = "live";
                 }, () => {
-                    URL.revokeObjectURL(url);
+                    revokeIfBlob(url);
                     entry.printing = false;
                 });
             });
@@ -940,6 +1012,7 @@ export class PrintLayers {
 
         const canvas = document.createElement("canvas");
         canvas.dataset.printStill = "";
+        if (document.documentElement.hasAttribute("data-vt-preparing")) canvas.dataset.inkInstant = "1";
         canvas.style.borderRadius = getComputedStyle(source).borderTopLeftRadius;
         place(canvas, rect, RASTER);
         const ok = this.gpu.draw({ layers: [{ source: image, rect }], rect, dpr: RASTER, figures }, canvas);
@@ -955,124 +1028,24 @@ export class PrintLayers {
         entry.done = true;
         this.host.append(canvas);
         this.clearProof(source);
-    }
-
-    private renderGlyphPosters(stats: Stats) {
-        const entries = getGlyphPosters();
-        const activeIds = new Set<string>();
-        let allPrinted = entries.length > 0;
-        const hosts = new Set<Element>();
-
-        for (const entry of entries) {
-            activeIds.add(entry.id);
-            const host = entry.poster.closest("[data-glyph-host]");
-            if (host) hosts.add(host);
-            if (!entry.anchor.isConnected || !entry.poster.isConnected ||
-                !entry.canvas.width || !entry.canvas.height || entry.version === 0) {
-                allPrinted = false;
-                continue;
-            }
-            const anchorRect = entry.anchor.getBoundingClientRect();
-            const canvasRect = entry.canvas.getBoundingClientRect();
-            if (anchorRect.width <= 0 || anchorRect.height <= 0 ||
-                canvasRect.width <= 0 || canvasRect.height <= 0) {
-                allPrinted = false;
-                continue;
-            }
-
-            let state = this.glyphStates.get(entry.id);
-            const inView = anchorRect.bottom > -64 && anchorRect.top < innerHeight + 64 &&
-                anchorRect.right > -64 && anchorRect.left < innerWidth + 64;
-            // Print unconditionally once so the raw glyph canvas can hide cleanly
-            // even if a poster starts below the fold on mobile; only reprint visible ones.
-            if (state && state.sourceCanvas === entry.canvas && !inView) continue;
-
-            const x = snapDoc(anchorRect.left + scrollX);
-            const y = snapDoc(anchorRect.top + scrollY);
-            const w = snapDoc(anchorRect.width);
-            const h = snapDoc(anchorRect.height);
-            const key = `${entry.version}|${x}|${y}|${w}|${h}|${Math.round(canvasRect.width * 10)}|${Math.round(canvasRect.height * 10)}|${entry.canvas.width}|${entry.canvas.height}`;
-            if (state && state.sourceCanvas === entry.canvas && state.poster === entry.poster && state.key === key) {
-                continue;
-            }
-
-            if (!state || state.poster !== entry.poster) {
-                state?.canvas.remove();
-                const canvas = document.createElement("canvas");
-                canvas.dataset.printGlyph = "";
-                canvas.setAttribute("aria-hidden", "true");
-                entry.poster.append(canvas);
-                state = { canvas, poster: entry.poster, sourceCanvas: entry.canvas, version: 0, key: "" };
-                this.glyphStates.set(entry.id, state);
-            }
-
-            const outRect = new DOMRect(x - 4, y - 4, w + 8, h + 8);
-            const anchorDoc = new DOMRect(x, y, w, h);
-            const pxW = Math.max(1, Math.round(outRect.width * RASTER));
-            const pxH = Math.max(1, Math.round(outRect.height * RASTER));
-            if (state.canvas.width !== pxW) state.canvas.width = pxW;
-            if (state.canvas.height !== pxH) state.canvas.height = pxH;
-            const left = `${outRect.x - (anchorRect.left + scrollX)}px`;
-            const top = `${outRect.y - (anchorRect.top + scrollY)}px`;
-            const cssW = `${outRect.width}px`;
-            const cssH = `${outRect.height}px`;
-            if (state.canvas.style.left !== left) state.canvas.style.left = left;
-            if (state.canvas.style.top !== top) state.canvas.style.top = top;
-            if (state.canvas.style.width !== cssW) state.canvas.style.width = cssW;
-            if (state.canvas.style.height !== cssH) state.canvas.style.height = cssH;
-
-            const crop: [number, number, number, number] = [
-                (anchorRect.left - canvasRect.left) / canvasRect.width,
-                (anchorRect.top - canvasRect.top) / canvasRect.height,
-                anchorRect.width / canvasRect.width,
-                anchorRect.height / canvasRect.height,
-            ];
-            const t0 = performance.now();
-            const ok = this.gpu.draw({
-                layers: [{ source: entry.canvas, rect: anchorDoc, crop }],
-                rect: outRect,
-                dpr: RASTER,
-                atom: true,
-            }, state.canvas);
-            this.glyphMaxMs = Math.max(this.glyphMaxMs, performance.now() - t0);
-            if (!ok) {
-                allPrinted = false;
-                continue;
-            }
-            state.sourceCanvas = entry.canvas;
-            state.version = entry.version;
-            state.key = key;
-            if (entry.poster.dataset.glyphPrinted !== "1") entry.poster.dataset.glyphPrinted = "1";
-            stats.livePrinted++;
-            this.glyphFrames++;
-        }
-
-        for (const [id, state] of this.glyphStates) {
-            if (!activeIds.has(id) || !state.poster.isConnected) {
-                state.canvas.remove();
-                delete state.poster.dataset.glyphPrinted;
-                this.glyphStates.delete(id);
-            }
-        }
-        for (const host of document.querySelectorAll<HTMLElement>("[data-glyph-host]")) {
-            const printed = allPrinted && hosts.has(host);
-            if (printed) {
-                if (host.dataset.glyphPrinted !== "1") host.dataset.glyphPrinted = "1";
-            } else if (host.hasAttribute("data-glyph-printed")) {
-                delete host.dataset.glyphPrinted;
-            }
-        }
+        this.notifyReady();
     }
 
     render(stats: Stats) {
         const measuring = this.rescan;
         if (measuring) this.inspect();
-        this.renderGlyphPosters(stats);
         for (const [source, video] of this.videos) {
             const home = !source.matches(".case-video video");
             if (home || measuring) video.measure(home ? "fixed" : "document", home ? -20 : 0);
         }
         if (!this.videos.size && !this.live.length) return;
+        // During a View Transition snapshot prepare, finish queued static ink and
+        // posters before drawing the heavy home video frame so text/posters never wait.
+        if (document.documentElement.hasAttribute("data-vt-preparing") && this.inkQueue.size > 0) {
+            this.cancelSlice();
+            this.runSlice();
+            if (this.inkQueue.size > 0 || this.host.hasAttribute("data-video-ready")) return;
+        }
         this.renderLive(stats);
     }
 
@@ -1217,6 +1190,7 @@ export class PrintLayers {
             if (!this.live[count]) {
                 this.live.push(canvas);
                 canvas.dataset.printLive = "";
+                if (document.documentElement.hasAttribute("data-vt-preparing")) canvas.dataset.inkInstant = "1";
                 this.host.append(canvas);
             }
             const position = fixed ? new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height) : rect;
@@ -1241,7 +1215,11 @@ export class PrintLayers {
                 this.clearVideoInk(source);
             }
         }
-        if (!this.disposed) this.host.toggleAttribute("data-video-ready", fullVideo >= 0 && allOk);
+        if (!this.disposed) {
+            const videoReady = fullVideo >= 0 && allOk;
+            this.host.toggleAttribute("data-video-ready", videoReady);
+            if (videoReady) this.notifyReady();
+        }
     }
 
     dispose() {
@@ -1250,18 +1228,11 @@ export class PrintLayers {
         clearTimeout(this.initialTimer);
         this.initialTimer = 0;
         this.initialWaiting.clear();
+        this.initialTargets.clear();
+        this.readyListeners.clear();
         this.initialApply.length = 0;
         this.resizeObserver.disconnect();
         this.visibility.disconnect();
-        this.unsubscribeGlyph();
-        for (const state of this.glyphStates.values()) {
-            state.canvas.remove();
-            delete state.poster.dataset.glyphPrinted;
-        }
-        this.glyphStates.clear();
-        for (const host of document.querySelectorAll<HTMLElement>("[data-glyph-host][data-glyph-printed]")) {
-            delete host.dataset.glyphPrinted;
-        }
         this.colour?.dispose();
         this.host.removeAttribute("data-video-ready");
 
@@ -1270,7 +1241,7 @@ export class PrintLayers {
         }
         this.inkEntries.clear();
         this.inkQueue.clear();
-        for (const url of this.edgeCache.values()) URL.revokeObjectURL(url);
+        for (const url of this.edgeCache.values()) revokeIfBlob(url);
         this.edgeCache.clear();
 
         for (const [source, entry] of this.stills) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import { shouldSuppressMobileVideoEntry } from "../print/pageTransitions";
 
 export default function MobileVideoEntry({ enabled }: { enabled: boolean }) {
     const spacerRef = useRef<HTMLDivElement>(null);
@@ -18,6 +19,7 @@ export default function MobileVideoEntry({ enabled }: { enabled: boolean }) {
         // entries to browser/Next scroll restoration, including a saved zero.
         if (window.history.state?.homeVideoEntry || window.location.hash) return;
         window.history.replaceState({ ...window.history.state, homeVideoEntry: true }, "");
+        if (shouldSuppressMobileVideoEntry()) return;
         const enterVideo = () => {
             if (spacerRef.current) {
                 window.scrollTo({ top: Math.max(0, spacerRef.current.offsetHeight - 28), behavior: "instant" });

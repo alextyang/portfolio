@@ -658,13 +658,51 @@ html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-print-poster
   opacity: 1;
 }
 
-/* Homepage glyph canvas: hidden once live print draws every registered poster,
-   so only the document-locked printed glyph canvas shows above the hover card. */
-html[data-print-gl="hardware"] [data-glyph-host][data-glyph-printed] [data-glyph-canvas] {
-  opacity: 0;
+/* Smooth print and page crossfades via View Transitions.
+   Keep the outgoing snapshot opaque underneath while the incoming snapshot
+   fades in over it with normal blending, avoiding any blank/transparent dip
+   or brightening of light paper tones. */
+::view-transition-group(root) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
-[data-print-glyph] {
-  position: absolute;
-  max-width: none;
-  pointer-events: none;
+::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation-name: vt-fade-in;
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  mix-blend-mode: normal;
+}
+@keyframes vt-fade-in {
+  from { opacity: 0 }
+  to { opacity: 1 }
+}
+
+/* Suppress element-level fade-in while a View Transition captures the
+   incoming page, and mark those settled elements so removing
+   data-vt-preparing after the crossfade never replays ink-fade. */
+html[data-vt-preparing] [data-ink],
+html[data-vt-preparing] [data-ink] *,
+html[data-vt-preparing] [data-ink-ready]::before,
+html[data-vt-preparing] [data-print-plate],
+html[data-vt-preparing] [data-print-still],
+html[data-vt-preparing] [data-page-print-overlay],
+html[data-vt-preparing] [data-page-print-overlay] [data-print-live],
+html[data-vt-preparing] [data-print-glass],
+html[data-vt-preparing] [data-home-page] > .fixed > div,
+[data-ink-instant]::before,
+[data-print-still][data-ink-instant],
+[data-print-live][data-ink-instant] {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(root),
+  ::view-transition-new(root) {
+    animation-duration: 80ms !important;
+  }
 }

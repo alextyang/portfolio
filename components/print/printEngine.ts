@@ -24,16 +24,31 @@ export function startPrint(canvas: HTMLCanvasElement) {
     let started = false, fonts = false;
     let draws = 0, slowStreak = 0, maxDrawMs = 0, maxMainMs = 0;
     let resizeUntil = 0;
-    let frameId = 0, frames = 0, first = 0;
+    let frameId = 0, frameIsTimer = false, frames = 0, first = 0;
     let width = 0, height = 0;
     let stats = debug();
     let locationKey = location.href;
+    let navGeneration = 0;
+    let lastRenderGen = -1;
+    const readyWaiters = new Set<() => void>();
+
+    function notifyReady() {
+        for (const waiter of readyWaiters) waiter();
+    }
 
     function wake() {
-        if (!frameId && !signal.aborted && started) frameId = requestAnimationFrame(frame);
+        if (frameId || signal.aborted || !started) return;
+        if (document.documentElement.hasAttribute("data-vt-preparing")) {
+            frameIsTimer = true;
+            frameId = window.setTimeout(frame, 16);
+        } else {
+            frameIsTimer = false;
+            frameId = requestAnimationFrame(frame);
+        }
     }
 
     function reset() {
+        navGeneration++;
         liveLayers?.dispose();
         liveLayers = undefined;
         bakedLayers?.dispose();
@@ -52,6 +67,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         if (signal.aborted || hardware.signal.aborted) return;
         hardware.abort();
         gpu = undefined;
+        notifyReady();
         disablePrintMode(why);
     }
 
@@ -91,6 +107,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
                     height = innerHeight;
                     if (!liveLayers) {
                         liveLayers = new PrintLayers(gpu, wake, host);
+                        liveLayers.onScreenReady(notifyReady);
                     } else if (widthChanged) {
                         liveLayers.invalidateAllInk();
                         liveLayers.layout();
@@ -99,6 +116,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
                     }
                 }
                 liveLayers.render(cost);
+                lastRenderGen = navGeneration;
             } else if (!useHardware) {
                 if (!bakedLayers || width !== innerWidth || height !== innerHeight) {
                     width = innerWidth;
@@ -107,11 +125,13 @@ export function startPrint(canvas: HTMLCanvasElement) {
                     bakedLayers = new BakedLayers(wake, host);
                 }
                 bakedLayers.render();
+                lastRenderGen = navGeneration;
             } else {
                 return;
             }
             if (!first) first = performance.now();
             if (host.style.visibility !== "visible") host.style.visibility = "visible";
+            notifyReady();
             if (stats) {
                 const duration = performance.now() - start;
                 maxMainMs = Math.max(maxMainMs, duration);
@@ -136,18 +156,16 @@ export function startPrint(canvas: HTMLCanvasElement) {
     const observer = new MutationObserver(records => {
         for (const record of records) {
             const target = record.target instanceof Element ? record.target : record.target.parentElement;
-            if (!target?.isConnected || host.contains(target) ||
-                target.closest("[data-print-movie], [data-glyph-canvas], [data-print-glyph]")) continue;
+            if (!target?.isConnected || host.contains(target) || target.closest("[data-print-movie]")) continue;
             if (locationKey !== location.href) return navigate();
             if (liveLayers) {
                 if (record.attributeName === "data-ink-ready" || record.attributeName === "data-ink-state" ||
-                    record.attributeName === "data-ink-sampling" || record.attributeName === "data-glyph-printed") continue;
+                    record.attributeName === "data-ink-sampling") continue;
                 if (record.attributeName === "style") {
                     if (target.closest("[data-print-glass], [data-home-page] > .fixed")) wake();
                     continue;
                 }
-                if (record.attributeName === "data-ink" || record.attributeName === "data-glyph-poster" ||
-                    record.type === "childList" ||
+                if (record.attributeName === "data-ink" || record.type === "childList" ||
                     record.attributeName === "data-show" || record.attributeName === "data-enter" ||
                     record.attributeName === "aria-hidden" || record.attributeName === "aria-pressed" ||
                     record.attributeName === "data-figure-src" || record.attributeName === "class") {
@@ -164,6 +182,10 @@ export function startPrint(canvas: HTMLCanvasElement) {
                 if (target.closest("[data-print-glass], [data-home-page] > .fixed")) wake();
                 continue;
             }
+            if (record.attributeName === "data-ink-ready") {
+                notifyReady();
+                continue;
+            }
             if (target.closest(".case-video-controls, .rf-flip, .ink-phrases, .ink-window")) continue;
             if (record.type === "childList" || record.attributeName === "class" ||
                 record.attributeName === "aria-pressed" || record.attributeName === "data-figure-src") bakedLayers?.layout();
@@ -175,7 +197,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         attributes: true,
         childList: true,
         characterData: true,
-        attributeFilter: ["class", "style", "aria-pressed", "aria-hidden", "data-show", "data-enter", "data-ink", "data-figure-src", "data-glyph-poster"],
+        attributeFilter: ["class", "style", "aria-pressed", "aria-hidden", "data-show", "data-enter", "data-ink", "data-figure-src", "data-ink-ready"],
     });
 
     const resize = new ResizeObserver(() => {
@@ -256,21 +278,99 @@ export function startPrint(canvas: HTMLCanvasElement) {
         wake();
     }
 
+    function whenScreenReady(waitSignal?: AbortSignal): Promise<void> {
+        if (baking || signal.aborted || hardware.signal.aborted || waitSignal?.aborted) {
+            return Promise.resolve();
+        }
+        const targetGen = navGeneration;
+        let inkReadyAt = 0;
+        let bakedReadyAt = 0;
+
+        const isReady = () => {
+            if (signal.aborted || hardware.signal.aborted || waitSignal?.aborted) return true;
+            if (useHardware) {
+                if (!gpu || !liveLayers || lastRenderGen !== targetGen) return false;
+                if (!liveLayers.isFirstScreenReady()) return false;
+                const subPage = new URLSearchParams(location.search).get("p");
+                const homeVideoActive = !!document.querySelector("[data-home-page] video") &&
+                    subPage !== "resume" && subPage !== "contact";
+                if (homeVideoActive && !host.hasAttribute("data-video-ready")) {
+                    if (!inkReadyAt) inkReadyAt = performance.now();
+                    return performance.now() - inkReadyAt >= 900;
+                }
+                return true;
+            }
+            if (!bakedLayers || lastRenderGen !== targetGen || !fonts) return false;
+            if (document.documentElement.hasAttribute("data-atoms")) {
+                if (!bakedReadyAt) bakedReadyAt = performance.now();
+                const inViewMissing = Array.from(document.querySelectorAll<HTMLElement>("[data-ink]")).some((el) => {
+                    if (host.contains(el) || el.hasAttribute("data-ink-ready")) return false;
+                    const rect = el.getBoundingClientRect();
+                    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight;
+                });
+                if (inViewMissing && performance.now() - bakedReadyAt < 450) return false;
+            }
+            return true;
+        };
+
+        if (isReady()) return Promise.resolve();
+        return new Promise((resolve) => {
+            let settled = false;
+            let subTimer = 0;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(maxTimer);
+                clearTimeout(subTimer);
+                readyWaiters.delete(check);
+                waitSignal?.removeEventListener("abort", finish);
+                resolve();
+            };
+            const check = () => {
+                if (isReady()) {
+                    finish();
+                    return;
+                }
+                if (inkReadyAt && !subTimer) {
+                    subTimer = window.setTimeout(() => {
+                        subTimer = 0;
+                        check();
+                    }, Math.max(0, 910 - (performance.now() - inkReadyAt)));
+                } else if (bakedReadyAt && !subTimer) {
+                    subTimer = window.setTimeout(() => {
+                        subTimer = 0;
+                        check();
+                    }, Math.max(0, 460 - (performance.now() - bakedReadyAt)));
+                }
+            };
+            const maxTimer = window.setTimeout(finish, 3000);
+            readyWaiters.add(check);
+            waitSignal?.addEventListener("abort", finish, { once: true });
+            wake();
+            check();
+        });
+    }
+
     return {
         navigate,
+        whenScreenReady,
         dispose() {
             events.abort();
             clearTimeout(deadline);
             observer.disconnect();
             resize.disconnect();
             hardware.abort();
-            cancelAnimationFrame(frameId);
+            if (frameIsTimer) clearTimeout(frameId);
+            else cancelAnimationFrame(frameId);
+            frameId = 0;
             liveLayers?.dispose();
             bakedLayers?.dispose();
             liveLayers = undefined;
             bakedLayers = undefined;
             gpu = undefined;
             host.style.visibility = "hidden";
+            notifyReady();
+            readyWaiters.clear();
         },
     };
 }

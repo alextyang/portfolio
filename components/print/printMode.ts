@@ -1,6 +1,12 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import {
+    nextFrames,
+    runSmoothTransition,
+    setSuppressMobileVideoEntry,
+    waitForPrintReady,
+} from "./pageTransitions";
 
 const change = "page-print-mode";
 const reasonChange = "page-print-reason";
@@ -138,24 +144,53 @@ export function disablePrintMode(reason: string) {
 
 // Toggle print mode from the footer switch, persisting the choice on this device.
 // Turning print on activates the live hardware WebGL shader without atoms.
+// Runs inside a View Transition so plain and print crossfade with no blank frame
+// or unprinted flash, and keeps the footer switch anchored on mobile.
 export function togglePrintMode(next?: boolean) {
     const root = document.documentElement;
     const enabled = next ?? !root.hasAttribute("data-print");
-    savePrintMode(enabled);
-    if (typeof location !== "undefined" && typeof history !== "undefined") {
-        const params = new URLSearchParams(location.search);
-        if (params.has("print")) {
-            params.delete("print");
-            const query = params.toString();
-            history.replaceState(history.state, "", location.pathname + (query ? "?" + query : "") + location.hash);
+    const applyState = () => {
+        savePrintMode(enabled);
+        if (typeof location !== "undefined" && typeof history !== "undefined") {
+            const params = new URLSearchParams(location.search);
+            if (params.has("print")) {
+                params.delete("print");
+                const query = params.toString();
+                history.replaceState(history.state, "", location.pathname + (query ? "?" + query : "") + location.hash);
+            }
         }
+        if (enabled) {
+            setPrintDisableReason(null);
+            setPrintMode(true, { renderer: "hardware", atoms: false });
+        } else {
+            setPrintMode(false);
+        }
+    };
+
+    if (typeof document === "undefined" || typeof document.startViewTransition !== "function") {
+        applyState();
+        return;
     }
-    if (enabled) {
-        setPrintDisableReason(null);
-        setPrintMode(true, { renderer: "hardware", atoms: false });
-    } else {
-        setPrintMode(false);
-    }
+
+    void runSmoothTransition(async (signal) => {
+        const anchor = document.querySelector<HTMLElement>(".site-footer");
+        const beforeTop = anchor?.getBoundingClientRect().top ?? null;
+        setSuppressMobileVideoEntry(true);
+        try {
+            applyState();
+            await nextFrames(2, signal);
+            if (anchor && beforeTop !== null && anchor.isConnected) {
+                const afterTop = anchor.getBoundingClientRect().top;
+                const delta = afterTop - beforeTop;
+                if (Math.abs(delta) > 0.5) {
+                    window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior: "instant" });
+                }
+            }
+            await waitForPrintReady(enabled, signal);
+        } finally {
+            setSuppressMobileVideoEntry(false);
+        }
+    });
 }
 
 // Print mode and live hardware availability are independent. A failed or

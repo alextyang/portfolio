@@ -1,7 +1,7 @@
 "use client";
 
 import { OrthographicCamera } from "@react-three/drei";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { advance, Canvas, useFrame, useStore, useThree } from "@react-three/fiber";
 import {
     Component,
     createContext,
@@ -18,11 +18,6 @@ import {
     useSyncExternalStore,
 } from "react";
 import { GlyphImageHoverNoiseMesh } from "../media/glyphImageHoverNoise";
-import {
-    registerGlyphPoster,
-    unregisterGlyphPoster,
-    updateGlyphPosterVersion,
-} from "../print/glyphBridge";
 import { usePagePrintRenderer } from "../print/printMode";
 
 export type PosterGlyphDescriptor = {
@@ -92,6 +87,55 @@ const EMPTY_READY: ReadonlySet<string> = new Set();
 const PosterGlyphRegistryContext = createContext<PosterGlyphRegistry | null>(null);
 const PosterGlyphReadyContext = createContext<ReadonlySet<string>>(EMPTY_READY);
 
+// View Transitions suppress ResizeObserver callbacks while preparing the incoming
+// snapshot, which prevents R3F's internal useMeasure from mounting the canvas root.
+// Wrap ResizeObserver to emit one timer-driven measurement when data-vt-preparing is set.
+class ImmediateResizeObserver {
+    private observer: ResizeObserver;
+    private timers = new Set<number>();
+    private disconnected = false;
+
+    constructor(private callback: ResizeObserverCallback) {
+        this.observer = new ResizeObserver(callback);
+    }
+
+    observe(target: Element, options?: ResizeObserverOptions) {
+        this.observer.observe(target, options);
+        if (typeof document !== "undefined" && document.documentElement.hasAttribute("data-vt-preparing")) {
+            const id = window.setTimeout(() => {
+                this.timers.delete(id);
+                if (this.disconnected || !target.isConnected) return;
+                const contentRect = target.getBoundingClientRect();
+                this.callback([
+                    {
+                        target,
+                        contentRect,
+                        borderBoxSize: [{ inlineSize: contentRect.width, blockSize: contentRect.height }],
+                        contentBoxSize: [{ inlineSize: contentRect.width, blockSize: contentRect.height }],
+                        devicePixelContentBoxSize: [{ inlineSize: contentRect.width, blockSize: contentRect.height }],
+                    } as unknown as ResizeObserverEntry,
+                ], this.observer);
+            }, 0);
+            this.timers.add(id);
+        }
+    }
+
+    unobserve(target: Element) {
+        this.observer.unobserve(target);
+    }
+
+    disconnect() {
+        this.disconnected = true;
+        for (const id of this.timers) window.clearTimeout(id);
+        this.timers.clear();
+        this.observer.disconnect();
+    }
+}
+
+const CANVAS_RESIZE_CONFIG = {
+    polyfill: typeof ResizeObserver !== "undefined" ? (ImmediateResizeObserver as unknown as typeof ResizeObserver) : undefined,
+};
+
 function SharedPosterGlyphScene({
     hostRef,
     posters,
@@ -104,15 +148,49 @@ function SharedPosterGlyphScene({
     onPosterReady: (id: string) => void;
 }) {
     const { size, invalidate } = useThree();
+    const store = useStore();
     const dirtyIdsRef = useRef<Set<string>>(new Set());
+    const flushedIdsRef = useRef<Set<string>>(new Set());
     const needsClearRef = useRef(false);
-    const versionsRef = useRef<Map<string, number>>(new Map());
     const prevCountRef = useRef(posters.length);
     const prevViewportRef = useRef("");
 
     const markDirty = useCallback((id: string) => {
         dirtyIdsRef.current.add(id);
     }, []);
+
+    // View Transitions suppress requestAnimationFrame while preparing the incoming
+    // snapshot, so pump R3F manually with timers until registered posters render once.
+    useEffect(() => {
+        if (!document.documentElement.hasAttribute("data-vt-preparing") || posters.length === 0) return;
+        let ticks = 0;
+        let timer = 0;
+        let stopped = false;
+        const pump = () => {
+            if (stopped || !document.documentElement.hasAttribute("data-vt-preparing")) return;
+            try {
+                const state = store.getState();
+                const hostRect = hostRef.current?.getBoundingClientRect();
+                if (hostRect && hostRect.width > 0 && hostRect.height > 0 &&
+                    (Math.abs(state.size.width - hostRect.width) > 0.5 ||
+                        Math.abs(state.size.height - hostRect.height) > 0.5)) {
+                    state.setSize(hostRect.width, hostRect.height);
+                }
+                advance(performance.now(), true, state);
+            } catch {
+                // Ignore transient errors while Suspense mounts textures.
+            }
+            ticks += 1;
+            const allFlushed = posters.every(([id]) => flushedIdsRef.current.has(id));
+            if (allFlushed || ticks >= 65) return;
+            timer = window.setTimeout(pump, 16);
+        };
+        timer = window.setTimeout(pump, 0);
+        return () => {
+            stopped = true;
+            window.clearTimeout(timer);
+        };
+    }, [hostRef, posters, store]);
 
     // Resize or poster removal clears/changes the shared canvas buffer.
     useEffect(() => {
@@ -129,9 +207,8 @@ function SharedPosterGlyphScene({
         invalidate();
     }, [size.width, size.height, canvasDpr, posters, invalidate]);
 
-    // Priority 1 runs right after all priority-0 GlyphImageHoverNoiseMesh frames
-    // have updated uniforms, ensuring glyphBridge notifies PrintLayers with the
-    // freshly rendered pixels already in the drawing buffer.
+    // Priority 1 renders right after priority-0 GlyphImageHoverNoiseMesh frames
+    // update uniforms, so onPosterReady hides the fallback image only after pixels render.
     useFrame(({ gl, scene, camera }) => {
         if (dirtyIdsRef.current.size === 0 && !needsClearRef.current) return;
         needsClearRef.current = false;
@@ -139,9 +216,7 @@ function SharedPosterGlyphScene({
         const flushed = Array.from(dirtyIdsRef.current);
         dirtyIdsRef.current.clear();
         for (const id of flushed) {
-            const nextVersion = (versionsRef.current.get(id) ?? 0) + 1;
-            versionsRef.current.set(id, nextVersion);
-            updateGlyphPosterVersion(id, nextVersion);
+            flushedIdsRef.current.add(id);
             onPosterReady(id);
         }
     }, 1);
@@ -197,21 +272,12 @@ function RegisteredPosterGlyph({
 
     useEffect(() => {
         const anchor = poster.anchorRef.current;
-        if (!anchor) return;
-        const posterEl = anchor.closest<HTMLElement>("[data-print-poster]") ?? anchor;
-        registerGlyphPoster(id, { canvas: gl.domElement, anchor, poster: posterEl });
-        return () => {
-            unregisterGlyphPoster(id);
-        };
-    }, [id, gl.domElement, poster.anchorRef]);
-
-    useEffect(() => {
-        const anchor = poster.anchorRef.current;
         const host = hostRef.current;
 
         if (!anchor || !host) return;
 
         let frameId = 0;
+        let frameIsTimer = false;
 
         const updateLayout = () => {
             frameId = 0;
@@ -228,7 +294,13 @@ function RegisteredPosterGlyph({
 
         const scheduleLayoutUpdate = () => {
             if (frameId !== 0) return;
-            frameId = window.requestAnimationFrame(updateLayout);
+            if (document.documentElement.hasAttribute("data-vt-preparing")) {
+                frameIsTimer = true;
+                frameId = window.setTimeout(updateLayout, 0);
+            } else {
+                frameIsTimer = false;
+                frameId = window.requestAnimationFrame(updateLayout);
+            }
         };
 
         scheduleLayoutUpdate();
@@ -246,7 +318,8 @@ function RegisteredPosterGlyph({
             window.removeEventListener("scroll", scheduleLayoutUpdate, true);
 
             if (frameId !== 0) {
-                window.cancelAnimationFrame(frameId);
+                if (frameIsTimer) window.clearTimeout(frameId);
+                else window.cancelAnimationFrame(frameId);
             }
 
             updateLayoutRef.current = null;
@@ -349,10 +422,10 @@ export function PosterGlyphCanvasHost({ children }: PropsWithChildren) {
     const [posterRegistry, setPosterRegistry] = useState<Record<string, PosterGlyphDescriptor>>({});
     const [readyIds, setReadyIds] = useState<ReadonlySet<string>>(() => new Set());
 
-    // Never create a WebGL context during SSR, bake mode, or zero-WebGL prebaked mode.
+    // Plain mode only: never mount a glyph WebGL canvas during SSR, bake mode, or any print mode.
     const shouldMountCanvas =
         process.env.NEXT_PUBLIC_BAKE_PRINT !== "1" &&
-        (renderer === "off" || renderer === "hardware") &&
+        renderer === "off" &&
         webglSupported &&
         !webglFailed;
 
@@ -428,6 +501,7 @@ export function PosterGlyphCanvasHost({ children }: PropsWithChildren) {
     }, [shouldMountCanvas, registerPoster, unregisterPoster, updatePosterState]);
 
     const posters = useMemo(() => Object.entries(posterRegistry), [posterRegistry]);
+    const allPostersReady = shouldMountCanvas && posters.length > 0 && posters.every(([id]) => readyIds.has(id));
     const canvasDpr = useMemo(() => {
         return posters.reduce((highestDpr, [, poster]) => Math.max(highestDpr, poster.dpr), 1);
     }, [posters]);
@@ -451,7 +525,12 @@ export function PosterGlyphCanvasHost({ children }: PropsWithChildren) {
     return (
         <PosterGlyphRegistryContext.Provider value={registry}>
             <PosterGlyphReadyContext.Provider value={readyIds}>
-            <div ref={hostRef} data-glyph-host={shouldMountCanvas ? "" : undefined} className="relative">
+            <div
+                ref={hostRef}
+                data-glyph-host={shouldMountCanvas ? "" : undefined}
+                data-glyph-ready={allPostersReady ? "1" : undefined}
+                className="relative"
+            >
                 {shouldMountCanvas && (
                     <GlyphErrorBoundary onError={handleFailure}>
                         <div
@@ -463,7 +542,8 @@ export function PosterGlyphCanvasHost({ children }: PropsWithChildren) {
                                 key={canvasKey}
                                 dpr={canvasDpr}
                                 frameloop="demand"
-                                gl={{ alpha: true, preserveDrawingBuffer: true }}
+                                gl={{ alpha: true }}
+                                resize={CANVAS_RESIZE_CONFIG}
                                 style={{ pointerEvents: "none" }}
                                 onCreated={({ gl }) => {
                                     gl.setClearColor("#000000", 0);

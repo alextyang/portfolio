@@ -58,30 +58,37 @@
   sits directly on the plain white page background from `--page-top` using regular `poster.png`
   covers (same layout as the non-video Resume/Contact subpages). Print mode (`?print=on|baked|cpu|gpu|…`)
   keeps the background video, frosted/tinted panel, keyed posters, and phone spacer unchanged.
-- **Simple live shader (`printLayers.ts`, `printEngine.ts`, `livePrinter.ts`, `liveFrame.ts`, `glyphBridge.ts`):**
+- **Simple live shader (`printLayers.ts`, `printEngine.ts`, `livePrinter.ts`, `liveFrame.ts`, `pageTransitions.ts`):**
   One hardware-only main-thread WebGL context opens when print turns on (and is disposed/lost
   immediately on switch off). Static `[data-ink]` elements (including repeated carousel marquee
-  labels, and keyed posters when WebGL glyph rendering is unavailable) are printed once via
+  labels and keyed homepage posters `poster-keyed.png`) are printed once via
   `mirrorAtom` + `PrintGL.draw(..., { atom: true })` into `--live-ink` blob URLs in document-space
   coordinates (matching `paper.webp` and the document-locked `paper-tile.webp`), in-view first then
   by distance in ≤ 8 ms idle slices; the initial above-the-fold batch swaps together with a 150 ms
-  crossfade. Homepage posters render through the restored shared glyph shader
+  crossfade. The shared homepage glyph shader
   (`components/media/glyphImageHoverNoise.tsx` + `components/content/posterGlyphCanvasHost.tsx`,
   `cellSize: 16`, `hoveredCellSize: 6`, `dpr: 3`, `0.72 s` cubic reveal curve, `frameloop="demand"`,
-  `preserveDrawingBuffer: true`, `uTime = 0` matching `9930dc2^`) and feed `PrintLayers` via the
-  zero-dependency `glyphBridge.ts`; each poster sub-rect prints through
-  `PrintGL.draw(..., { atom: true })` at its snapped document-space origin into a
-  `<canvas data-print-glyph>` inside `[data-print-poster]` whenever it is visible and changing, and
-  holds the last print when still so paper grain stays fixed across hover. The raw glyph canvas
-  hides (`opacity: 0`) only after all posters have been printed, and returns immediately on switch
-  off. Interactive hover/focus/active states print on first use using the element's locked resting
+  `gl={{ alpha: true }}`, `uTime = 0`) runs in **plain mode only** (`renderer === "off"`). In live
+  and prebaked print modes no glyph canvas mounts or runs, and both posters print directly from
+  `poster-keyed.png` with the `1e3f830` hover card (`hover-tile.webp`). `glyphBridge.ts`,
+  `renderGlyphPosters`, `<canvas data-print-glyph>`, and `preserveDrawingBuffer: true` were removed.
+  Interactive hover/focus/active states print on first use using the element's locked resting
   document origin (so grain never shifts) and are cached. Case screenshots (including carousel slides)
   print once from their originals via `riso.ts` (skipping `.riso-W.png` in hardware mode) into
   `<canvas data-print-still>` (or `--fitted` with `data-fitted="live"` in carousels). Visible playing
   videos print every frame via `VideoPlane`, with the home frosted panel blurred underneath
   (`PrintGL.backdrop`); paused case videos print one reusable frame refreshed on seek. The
   zero-WebGL prebaked mode (`?print=baked`) runs via `bakedLayers.ts` without mounting the glyph
-  canvas or WebGL. `livePrint.worker.ts`, `printedIntro.ts`, `posterScene.tsx`, `printImage.tsx`,
+  canvas or WebGL. Print toggles and internal page navigations (`/` <-> `/case/*`, Return link,
+  and browser back/forward via Navigation API `traverse` with a capture-phase `popstate` fallback)
+  crossfade smoothly over 380 ms (`cubic-bezier(0.22, 1, 0.36, 1)`) using the View Transitions API
+  (`pageTransitions.ts`, shortened to 80 ms under `prefers-reduced-motion`; direct fallback when
+  unsupported), holding the outgoing snapshot opaque (`minOld: 1`, `mix-blend-mode: normal`) until
+  incoming print/glyph readiness completes (`data-vt-preparing`, `data-ink-instant`, synchronous
+  `toDataURL` encoding during snapshot preparation, `ImmediateResizeObserver` + R3F `advance()`
+  pump for plain glyph readiness, and `loading="eager"` on `CasePoster`). On mobile (`<640px`),
+  toggling print preserves the footer switch's viewport Y across `MobileVideoEntry` mount/unmount.
+  `livePrint.worker.ts`, `printedIntro.ts`, `posterScene.tsx`, `printImage.tsx`,
   and `printPlate.ts` were removed.
   See [docs/reports/2026-12-19-live-shader.md](docs/reports/2026-12-19-live-shader.md) for
   measurements and visual diffs against `2fb9a20`.
@@ -199,9 +206,9 @@
   past the content. Posters are printed like the rest of the page (blue halftone) but in video mode from
   `poster-keyed.png` (white keyed to transparent with the poster shader's white rule, un-premultiplied
   colour), so the printed panel shows through. The proof uses the same source images
-  (`poster.png`, or `poster-keyed.png` in video mode) in prebaked mode (`?print=baked`) and when
-  WebGL is unavailable; in plain and live print modes the homepage renders through
-  `GlyphImageHoverNoiseMesh` (reading `poster.png` with `keyWhiteToAlpha` enabled in video mode).
+  (`poster.png`, or `poster-keyed.png` in video mode) in both live and prebaked print modes
+  (`?print=on|baked`) and when WebGL is unavailable; in plain mode only, the homepage renders
+  through `GlyphImageHoverNoiseMesh` (reading `poster.png`).
   The unused `posterScene.tsx`, `printImage.tsx`, and `printPlate.ts` modules were removed. Regenerate a case's keyed PNG if its `poster.png` changes.
   Only the two homepage cases (`emails`, `cache`) have one.
 - Printed paper colour: the shader's base paper is rgb(238, 239, 243), but the halftone speckle makes blank paper average

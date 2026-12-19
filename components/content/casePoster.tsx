@@ -8,7 +8,7 @@ import { usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvas
 
 // The proof image and its baked ink use the same keyed original, so
 // the frosted panel can show through even before the ink decodes.
-// The glyph shader always reads poster.png and keys white via keyWhiteToAlpha.
+// In plain mode the glyph shader reads poster.png; in print modes no glyph canvas runs.
 const keyedPosterUrl = (imageUrl: string) => imageUrl.replace(/\.png$/, "-keyed.png");
 
 const CARRY_PARAMS = ["print", "stats"] as const;
@@ -47,18 +47,26 @@ export function CasePoster({
     const carryQuery = useSyncExternalStore(subscribeCarryQuery, getCarryQuery, () => "");
     const [isPointerHovered, setIsPointerHovered] = useState(false);
     const [isViewportCentered, setIsViewportCentered] = useState(false);
-    const isHovered = isPointerHovered || isViewportCentered;
+    const posterGlyphRegistry = usePosterGlyphRegistry();
+    const glyphActive = !!posterGlyphRegistry?.active;
+    const glyphReady = usePosterGlyphReady(caseStudy.slug) && glyphActive;
+    const isHovered = glyphActive && (isPointerHovered || isViewportCentered);
     const glyphAnchorRef = useRef<HTMLDivElement>(null);
     const posterRef = useRef<HTMLAnchorElement>(null);
-    const initialPosterStateRef = useRef({
+    const latestPosterStateRef = useRef({
         isHovered,
         keyWhiteToAlpha: true,
         pauseNoiseAnimation: isVideoMode,
     });
-    const posterGlyphRegistry = usePosterGlyphRegistry();
-    const glyphActive = !!posterGlyphRegistry?.active;
-    const glyphReady = usePosterGlyphReady(caseStudy.slug) && glyphActive;
     const imageUrl = `/case/${caseStudy.slug}/${caseStudy.coverImageFilename}`;
+
+    useEffect(() => {
+        latestPosterStateRef.current = {
+            isHovered,
+            keyWhiteToAlpha: isVideoMode,
+            pauseNoiseAnimation: isVideoMode,
+        };
+    }, [isHovered, isVideoMode]);
 
     useEffect(() => {
         if (!posterGlyphRegistry?.active) return;
@@ -72,9 +80,9 @@ export function CasePoster({
             cellSize: 16,
             hoveredCellSize: 6,
             showGlyphOnHover: false,
-            keyWhiteToAlpha: initialPosterStateRef.current.keyWhiteToAlpha,
-            pauseNoiseAnimation: initialPosterStateRef.current.pauseNoiseAnimation,
-            isHovered: initialPosterStateRef.current.isHovered,
+            keyWhiteToAlpha: latestPosterStateRef.current.keyWhiteToAlpha,
+            pauseNoiseAnimation: latestPosterStateRef.current.pauseNoiseAnimation,
+            isHovered: latestPosterStateRef.current.isHovered,
         });
 
         return () => {
@@ -93,6 +101,7 @@ export function CasePoster({
     }, [caseStudy.slug, isVideoMode, isHovered, posterGlyphRegistry?.active, posterGlyphRegistry]);
 
     useEffect(() => {
+        if (!glyphActive) return;
         const poster = posterRef.current;
         const mediaQuery = window.matchMedia("(max-width: 639px)");
 
@@ -135,7 +144,7 @@ export function CasePoster({
             window.removeEventListener("resize", scheduleUpdate);
             mediaQuery.removeEventListener("change", scheduleUpdate);
         };
-    }, []);
+    }, [glyphActive]);
 
     const className = `group w-full max-w-[300px] relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-5.75 sm:after:-bottom-3.5 after:bg-transparent after:border-[length:var(--case-line-width)] after:border-transparent [html[data-print]_&]:after:border-0 after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out ${disabled ? "pointer-events-none cursor-default" : `cursor-pointer hover:after:border-(--case-rule-color) [html[data-print]_&]:hover:after:bg-(--hover-bg-color) hover:after:scale-100`}`;
     const content = (
@@ -153,6 +162,7 @@ export function CasePoster({
                         width={300}
                         height={525}
                         unoptimized
+                        loading="eager"
                         className={`h-full w-full ${glyphReady ? "opacity-0" : ""}`}
                     />
                 </div>
