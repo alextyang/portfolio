@@ -97,7 +97,7 @@ type Recording = CaseMedia & { id: string };
 // The print overlay is transparent to gestures. Let the surrounding screen
 // own taps, never WebKit's native video surface. Keep the visible controls
 // outside the live plane, which prints above the mirrored document.
-export function CaseVideo({ src, width, height, id, inkOnly, comparison }: CaseMedia & { id?: string; comparison?: Recording }) {
+export function CaseVideo({ src, width, height, id, inkOnly, comparison, controls = true }: CaseMedia & { id?: string; comparison?: Recording; controls?: boolean }) {
     const fallbackID = useId();
     const videoID = id ?? fallbackID;
     const { leader, follower, toggle, seek, restart } = useVideoSync();
@@ -123,7 +123,7 @@ export function CaseVideo({ src, width, height, id, inkOnly, comparison }: CaseM
     return (
         <>
             <div className={height > width ? "case-video case-portrait" : "case-video"}>
-                <div className="case-video-screen" onClick={toggle}>
+                <div className="case-video-screen" onClick={controls ? toggle : undefined}>
                     <div className="case-video-colour" data-ink-only={inkOnly ? "" : undefined}>
                         <video ref={leader} src={src} width={width} height={height} id={videoID} muted loop playsInline preload="metadata" />
                     </div>
@@ -131,15 +131,17 @@ export function CaseVideo({ src, width, height, id, inkOnly, comparison }: CaseM
             </div>
             {comparison && (
                 <div className="case-video">
-                    <div className="case-video-screen" onClick={toggle}>
+                    <div className="case-video-screen" onClick={controls ? toggle : undefined}>
                         <div className="case-video-colour" data-ink-only={comparison.inkOnly ? "" : undefined}>
                             <video ref={follower} src={comparison.src} width={comparison.width} height={comparison.height} id={comparison.id} muted loop playsInline preload="metadata" />
                         </div>
                     </div>
                 </div>
             )}
-            <VideoControls video={leader} controls={comparison ? `${videoID} ${comparison.id}` : videoID}
-                toggle={toggle} seek={seek} restart={comparison ? restart : undefined} className={portrait} />
+            {controls && (
+                <VideoControls video={leader} controls={comparison ? `${videoID} ${comparison.id}` : videoID}
+                    toggle={toggle} seek={seek} restart={comparison ? restart : undefined} className={portrait} />
+            )}
         </>
     );
 }
