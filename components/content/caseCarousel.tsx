@@ -4,14 +4,14 @@ import { inkKey } from "../print/inkKey";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 // Case-study steps shown one at a time. A strip down the window's right edge names the next
-// step ("Page 2 →", repeated like a still marquee); clicking or tapping it swaps to that step.
+// step ("Stage 2 →", repeated like a still marquee); clicking or tapping it swaps to that step.
 // The left edge does the same for the previous step.
 export function CaseCarousel({ labels, slides }: { labels: string[]; slides: ReactNode[] }) {
     const ref = useRef<HTMLDivElement>(null);
     const [active, setActive] = useState(0);
     const [entering, setEntering] = useState<"next" | "previous" | null>(null);
     const activeSlide = useRef<HTMLDivElement>(null);
-    // As many whole "Page N →" repeats (each about 105px with its gap) as fit the strip's
+    // As many whole "Stage N →" repeats (each about 105px with its gap) as fit the strip's
     // full height; the strip spaces them evenly, so none is cut off at the bottom.
     const [repeats, setRepeats] = useState(16);
 

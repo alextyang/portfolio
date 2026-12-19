@@ -72,7 +72,7 @@ I went step-by-step through the process. For each stage, I identified opportunit
 
 <!-- carousel -->
 
-# Page 1: the schedule
+# Stage 1: Machine-readable operations
 
 I had recently migrated us to an Airtable (machine readable!) database with all the course dates, session types, topics, and links. During the migration, I had kept an eye out for information that would need to appear on emails. The missing piece was a mapping between each kind of session and the emails it required.
 
@@ -86,7 +86,7 @@ Now a schedule page could enumerate emails months in advance. I made it support 
 
 FIGURE (Video of schedule page of app | The generated schedule made future email work visible in one place. Each entry tracked its progress and connected to the team's existing Notion and Google Docs records.)
 
-# Page 2: the templates
+# Stage 2: Machine-fillable email designs
 
 I wanted to keep Stripo as the editor, so I needed a way to declare dynamic values in the HTML templates that would somehow still work in a visual email editor. 
 
@@ -110,7 +110,7 @@ FIGURE (Variable fill demonstration | The app showed the resolved data and rende
 
 
 
-# Page 3: publishing
+# Stage 3: Machine does the publishing (mostly)
 
 I built a modular system for publishing automation and semi-automated steps. Where an API, internal API, or webhook was available, it progressed the email through the existing stages automatically.
 

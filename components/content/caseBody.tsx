@@ -140,7 +140,7 @@ function splitRegions(content: string) {
     return regions;
 }
 
-// "Page 2: the templates" → "Page 2", for the carousel's edge strips.
+// "Stage 2: Machine-fillable email designs" → "Stage 2", for the carousel's edge strips.
 function slideLabel(text: string, index: number) {
     return text.match(/^#\s+(.+)$/m)?.[1].split(":")[0].trim() || `Step ${index + 1}`;
 }
