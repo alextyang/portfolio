@@ -35,6 +35,6 @@
 - [ ] **T-11**: Plain-mode type and tone (Alex): undo print-motivated weight/darkness increases outside print mode (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, components/**, content/**, app/**/*.tsx, STATE.md, docs/reports/**
-- [ ] **T-12**: Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files (`status=pending | role=implementer`)
-  - spec_refs: product/spec.md#everything-through-the-shader
+- [ ] **T-12**: Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files; no overscroll rubber-band on any page (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#everything-through-the-shader, product/spec.md#no-overscroll-bounce
   - allow_paths: components/**, content/**, app/globals.css, app/layout.tsx, STATE.md, docs/reports/**

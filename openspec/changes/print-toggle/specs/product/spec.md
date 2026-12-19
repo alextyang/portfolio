@@ -42,6 +42,14 @@ videos MAY use pre-made print files ("The pre-made media is fine, the rest isn't
 - **THEN** every visible non-media element, including carousel arrows, the Return arrow and the split-flap counter,
   is the shader's output, and anything that moves is reprinted while it moves
 
+### Requirement: No overscroll bounce
+Pages SHALL NOT scroll or rubber-band past their top and bottom edges (Alex: "prevent scrolling from going beyond the
+boundary of the page, prevent the safari-type rubberband that breaks the layouts"), in plain and print mode.
+
+#### Scenario: Pulling past the top in Safari
+- **WHEN** a visitor scrolls past the top or bottom of a page in Safari (Mac trackpad or iPhone)
+- **THEN** the page stops at its edge and the layout and print stay in place
+
 ### Requirement: Smooth transitions
 Turning print mode on or off, and moving between pages, SHALL be smooth: a short crossfade or progressive reveal, never
 a hard cut, blank frame or flash of unprinted content (Alex: "print and page transitions need to be smooth, not hard

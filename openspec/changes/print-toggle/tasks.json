@@ -334,9 +334,10 @@
   },
   {
    "id": "T-12",
-   "title": "Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files",
+   "title": "Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files; no overscroll rubber-band on any page",
    "spec_refs": [
-    "product/spec.md#everything-through-the-shader"
+    "product/spec.md#everything-through-the-shader",
+    "product/spec.md#no-overscroll-bounce"
    ],
    "role": "implementer",
    "allow_paths": [
@@ -363,5 +364,5 @@
    "blocked_reason": null
   }
  ],
- "updated_at": 1797666363.382
+ "updated_at": 1797666379.485
 }
