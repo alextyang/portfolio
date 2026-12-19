@@ -162,8 +162,8 @@
   frosted panel. New visits and client navigation home enter with 28px of video above the panel;
   scrolling to zero reveals video with 56px of panel at the bottom. Previously visited history
   entries retain browser scroll restoration. The Center Centre heading uses a full-ink 1px solid
-  rule in print mode (`html[data-print]`) so halftone printing keeps it continuous, and restores
-  the pre-print dashed `"-"` rule at `30%` opacity in plain mode.
+  rule in print mode (`html[data-print]`) so halftone printing keeps it continuous, and a dashed
+  `30%`-opacity rule (`html:not([data-print]) [data-ink="centre"] .border-black`) in plain mode.
   The glass wrapper clips only on mobile; desktop overflow stays visible for the print mirror.
   The home player waits for the tier decision (including successful shader link on hardware).
   The same check chooses the player and sets `data-print-gl` on the root:

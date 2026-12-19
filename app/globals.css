@@ -30,6 +30,13 @@ html[data-print] {
   --hover-bg-color: rgb(232, 232, 232);
 }
 
+/* Plain mode restores the pre-print dashed, 30%-opacity Center Centre divider
+   while print mode keeps the full-ink solid 1px rule for halftone continuity. */
+html:not([data-print]) [data-ink="centre"] .border-black {
+  border-top-style: dashed;
+  opacity: 0.3;
+}
+
 @media (max-width: 768px) {
   :root {
     --page-x-margin: 48px;
