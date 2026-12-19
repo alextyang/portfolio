@@ -66,7 +66,7 @@ function ProcessRow({ process }: { process: (typeof PROCESSES)[number] }) {
     const active = process.stages.reduce((total, minutes) => total + minutes, 0);
     const [shortest, longest] = process.review;
     return (
-        <div className="rf-process">
+        <div className="rf-process" data-era={process.name === "Manual" ? "manual" : "app"}>
             <div className="rf-process-head">
                 <span className="rf-process-name">{process.name}</span>
                 <span className="rf-process-total"><b>{process.handsOn}</b> hands-on · {process.turnaround} to send</span>
@@ -238,7 +238,7 @@ export function QaTallyChart() {
                 <span className="rf-tally-rate">Rate</span>
             </div>
             {TALLIES.map((row, rowIndex) => (
-                <div key={row.name} className="rf-tally-row" role="img" aria-label={`${row.name}: ${row.rate}`}>
+                <div key={row.name} className="rf-tally-row" data-era={rowIndex === 0 ? "manual" : "app"} role="img" aria-label={`${row.name}: ${row.rate}`}>
                     <span className="rf-tally-name">{row.name}</span>
                     {row.counts.map((count, day) => <span key={day} className="rf-tally-cell"><Tally count={count} seed={rowIndex * 10 + day} /></span>)}
                     <span className="rf-tally-rate">{row.rate}</span>
@@ -371,7 +371,7 @@ export function UrgentTurnaroundChart() {
             <div className="rf-timeline">
                 <div className="rf-timeline-periods">
                     {periods.map(({ group, from, to }) => (
-                        <span key={group.name} className="rf-period" style={{ width: `calc(${atDay(to)} - ${atDay(from)} - 0.3rem)` }}>
+                        <span key={group.name} className="rf-period" data-era={group.name === "Manual" ? "manual" : "app"} style={{ width: `calc(${atDay(to)} - ${atDay(from)} - 0.3rem)` }}>
                             {group.name}<b>{duration(group.built)} to build · {duration(group.sent)} to send</b>
                         </span>
                     ))}
@@ -382,15 +382,15 @@ export function UrgentTurnaroundChart() {
                 <div className="rf-timeline-plot">
                     {[1, 2, 3, 4].map(hours => <i key={hours} className="rf-timeline-grid" style={{ bottom: atHeight(hours) }} aria-hidden />)}
                     <i className="rf-timeline-switch" style={{ left: atDay(APP_FROM) }} aria-hidden />
-                    {URGENT_STEMS.map(({ email: [date, kind, , built, sent], offset }, index) => (
-                        <div key={index} className="rf-stem" style={{ left: `calc(${atDay(date)} + ${offset} * var(--rf-stem-gap))`, height: atHeight(sent) }}
+                    {URGENT_STEMS.map(({ email: [date, kind, withApp, built, sent], offset }, index) => (
+                        <div key={index} className="rf-stem" data-era={withApp ? "app" : "manual"} style={{ left: `calc(${atDay(date)} + ${offset} * var(--rf-stem-gap))`, height: atHeight(sent) }}
                             title={`${kind}, ${shortDate(date)}: built in ${duration(built)}, sent after ${duration(sent)}`}>
                             <i className="rf-stem-wait" />
                             <span className="rf-stem-built" style={{ height: `${(built / sent) * 100}%` }} />
                         </div>
                     ))}
                     {URGENT_GROUPS.map(group => (
-                        <i key={group.name} className="rf-average" aria-hidden
+                        <i key={group.name} className="rf-average" data-era={group.name === "Manual" ? "manual" : "app"} aria-hidden
                             style={{ left: `calc(${atDay(group.first)} - 0.5rem)`, width: `calc(${atDay(group.last)} - ${atDay(group.first)} + 1rem)`, right: "auto", bottom: atHeight(group.built) }} />
                     ))}
                 </div>
@@ -442,8 +442,8 @@ export function IssueRateChart() {
                 </div>
             </div>
             <div className="rf-months">
-                <span className="rf-period" style={{ gridColumn: "2 / span 4" }}>Manual<b>avg {before}</b></span>
-                <span className="rf-period" style={{ gridColumn: "6 / span 5" }}>With the app<b>avg {after} · −{Math.round((1 - ISSUES_AFTER / ISSUES_BEFORE) * 100)}%</b></span>
+                <span className="rf-period" data-era="manual" style={{ gridColumn: "2 / span 4" }}>Manual<b>avg {before}</b></span>
+                <span className="rf-period" data-era="app" style={{ gridColumn: "6 / span 5" }}>With the app<b>avg {after} · −{Math.round((1 - ISSUES_AFTER / ISSUES_BEFORE) * 100)}%</b></span>
                 <div className="rf-month-axis" aria-hidden>
                     {[0, 20, 40, 60].map(value => <span key={value} style={{ bottom: perHundred(value) }}>{value}</span>)}
                 </div>
@@ -459,8 +459,8 @@ export function IssueRateChart() {
                     </div>
                 ))}
                 {/* Averages of serious issues: manual Jan–Apr, then the full template months Jun–Sep. */}
-                <i className="rf-average" style={{ gridColumn: "2 / span 4", bottom: perHundred(ISSUES_BEFORE) }} aria-hidden />
-                <i className="rf-average" style={{ gridColumn: "7 / span 4", bottom: perHundred(ISSUES_AFTER) }} aria-hidden />
+                <i className="rf-average" data-era="manual" style={{ gridColumn: "2 / span 4", bottom: perHundred(ISSUES_BEFORE) }} aria-hidden />
+                <i className="rf-average" data-era="app" style={{ gridColumn: "7 / span 4", bottom: perHundred(ISSUES_AFTER) }} aria-hidden />
                 {ISSUE_MONTHS.map((month, index) => (
                     <span key={month.month} className="rf-month-label" style={{ gridColumn: index + 2 }} aria-hidden>{month.month}</span>
                 ))}

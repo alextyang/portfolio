@@ -257,6 +257,20 @@
   every path it does not list with a 403 page, so a new public folder or file type needs a rule
   entry. Its `/case/emails/charts/` entry (2026-12-16) is unused: the Emails charts are now drawn
   in content/emails/resultsFigures.tsx, with no embeds or chart files.
+- **Plain-mode chart styling & Emails Results headings:** In plain mode (`html:not([data-print])`),
+  the Emails results graphics (`content/emails/resultsFigures.tsx`, `rf-` classes) and Cache request
+  flowcharts (`content/cache/flowFigures.tsx`, `cf-` classes) use a contemporary sans-serif,
+  colour-coded style defined by shared CSS variables at the end of `app/globals.css` (warm amber
+  `#c67514` / `#a34700` for manual/before/QA-caught/miss paths, teal-blue `#187594` for app-era/
+  after/browser role, red `#b42318` for production errors, green `#23743b` for cache/savings,
+  indigo `#2d388a` for Our Droplet / added middleware, neutral slate `#8490a0` / `#525d6d` for
+  nits/external systems/axes); Cache flowcharts also break out to `--case-width` on desktop so
+  they read left-to-right. Print mode (`html[data-print]`, both live and prebaked) excludes all
+  plain-mode chart rules and remains ink-only. All six Emails Results chart sections now carry
+  stat-led `##` subheaders in `content/emails/content.tsx` (printed live via auto-generated
+  `data-ink` keys; prebaked `?print=baked` shows the five new/updated headings in `--proof` DOM
+  proof until the next `npm run bake:print`). See
+  [docs/reports/2026-12-19-plain-mode-charts.md](docs/reports/2026-12-19-plain-mode-charts.md).
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
   Only the rounded interiors of these screenshots and case videos use the sharp riso plate

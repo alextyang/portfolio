@@ -2014,3 +2014,850 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on,
     max-width: 30rem;
   }
 }
+
+/* Plain-mode chart restyling (html:not([data-print]) only).
+   Print mode keeps the monochrome ink-only print graphics above unchanged.
+   Palette derives from the original Datawrapper charts (#1d81a2, #f7aa3a, #c71e1d),
+   Cache QualityTag colours (#23743b, #a34700, #b42318), and the site accent (#2d388a),
+   tuned for WCAG AA text (>= 4.5:1) and >= 3:1 mark contrast on white. */
+html:not([data-print]) {
+  --chart-before: #c67514;
+  --chart-before-text: #a34700;
+  --chart-before-soft: #fdf5e9;
+  --chart-after: #187594;
+  --chart-after-soft: #eef7fa;
+  --chart-error: #b42318;
+  --chart-good: #23743b;
+  --chart-good-soft: #eef8f1;
+  --chart-accent: #2d388a;
+  --chart-accent-soft: #f2f4fb;
+  --chart-ink: #273244;
+  --chart-neutral: #8490a0;
+  --chart-muted: #525d6d;
+  --chart-surface: #f7f8fa;
+  --chart-border: #d5dce4;
+  --chart-grid: #e8ecf1;
+}
+
+/* Shared typography, legends, and headers */
+html:not([data-print]) :is(.rf-chart, .rf-tallies, .rf-ledger-wrap, .cf-flow) {
+  font-family: var(--sans), sans-serif;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-copy);
+}
+
+html:not([data-print]) .rf-hatch {
+  display: none;
+}
+
+html:not([data-print]) .rf-chart-head {
+  align-items: center;
+  gap: 0.65rem 1.25rem;
+  margin-bottom: 1.35rem;
+}
+
+html:not([data-print]) .rf-chart-title {
+  font-family: var(--sans), sans-serif;
+  font-style: normal;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-heading);
+}
+
+html:not([data-print]) .rf-legend {
+  gap: 0.45rem 1.15rem;
+  margin-bottom: 1rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--chart-muted);
+}
+
+html:not([data-print]) .rf-legend > span {
+  gap: 0.45rem;
+}
+
+html:not([data-print]) .rf-swatch {
+  width: 0.85rem;
+  height: 0.65rem;
+  border-radius: 3px;
+  border: 1px solid var(--chart-border);
+  background-color: var(--chart-surface);
+}
+
+/* Active work per email --------------------------------------------------------------- */
+html:not([data-print]) [data-ink="emails-active"] .rf-swatch.is-ink {
+  border-color: transparent;
+  background: linear-gradient(90deg, var(--chart-before) 50%, var(--chart-after) 50%);
+}
+
+html:not([data-print]) [data-ink="emails-active"] .rf-swatch:not(.is-ink):not(.is-range) {
+  border-color: rgba(24, 117, 148, 0.45);
+  background: linear-gradient(90deg, rgba(198, 117, 20, 0.24) 50%, rgba(24, 117, 148, 0.22) 50%);
+}
+
+html:not([data-print]) [data-ink="emails-active"] .rf-swatch.is-range {
+  border: 1.5px dashed rgba(198, 117, 20, 0.65);
+  background: var(--chart-before-soft);
+}
+
+html:not([data-print]) .rf-process-head {
+  gap: 0.2rem 1rem;
+  margin-bottom: 0.55rem;
+}
+
+html:not([data-print]) .rf-process-name {
+  font-family: var(--sans), sans-serif;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+html:not([data-print]) .rf-process[data-era="manual"] .rf-process-name {
+  color: var(--chart-before-text);
+}
+
+html:not([data-print]) .rf-process[data-era="app"] .rf-process-name {
+  color: var(--chart-after);
+}
+
+html:not([data-print]) .rf-process-total {
+  font-size: 0.85rem;
+  color: var(--chart-muted);
+}
+
+html:not([data-print]) .rf-process-total b {
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+html:not([data-print]) .rf-track {
+  height: 1.75rem;
+  border-radius: 6px;
+  background-color: var(--chart-surface);
+}
+
+html:not([data-print]) .rf-stage {
+  border-radius: 4px;
+}
+
+html:not([data-print]) .rf-process[data-era="manual"] .rf-stage {
+  background-color: var(--chart-before);
+}
+
+html:not([data-print]) .rf-process[data-era="app"] .rf-stage {
+  background-color: var(--chart-after);
+}
+
+html:not([data-print]) .rf-review {
+  border-radius: 0 4px 4px 0;
+  border-width: 1.5px;
+}
+
+html:not([data-print]) .rf-process[data-era="manual"] .rf-review {
+  background-color: rgba(198, 117, 20, 0.2);
+  border-color: rgba(198, 117, 20, 0.55);
+}
+
+html:not([data-print]) .rf-process[data-era="manual"] .rf-review:not(.is-range) {
+  border-radius: 0;
+}
+
+html:not([data-print]) .rf-process[data-era="manual"] .rf-review.is-range {
+  background-color: var(--chart-before-soft);
+  border-style: dashed;
+  border-color: rgba(198, 117, 20, 0.65);
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+}
+
+html:not([data-print]) .rf-process[data-era="app"] .rf-review {
+  background-color: rgba(24, 117, 148, 0.18);
+  border-color: rgba(24, 117, 148, 0.55);
+  border-radius: 0 4px 4px 0;
+}
+
+html:not([data-print]) .rf-note {
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--chart-muted);
+}
+
+html:not([data-print]) .rf-dimension {
+  height: 1.5rem;
+  margin: 0.9rem 0;
+  border-left: 1.5px solid rgba(35, 116, 59, 0.45);
+  border-right: 1.5px solid rgba(35, 116, 59, 0.45);
+}
+
+html:not([data-print]) .rf-dimension-line {
+  border-top: 1.5px dashed rgba(35, 116, 59, 0.5);
+}
+
+html:not([data-print]) .rf-dimension > span {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(35, 116, 59, 0.28);
+  background-color: var(--chart-good-soft);
+  color: var(--chart-good);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+html:not([data-print]) .rf-axis {
+  height: 1.75rem;
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--chart-border);
+  font-size: 0.8125rem;
+  color: var(--chart-muted);
+}
+
+html:not([data-print]) .rf-axis > span {
+  padding-top: 0.5rem;
+}
+
+html:not([data-print]) .rf-axis i {
+  border-left-color: var(--chart-border);
+}
+
+/* Hours saved: sleek contemporary split-flap counter ---------------------------------- */
+html:not([data-print]) .rf-flip {
+  gap: 0.65rem;
+  padding: 0.5rem 0;
+}
+
+html:not([data-print]) .rf-flip-group {
+  gap: 0.65rem;
+}
+
+html:not([data-print]) .rf-flip-digits {
+  gap: 0.35rem;
+}
+
+html:not([data-print]) .rf-flip-card {
+  width: 3.15rem;
+  height: 4.5rem;
+  font-family: var(--sans), sans-serif;
+  font-size: 2.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.1));
+}
+
+html:not([data-print]) .rf-flip-half {
+  background-color: #1f2a3a;
+}
+
+html:not([data-print]) .rf-flip-half.is-top {
+  background-color: #273447;
+  border-radius: 7px 7px 0 0;
+}
+
+html:not([data-print]) .rf-flip-half.is-bottom {
+  background-color: #1d2736;
+  border-radius: 0 0 7px 7px;
+}
+
+html:not([data-print]) .rf-flip-colon {
+  font-family: var(--sans), sans-serif;
+  font-size: 2.25rem;
+  line-height: 4.5rem;
+  font-weight: 500;
+  color: var(--chart-after);
+}
+
+html:not([data-print]) .rf-flip-label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: var(--chart-muted);
+}
+
+/* Urgent emails turnaround timeline --------------------------------------------------- */
+html:not([data-print]) [data-ink="emails-turnaround"] .rf-swatch.is-ink {
+  border-color: transparent;
+  background: linear-gradient(90deg, var(--chart-before) 50%, var(--chart-after) 50%);
+}
+
+html:not([data-print]) [data-ink="emails-turnaround"] .rf-swatch.is-wait {
+  border: 0;
+  border-right: 2px solid var(--chart-neutral);
+  border-radius: 0;
+  background: transparent;
+}
+
+html:not([data-print]) [data-ink="emails-turnaround"] .rf-swatch.is-wait > i {
+  border-top: 2px solid var(--chart-neutral);
+}
+
+html:not([data-print]) [data-ink="emails-turnaround"] .rf-swatch.is-rule {
+  height: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--chart-before-text) 50%, var(--chart-after) 50%);
+}
+
+html:not([data-print]) .rf-timeline {
+  --rf-stem-gap: 7px;
+  grid-template-columns: 2.75rem 1fr;
+  grid-template-rows: auto 15rem auto;
+}
+
+html:not([data-print]) .rf-period {
+  align-self: end;
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 2px solid var(--chart-border);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--chart-muted);
+}
+
+html:not([data-print]) .rf-period[data-era="manual"] {
+  border-bottom-color: var(--chart-before);
+  color: var(--chart-before-text);
+}
+
+html:not([data-print]) .rf-period[data-era="app"] {
+  border-bottom-color: var(--chart-after);
+  color: var(--chart-after);
+}
+
+html:not([data-print]) .rf-period > b {
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+html:not([data-print]) .rf-timeline-axis > span,
+html:not([data-print]) .rf-month-axis > span {
+  font-size: 0.8125rem;
+  color: var(--chart-muted);
+}
+
+html:not([data-print]) .rf-timeline-plot {
+  border-bottom: 1px solid var(--chart-border);
+}
+
+html:not([data-print]) .rf-timeline-grid {
+  border-top: 1px solid var(--chart-grid);
+}
+
+html:not([data-print]) .rf-timeline-switch {
+  top: -0.65rem;
+  border-left: 1.5px dashed var(--chart-border);
+}
+
+html:not([data-print]) .rf-stem {
+  width: 6px;
+  margin-left: -3px;
+  border-top: 2px solid var(--chart-neutral);
+}
+
+html:not([data-print]) .rf-stem[data-era="manual"] {
+  border-top-color: var(--chart-before);
+}
+
+html:not([data-print]) .rf-stem[data-era="app"] {
+  border-top-color: var(--chart-after);
+}
+
+html:not([data-print]) .rf-stem > .rf-stem-built {
+  border-radius: 2px 2px 0 0;
+}
+
+html:not([data-print]) .rf-stem[data-era="manual"] > .rf-stem-built {
+  background-color: var(--chart-before);
+}
+
+html:not([data-print]) .rf-stem[data-era="app"] > .rf-stem-built {
+  background-color: var(--chart-after);
+}
+
+html:not([data-print]) .rf-stem > .rf-stem-wait {
+  left: 2px;
+  border-left: 2px solid rgba(132, 144, 160, 0.55);
+}
+
+html:not([data-print]) .rf-stem[data-era="manual"] > .rf-stem-wait {
+  border-left-color: rgba(198, 117, 20, 0.45);
+}
+
+html:not([data-print]) .rf-stem[data-era="app"] > .rf-stem-wait {
+  border-left-color: rgba(24, 117, 148, 0.45);
+}
+
+html:not([data-print]) .rf-average {
+  height: 7px;
+  margin-bottom: -3.5px;
+  border-top: 2px solid var(--background);
+  border-bottom: 2px solid var(--background);
+  border-radius: 999px;
+}
+
+html:not([data-print]) .rf-average[data-era="manual"] {
+  background-color: var(--chart-before-text);
+}
+
+html:not([data-print]) .rf-average[data-era="app"] {
+  background-color: var(--chart-after);
+}
+
+html:not([data-print]) .rf-timeline-months {
+  height: 1.75rem;
+  font-size: 0.8125rem;
+  color: var(--chart-muted);
+}
+
+html:not([data-print]) .rf-timeline-months > span {
+  padding-top: 0.5rem;
+}
+
+html:not([data-print]) .rf-timeline-months i {
+  border-left-color: var(--chart-border);
+}
+
+/* Serious QA issues tally ------------------------------------------------------------- */
+html:not([data-print]) .rf-tallies {
+  border: 1px solid var(--chart-border);
+  border-radius: 12px;
+  overflow: hidden;
+  background-color: var(--background);
+}
+
+html:not([data-print]) .rf-tally-row {
+  grid-template-columns: 7.5rem repeat(5, minmax(0, 1fr)) 7.25rem;
+  padding: 0.85rem 1rem;
+  border-top: 1px solid var(--chart-grid);
+}
+
+html:not([data-print]) .rf-tally-row:last-child {
+  border-bottom: 0;
+}
+
+html:not([data-print]) .rf-tally-row.is-head {
+  padding: 0.6rem 1rem;
+  border-top: 0;
+  background-color: var(--chart-surface);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--chart-muted);
+}
+
+html:not([data-print]) .rf-tally-name {
+  font-family: var(--sans), sans-serif;
+  font-size: 0.925rem;
+  font-weight: 600;
+}
+
+html:not([data-print]) .rf-tally-row[data-era="manual"] .rf-tally-name {
+  color: var(--chart-before-text);
+}
+
+html:not([data-print]) .rf-tally-row[data-era="app"] .rf-tally-name {
+  color: var(--chart-after);
+}
+
+html:not([data-print]) .rf-tally {
+  width: 2rem;
+  height: 2rem;
+  stroke-width: 2.25;
+}
+
+html:not([data-print]) .rf-tally-row[data-era="manual"] .rf-tally {
+  stroke: var(--chart-before);
+}
+
+html:not([data-print]) .rf-tally-row[data-era="app"] .rf-tally {
+  stroke: var(--chart-after);
+}
+
+html:not([data-print]) .rf-tally-none {
+  width: 0.4rem;
+  height: 0.4rem;
+  background-color: #c5ced9;
+}
+
+html:not([data-print]) .rf-tally-row:not(.is-head) .rf-tally-rate {
+  justify-self: end;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+html:not([data-print]) .rf-tally-row[data-era="manual"] .rf-tally-rate {
+  background-color: var(--chart-before-soft);
+  color: var(--chart-before-text);
+}
+
+html:not([data-print]) .rf-tally-row[data-era="app"] .rf-tally-rate {
+  background-color: var(--chart-after-soft);
+  color: var(--chart-after);
+}
+
+/* Flagged issues per 100 emails ------------------------------------------------------- */
+html:not([data-print]) [data-ink="emails-issues"] .rf-swatch.is-ink {
+  border-color: transparent;
+  background-color: var(--chart-error);
+}
+
+html:not([data-print]) [data-ink="emails-issues"] .rf-swatch:not(.is-ink):not(.is-nit) {
+  border-color: transparent;
+  background-color: var(--chart-before);
+}
+
+html:not([data-print]) [data-ink="emails-issues"] .rf-swatch.is-nit {
+  border-color: transparent;
+  background-color: var(--chart-neutral);
+}
+
+html:not([data-print]) .rf-months {
+  grid-template-columns: 2.1rem repeat(9, 1fr);
+  grid-template-rows: auto 14rem auto;
+  column-gap: 0.55rem;
+}
+
+html:not([data-print]) .rf-month-grid {
+  border-bottom: 1px solid var(--chart-border);
+}
+
+html:not([data-print]) .rf-month-grid > i {
+  border-top: 1px solid var(--chart-grid);
+}
+
+html:not([data-print]) .rf-month > span {
+  border: 0;
+}
+
+html:not([data-print]) .rf-month-nits {
+  background-color: var(--chart-neutral);
+  border-radius: 4px 4px 0 0;
+  border-bottom: 1.5px solid var(--background);
+}
+
+html:not([data-print]) .rf-month-caught {
+  background-color: var(--chart-before);
+}
+
+html:not([data-print]) .rf-month-production {
+  background-color: var(--chart-error);
+  border-top: 1.5px solid var(--background);
+}
+
+html:not([data-print]) .rf-month-label {
+  padding-top: 0.55rem;
+  font-size: 0.8125rem;
+  color: var(--chart-muted);
+}
+
+/* Freed time ledger ------------------------------------------------------------------- */
+html:not([data-print]) .rf-ledger {
+  gap: 0.75rem;
+  border-top: 0;
+  border-bottom: 0;
+}
+
+html:not([data-print]) .rf-ledger-entry {
+  gap: 0.4rem;
+  padding: 1rem 1.05rem 1.1rem;
+  border: 1px solid var(--chart-border);
+  border-radius: 10px;
+  background-color: var(--chart-surface);
+}
+
+html:not([data-print]) .rf-ledger-entry:first-child {
+  padding-left: 1.05rem;
+  border-left: 1px solid var(--chart-border);
+}
+
+html:not([data-print]) .rf-ledger-count {
+  font-family: var(--sans), sans-serif;
+  font-size: 2.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--chart-after);
+}
+
+html:not([data-print]) .rf-ledger-label {
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--text-copy);
+}
+
+html:not([data-print]) .rf-ledger-foot {
+  margin-top: 0.7rem;
+  font-size: 0.8125rem;
+  color: var(--chart-muted);
+}
+
+/* Cache request flowcharts ------------------------------------------------------------ */
+html:not([data-print]) .case-body > .figure-container:has(.cf-flow) {
+  width: var(--case-width);
+  margin-inline: calc((100% - var(--case-width)) / 2);
+}
+
+html:not([data-print]) .cf-flow {
+  --cf-pad: 16px;
+  --cf-node: 3.75rem;
+  --cf-check: 5.25rem;
+  --cf-gap: 4.75rem;
+}
+
+html:not([data-print]) .cf-body {
+  max-width: calc(var(--cf-systems) * 200px + (var(--cf-systems) - 1) * 145px);
+}
+
+@container (max-width: 679px) {
+  html:not([data-print]) .cf-body {
+    max-width: 30rem;
+  }
+}
+
+@container (max-width: 919px) {
+  html:not([data-print]) .cf-flow.is-wide .cf-body {
+    max-width: 30rem;
+  }
+}
+
+html:not([data-print]) .cf-flow .rf-chart-head {
+  margin-bottom: 1.35rem;
+}
+
+html:not([data-print]) .cf-flow .rf-swatch.is-ink {
+  border-color: transparent;
+  background: linear-gradient(90deg, var(--chart-accent) 50%, var(--chart-good) 50%);
+}
+
+html:not([data-print]) .cf-flow.is-wide .rf-swatch.is-ink {
+  background: var(--chart-good);
+}
+
+html:not([data-print]) .cf-swatch {
+  color: var(--chart-ink);
+}
+
+html:not([data-print]) .cf-swatch[data-miss] {
+  color: var(--chart-before);
+}
+
+html:not([data-print]) .cf-frame {
+  border: 1.5px solid var(--chart-border);
+  border-radius: 14px;
+  background-color: var(--chart-surface);
+}
+
+html:not([data-print]) .cf-frame[data-role="browser"] {
+  border-color: rgba(24, 117, 148, 0.35);
+  background-color: var(--chart-after-soft);
+}
+
+html:not([data-print]) .cf-frame[data-role="droplet"] {
+  border-color: rgba(45, 56, 138, 0.3);
+  background-color: var(--chart-accent-soft);
+}
+
+html:not([data-print]) .cf-system {
+  padding: 0.85rem var(--cf-pad) 0.9rem;
+  font-family: var(--sans), sans-serif;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--chart-muted);
+}
+
+html:not([data-print]) .cf-down .cf-system {
+  padding-left: var(--cf-rail);
+}
+
+html:not([data-print]) .cf-system[data-role="browser"] {
+  color: var(--chart-after);
+}
+
+html:not([data-print]) .cf-system[data-role="droplet"] {
+  color: var(--chart-accent);
+}
+
+html:not([data-print]) .cf-node {
+  border: 1.5px solid var(--chart-border);
+  border-radius: 10px;
+  background-color: #ffffff;
+  color: var(--text-heading);
+  font-size: 0.9rem;
+  font-weight: 500;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+html:not([data-print]) .cf-node[data-role="browser"]:not([data-kind="cache"]) {
+  border-color: rgba(24, 117, 148, 0.45);
+}
+
+html:not([data-print]) .cf-node[data-role="droplet"]:not([data-kind="cache"]):not(.is-added) {
+  border-color: rgba(45, 56, 138, 0.4);
+}
+
+html:not([data-print]) .cf-node[data-kind="cache"] {
+  border-color: rgba(35, 116, 59, 0.55);
+  background-color: var(--chart-good-soft);
+  color: var(--chart-good);
+}
+
+html:not([data-print]) .cf-node.is-added {
+  border-color: var(--chart-accent);
+  background-color: var(--chart-accent);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(45, 56, 138, 0.18);
+}
+
+html:not([data-print]) .cf-node[data-kind="cache"].is-added {
+  border-color: var(--chart-good);
+  background-color: var(--chart-good);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(35, 116, 59, 0.2);
+}
+
+html:not([data-print]) .cf-node small {
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+  opacity: 0.9;
+}
+
+html:not([data-print]) .cf-arrow {
+  color: var(--chart-ink);
+}
+
+html:not([data-print]) .cf-arrow[data-miss] {
+  color: var(--chart-before);
+}
+
+html:not([data-print]) .cf-arrow[data-fast] {
+  color: var(--chart-good);
+}
+
+html:not([data-print]) .cf-label {
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--text-copy);
+}
+
+html:not([data-print]) .cf-direction {
+  color: var(--chart-ink);
+}
+
+html:not([data-print]) .cf-label:has(.cf-step.is-miss) .cf-direction {
+  color: var(--chart-before);
+}
+
+html:not([data-print]) .cf-label.is-preload .cf-direction {
+  color: var(--chart-good);
+}
+
+html:not([data-print]) .cf-step {
+  min-width: 1.5rem;
+  padding: 0.08rem 0.42rem;
+  border: 1.5px solid var(--chart-ink);
+  border-radius: 999px;
+  background-color: var(--chart-ink);
+  color: #ffffff;
+  font-family: var(--sans), sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+html:not([data-print]) .cf-step.is-miss {
+  border-color: var(--chart-before);
+  background-color: var(--chart-before-soft);
+  color: var(--chart-before-text);
+}
+
+html:not([data-print]) .cf-check-steps.is-fast .cf-step,
+html:not([data-print]) .cf-label.is-preload .cf-step {
+  border-color: var(--chart-good);
+  background-color: var(--chart-good);
+  color: #ffffff;
+}
+
+html:not([data-print]) .cf-check-steps.is-fast .cf-label {
+  color: var(--chart-good);
+}
+
+@media (max-width: 640px) {
+  html:not([data-print]) .rf-timeline {
+    --rf-stem-gap: 4px;
+    grid-template-columns: 2.35rem 1fr;
+    grid-template-rows: auto 13.5rem auto;
+  }
+
+  html:not([data-print]) .rf-stem {
+    width: 4px;
+    margin-left: -2px;
+  }
+
+  html:not([data-print]) .rf-stem > .rf-stem-wait {
+    left: 1px;
+  }
+
+  html:not([data-print]) .rf-flip {
+    gap: 0.3rem;
+  }
+
+  html:not([data-print]) .rf-flip-digits {
+    gap: 0.2rem;
+  }
+
+  html:not([data-print]) .rf-flip-card {
+    width: 1.95rem;
+    height: 2.9rem;
+    font-size: 1.75rem;
+  }
+
+  html:not([data-print]) .rf-flip-colon {
+    font-size: 1.5rem;
+    line-height: 2.9rem;
+  }
+
+  html:not([data-print]) .rf-tally-row {
+    grid-template-columns: 5.5rem repeat(5, minmax(0, 1fr));
+    padding: 0.75rem 0.75rem;
+    row-gap: 0.4rem;
+  }
+
+  html:not([data-print]) .rf-tally-row.is-head {
+    padding: 0.55rem 0.75rem;
+  }
+
+  html:not([data-print]) .rf-tally-row:not(.is-head) .rf-tally-rate {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+
+  html:not([data-print]) .rf-months {
+    grid-template-columns: 1.85rem repeat(9, 1fr);
+    column-gap: 0.3rem;
+  }
+
+  html:not([data-print]) .rf-period {
+    font-size: 0.75rem;
+    gap: 0.1rem 0.35rem;
+  }
+
+  html:not([data-print]) .rf-ledger {
+    gap: 0.6rem;
+  }
+
+  html:not([data-print]) .rf-ledger-entry:nth-child(odd) {
+    padding-left: 1.05rem;
+    border-left: 1px solid var(--chart-border);
+  }
+
+  html:not([data-print]) .rf-ledger-entry:nth-child(n + 3) {
+    border-top: 1px solid var(--chart-border);
+  }
+}

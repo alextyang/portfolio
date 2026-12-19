@@ -126,21 +126,27 @@ FIGURE (Video of automation assistant | For the parts of ActiveCampaign that cou
 
 FIGURE (Active work per email | Hands-on production per email fell from 1 hour 40 minutes to 25 minutes; with review, turnaround fell from roughly three hours to about one.)
 
+## About 20 hours a week returned
+
 FIGURE (Hours saved counter | Developer time returned since April 2025, counting live: 75 minutes saved on each of about 16 emails a week, roughly 20 hours a week.)
+
+## 77 min to 18 min for urgent builds
 
 Urgent requests showed it most clearly—their turnaround wasn't hidden inside a batch. Emails that took hours came back in a fraction of the time, and the team spent the difference revising the message instead of moving it between tools.
 
 FIGURE (Chart of one-off email speed | Each stem is one urgent email, timed from content hand-off: solid while it was being built, then a line up to when it passed QA and went out. Compiled from QA tickets and Slack history.)
 
-## Fewer serious QA issues
+## 2–5 serious QA issues a day, down to 1–2 a week
 
 By the team's QA records, serious issues caught before send fell from 2–5 a day to 1–2 a week. Volume and mix affect that count too, so I'll call it a strong signal rather than proof. What clearly changed: missing data and invalid values now threw visible warnings instead of hiding inside copied text.
 
 FIGURE (QA issues tally | A typical week of serious issues caught in QA, within the ranges in the team's records.)
 
+## 56% fewer serious issues per 100 emails
+
 FIGURE (Chart of email error rate | Flagged issues per 100 emails reviewed, from all 1.4k QA tickets of 2025. Pre-approved templates arrived in May; June was the first month made entirely with them. No-impact nits changed nothing a reader would notice, like 8 PM versus 8pm.)
 
-## What we did with the time
+## 3 product launches, 5 site redesigns, and more
 
 The app didn't cause these launches, but it changed who had time for them. Once email production stopped filling the assigned developer's week, that time went to new work:
 

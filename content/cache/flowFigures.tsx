@@ -27,6 +27,9 @@ const BROWSER = "User's Browser";
 const CLIENT: Node = { label: "Client JS" };
 const AIRTABLE: System = { name: "Airtable", app: { label: "Schedule JSON" } };
 
+const roleOf = (name: string) =>
+    name === BROWSER ? "browser" : name === "Our Droplet" ? "droplet" : "external";
+
 const INITIAL: Flow = {
     title: "Before: every visit waits on Airtable",
     summary: "Before the cache. 1: the browser requests the page from Netlify. 2: Netlify sends the static build. 3: once loaded, the page's JavaScript calls the Airtable API. 4: Airtable responds with the schedule data.",
@@ -85,7 +88,7 @@ const MID = 7; // centre of the 14px-thick arrow box
 
 // An arrow of any length with fixed-size heads. Nested SVGs pin the heads to 0 and 100%
 // of the box without a viewBox, so nothing is stretched; the shaft stops inside each head.
-function Arrow({ axis, start, end, miss, weight = 2.5 }: { axis: "x" | "y"; start?: boolean; end?: boolean; miss?: boolean; weight?: number }) {
+function Arrow({ axis, start, end, miss, fast, weight = 2.5 }: { axis: "x" | "y"; start?: boolean; end?: boolean; miss?: boolean; fast?: boolean; weight?: number }) {
     const from = start ? HEAD - 1 : 0, to = end ? HEAD - 1 : 0;
     const shaft = axis === "x"
         ? { x1: from + to, y1: MID, x2: "100%", y2: MID, transform: `translate(${-to} 0)` }
@@ -103,7 +106,7 @@ function Arrow({ axis, start, end, miss, weight = 2.5 }: { axis: "x" | "y"; star
         );
     };
     return (
-        <svg className={`cf-arrow is-${axis}`} aria-hidden>
+        <svg className={`cf-arrow is-${axis}`} data-miss={miss ? "" : undefined} data-fast={fast ? "" : undefined} aria-hidden>
             <line {...shaft} stroke="currentColor" strokeWidth={weight} strokeDasharray={miss ? "7 5" : undefined} />
             {start && head("start")}
             {end && head("end")}
@@ -130,9 +133,9 @@ function Label({ step, direction, className = "", style }: { step: Request; dire
     );
 }
 
-function Box({ node, className = "", style }: { node: Node; className?: string; style?: CSSProperties }) {
+function Box({ node, role, kind = "app", className = "", style }: { node: Node; role?: string; kind?: "app" | "cache"; className?: string; style?: CSSProperties }) {
     return (
-        <div className={`cf-node ${node.added ? "is-added" : ""} ${className}`} style={style}>
+        <div className={`cf-node ${node.added ? "is-added" : ""} ${className}`} data-role={role} data-kind={kind} style={style}>
             {node.label}
             {node.note && <small>{node.note}</small>}
         </div>
@@ -150,22 +153,25 @@ function Across({ flow }: { flow: Flow }) {
             gridTemplateColumns: `repeat(${systems.length - 1}, minmax(0, var(--cf-system)) minmax(0, var(--cf-gutter))) minmax(0, var(--cf-system))`,
             gridTemplateRows: cached ? "auto var(--cf-node) minmax(var(--cf-check), auto) var(--cf-node) auto" : "auto var(--cf-node) auto",
         }}>
-            {systems.map((system, index) => (
+            {systems.map((system, index) => {
+                const role = roleOf(system.name);
+                return (
                 <Fragment key={index}>
-                    <div className="cf-frame" style={{ gridColumn: column(index), gridRow: system.cache ? "1 / 5" : "1 / 3" }} />
-                    <div className="cf-system" style={{ gridColumn: column(index), gridRow: 1 }}>{system.name}</div>
-                    <Box node={system.app} style={{ gridColumn: column(index), gridRow: 2 }} />
+                    <div className="cf-frame" data-role={role} style={{ gridColumn: column(index), gridRow: system.cache ? "1 / 5" : "1 / 3" }} />
+                    <div className="cf-system" data-role={role} style={{ gridColumn: column(index), gridRow: 1 }}>{system.name}</div>
+                    <Box node={system.app} role={role} kind="app" style={{ gridColumn: column(index), gridRow: 2 }} />
                     {system.cache && <>
                         <div className="cf-check" style={{ gridColumn: column(index), gridRow: 3 }}>
-                            <Arrow axis="y" start end miss={system.check?.[0].miss} weight={system.fast ? 3.5 : 2.5} />
+                            <Arrow axis="y" start end miss={system.check?.[0].miss} fast={system.fast} weight={system.fast ? 3.5 : 2.5} />
                             <span className={system.fast ? "cf-check-steps is-fast" : "cf-check-steps"}>
                                 {system.check?.map(step => <Label key={step.n} step={step} />)}
                             </span>
                         </div>
-                        <Box node={system.cache} style={{ gridColumn: column(index), gridRow: 4 }} />
+                        <Box node={system.cache} role={role} kind="cache" style={{ gridColumn: column(index), gridRow: 4 }} />
                     </>}
                 </Fragment>
-            ))}
+                );
+            })}
             {links.map(([upper, lower], index) => (
                 <Fragment key={index}>
                     <Label step={upper} className="is-above" style={{ gridColumn: column(index) + 1, gridRow: 1 }} />
@@ -177,10 +183,10 @@ function Across({ flow }: { flow: Flow }) {
                 </Fragment>
             ))}
             {preload && <>
-                <div className="cf-pair" style={{ gridColumn: column(preload.after) + 1, gridRow: 4 }}>
-                    <Arrow axis="x" start={preload.request.back} end={!preload.request.back} miss={preload.request.miss} />
+                <div className="cf-pair" data-preload="" style={{ gridColumn: column(preload.after) + 1, gridRow: 4 }}>
+                    <Arrow axis="x" start={preload.request.back} end={!preload.request.back} miss={preload.request.miss} fast />
                 </div>
-                <Label step={preload.request} className="is-below" style={{ gridColumn: column(preload.after) + 1, gridRow: 5 }} />
+                <Label step={preload.request} className="is-below is-preload" style={{ gridColumn: column(preload.after) + 1, gridRow: 5 }} />
             </>}
         </div>
     );
@@ -200,23 +206,26 @@ function Down({ flow }: { flow: Flow }) {
             gridTemplateColumns: cached ? "minmax(0, 6fr) 2.75rem minmax(0, 5fr)" : "minmax(0, 1fr)",
             gridTemplateRows: rows.join(" "),
         }}>
-            {systems.map((system, index) => (
+            {systems.map((system, index) => {
+                const role = roleOf(system.name);
+                return (
                 <Fragment key={index}>
-                    <div className="cf-frame" style={{ gridColumn: "1 / -1", gridRow: `${head(index)} / span 2` }} />
-                    <div className="cf-system" style={{ gridColumn: system.cache ? 1 : "1 / -1", gridRow: head(index) }}>{system.name}</div>
-                    <Box node={system.app} className="is-app" style={{ gridColumn: 1, gridRow: head(index) + 1 }} />
+                    <div className="cf-frame" data-role={role} style={{ gridColumn: "1 / -1", gridRow: `${head(index)} / span 2` }} />
+                    <div className="cf-system" data-role={role} style={{ gridColumn: system.cache ? 1 : "1 / -1", gridRow: head(index) }}>{system.name}</div>
+                    <Box node={system.app} role={role} kind="app" className="is-app" style={{ gridColumn: 1, gridRow: head(index) + 1 }} />
                     {system.cache && <>
                         <span className={`cf-check-steps ${system.fast ? "is-fast" : ""} ${preload && preload.after + 1 === index ? "is-crossed" : ""}`}
                             style={{ gridColumn: "2 / 4", gridRow: head(index) }}>
                             {system.check?.map(step => <Label key={step.n} step={step} />)}
                         </span>
                         <div className="cf-check" style={{ gridColumn: 2, gridRow: head(index) + 1 }}>
-                            <Arrow axis="x" start end miss={system.check?.[0].miss} weight={system.fast ? 3.5 : 2.5} />
+                            <Arrow axis="x" start end miss={system.check?.[0].miss} fast={system.fast} weight={system.fast ? 3.5 : 2.5} />
                         </div>
-                        <Box node={system.cache} className="is-cache" style={{ gridColumn: 3, gridRow: head(index) + 1 }} />
+                        <Box node={system.cache} role={role} kind="cache" className="is-cache" style={{ gridColumn: 3, gridRow: head(index) + 1 }} />
                     </>}
                 </Fragment>
-            ))}
+                );
+            })}
             {links.map(([upper, lower], index) => {
                 // The snapshot crosses this gutter on the right; its label follows the rail's.
                 const crossing = preload?.after === index ? preload.request : undefined;
@@ -225,15 +234,15 @@ function Down({ flow }: { flow: Flow }) {
                         <span className={crossing ? "cf-labels is-crossed" : "cf-labels"} style={{ gridColumn: "1 / -1", gridRow: gutter(index) }}>
                             <Label step={upper} direction />
                             <Label step={lower} direction />
-                            {crossing && <Label step={crossing} direction className="is-cache" />}
+                            {crossing && <Label step={crossing} direction className="is-cache is-preload" />}
                         </span>
                         <div className="cf-pair" style={{ gridColumn: 1, gridRow: `${gutter(index)} / span 2` }}>
                             <Arrow axis="y" start={upper.back} end={!upper.back} miss={upper.miss} />
                             <Arrow axis="y" start={lower.back} end={!lower.back} miss={lower.miss} />
                         </div>
                         {crossing && (
-                            <div className="cf-pair is-cache" style={{ gridColumn: 3, gridRow: `${gutter(index)} / span 2` }}>
-                                <Arrow axis="y" start={crossing.back} end={!crossing.back} miss={crossing.miss} />
+                            <div className="cf-pair is-cache" data-preload="" style={{ gridColumn: 3, gridRow: `${gutter(index)} / span 2` }}>
+                                <Arrow axis="y" start={crossing.back} end={!crossing.back} miss={crossing.miss} fast />
                             </div>
                         )}
                     </Fragment>
@@ -245,7 +254,7 @@ function Down({ flow }: { flow: Flow }) {
 
 function LineSwatch({ miss }: { miss?: boolean }) {
     return (
-        <svg className="cf-swatch" aria-hidden>
+        <svg className="cf-swatch" data-miss={miss ? "" : undefined} aria-hidden>
             <line x1="0" y1="50%" x2="100%" y2="50%" stroke="currentColor" strokeWidth={2.5} strokeDasharray={miss ? "7 5" : undefined} />
         </svg>
     );
