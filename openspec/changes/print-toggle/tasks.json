@@ -614,7 +614,31 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-22",
+   "title": "Remove the 'Changed comparison-table copy' section from the Cache case study (Alex)",
+   "spec_refs": [
+    "product/spec.md#plain-mode-type-and-tone"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "content/**",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797667073.581
+ "updated_at": 1797667227.812
 }

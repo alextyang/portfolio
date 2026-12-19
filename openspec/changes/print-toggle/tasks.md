@@ -65,3 +65,6 @@
 - [ ] **T-21**: Rename the Emails section 'Turning Manual to Automagically' to 'Crafting a Wizard' (Alex) (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, components/**, STATE.md
+- [ ] **T-22**: Remove the 'Changed comparison-table copy' section from the Cache case study (Alex) (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: content/**, STATE.md
