@@ -54,7 +54,7 @@ files only where they clearly help.
 5. **Retire the old pre-render system** (code, bake scripts and their docs); asset-server files stay until Alex
    approves removing them.
 
-## Open decisions for Alex
+## Open decisions
 
 | # | Question | Recommended | Alternatives |
 |---|---|---|---|
