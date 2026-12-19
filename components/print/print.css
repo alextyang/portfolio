@@ -133,6 +133,7 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 }
 [data-print-halftone-dodge],
 [data-print-halftone-burn],
+[data-print-halftone-clamp],
 [data-print-movie-ink],
 [data-print-movie-paper] {
   position: fixed;
@@ -147,6 +148,18 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 [data-print-halftone-burn] {
   background: url("./halftone-burn.webp") 0 0 / 128px 128px repeat;
   mix-blend-mode: color-burn;
+}
+/* Safari blends over a playing <video> without clamping between layers, so
+   dodge/burn overshoot below black and above white, and the ink and paper
+   layers can't recover them (pure black splotches). Clamp to [0, 1] here;
+   in browsers that already clamp, both layers change nothing. */
+[data-print-halftone-clamp="low"] {
+  background: black;
+  mix-blend-mode: lighten;
+}
+[data-print-halftone-clamp="high"] {
+  background: white;
+  mix-blend-mode: darken;
 }
 [data-print-movie-ink] {
   background: rgb(45 56 138);

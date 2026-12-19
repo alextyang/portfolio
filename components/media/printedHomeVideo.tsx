@@ -29,6 +29,8 @@ export default function PrintedHomeVideo(props: Omit<ComponentProps<typeof Backg
             </div>
             <div data-print-halftone-dodge="" data-print-movie-stage={stage} aria-hidden="true" />
             <div data-print-halftone-burn="" data-print-movie-stage={stage} aria-hidden="true" />
+            <div data-print-halftone-clamp="low" data-print-movie-stage={stage} aria-hidden="true" />
+            <div data-print-halftone-clamp="high" data-print-movie-stage={stage} aria-hidden="true" />
             <div data-print-movie-ink="" data-print-movie-stage={stage} aria-hidden="true" />
             <div data-print-movie-paper="" data-print-movie-stage={stage} aria-hidden="true" />
         </>,
