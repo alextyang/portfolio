@@ -83,24 +83,4 @@ FIGURE (Videos of aggregated schedules on one page | The cache later supported a
 # What I'd repeat
 
 Not this exact cache—the sequence. The first proxy took an hour to test and solved most of the latency. Running it exposed the remaining client-side wait, and it produced the request inventory that made the snapshot possible. Learning the existing system closely beat replacing it.
-
-## Changed comparison-table copy
-
-### Options considered
-**Caption:** Comparison of the approaches considered before building the proxy
-**Columns:** Direct Airtable / Static export / Runtime proxy
-- Client integration: Existing request path / Load exported data / Route requests through proxy
-- Observed data wait: 5–10 sec / None / 1–2 sec after warm-up
-- Freshness: Request-time / Export interval / Revalidation interval
-- Miss or failure path: Airtable is the only path / Last exported data / Direct Airtable
-- New query shapes: Works on next request / Exporter must change / Cached after first request
-
-### Final approaches
-**Caption:** Observed behavior of the direct, proxy, and snapshot request paths
-**Columns:** Direct Airtable / Runtime proxy / Preloaded snapshot
-- Client integration: Existing request path / Route requests through proxy / Load and check snapshot
-- Observed data wait: 5–10 sec / 1–2 sec after warm-up / None on hit
-- Freshness: Request-time / Revalidation interval / Revalidation + snapshot interval
-- Miss or failure path: Airtable is the only path / Direct Airtable / Proxy, then Airtable
-- New query shape: Works on next request / Cached after first request / Added after first request and next snapshot
 `;
