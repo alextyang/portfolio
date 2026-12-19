@@ -7,12 +7,12 @@ import { preparePlates } from "@/components/print/nativePlates";
 import { useVideoSync } from "@/components/media/videoSync";
 import { VideoControls } from "@/components/media/videoControls";
 
-type CaseMedia = { src: string; width: number; height: number };
+type CaseMedia = { src: string; width: number; height: number; inkOnly?: boolean };
 type Point = { x: number; y: number };
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
 // Pan the entire native-size print under a stationary rounded window.
-export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: string; dark?: boolean }) {
+export function CaseImage({ src, width, height, alt, dark, inkOnly }: CaseMedia & { alt: string; dark?: boolean }) {
     // Reserve the exact intrinsic dimensions during SSR without letting the
     // preload scanner fetch a multi-megapixel original behind the print.
     // The mirror requests one asset for the actual box. On no-GL, restore
@@ -37,6 +37,7 @@ export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: 
 
     return (
         <button type="button" className={height > width ? "case-image case-portrait" : "case-image"}
+            data-ink-only={inkOnly ? "" : undefined}
             aria-label={`Zoom: ${alt}`} aria-pressed={!!detail}
             title={detail ? "Drag or use arrow keys to pan. Tap again or press Escape to zoom out." : "Zoom in"}
             onClick={event => {
@@ -78,7 +79,7 @@ export function CaseImage({ src, width, height, alt, dark }: CaseMedia & { alt: 
             <Image ref={source} src={print ? spacer : src} data-figure-src={src} width={width} height={height}
                 alt={alt} unoptimized draggable={false} data-print-figure={dark ? "reverse" : "paper"} />
             <span className="ink-window" aria-hidden="true">
-                <span className="ink-colour" />
+                <span className="ink-colour" data-ink-only={inkOnly ? "" : undefined} />
                 <span className="ink-inspector" style={{
                     width, height,
                     // Zoom shows the colour original at native size, on the print's paper.
@@ -96,7 +97,7 @@ type Recording = CaseMedia & { id: string };
 // The print overlay is transparent to gestures. Let the surrounding screen
 // own taps, never WebKit's native video surface. Keep the visible controls
 // outside the live plane, which prints above the mirrored document.
-export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { id?: string; comparison?: Recording }) {
+export function CaseVideo({ src, width, height, id, inkOnly, comparison }: CaseMedia & { id?: string; comparison?: Recording }) {
     const fallbackID = useId();
     const videoID = id ?? fallbackID;
     const { leader, follower, toggle, seek, restart } = useVideoSync();
@@ -123,7 +124,7 @@ export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { 
         <>
             <div className={height > width ? "case-video case-portrait" : "case-video"}>
                 <div className="case-video-screen" onClick={toggle}>
-                    <div className="case-video-colour">
+                    <div className="case-video-colour" data-ink-only={inkOnly ? "" : undefined}>
                         <video ref={leader} src={src} width={width} height={height} id={videoID} muted loop playsInline preload="metadata" />
                     </div>
                 </div>
@@ -131,8 +132,8 @@ export function CaseVideo({ src, width, height, id, comparison }: CaseMedia & { 
             {comparison && (
                 <div className="case-video">
                     <div className="case-video-screen" onClick={toggle}>
-                        <div className="case-video-colour">
-                            <video ref={follower} {...comparison} muted loop playsInline preload="metadata" />
+                        <div className="case-video-colour" data-ink-only={comparison.inkOnly ? "" : undefined}>
+                            <video ref={follower} src={comparison.src} width={comparison.width} height={comparison.height} id={comparison.id} muted loop playsInline preload="metadata" />
                         </div>
                     </div>
                 </div>

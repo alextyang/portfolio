@@ -30,7 +30,7 @@ export function preparePlates(source: HTMLImageElement) {
         if (!w || raster === w) return;
         raster = w;
         // Colour is the original itself; load it only once the carousel is near.
-        frame.style.setProperty("--colour", proof);
+        if (!source.closest("[data-ink-only]")) frame.style.setProperty("--colour", proof);
         // Live hardware mode prints carousel screenshots directly from the
         // original image via riso.ts instead of loading prebaked slide assets.
         if (document.documentElement.dataset.printGl === "hardware") return;

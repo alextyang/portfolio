@@ -44,7 +44,7 @@ export class MediaColour {
         const keep = new Set<HTMLImageElement>();
         for (const source of document.querySelectorAll<HTMLImageElement>(".case-image img[data-figure-src]")) {
             const rect = bounds.get(source);
-            if (!rect?.width || !rect.height || source.closest('.case-image[aria-pressed="true"], .case-carousel')) continue;
+            if (!rect?.width || !rect.height || source.closest('.case-image[aria-pressed="true"], .case-carousel, [data-ink-only]')) continue;
             keep.add(source);
             this.sources.push({ source, top: rect.top, bottom: rect.bottom });
         }

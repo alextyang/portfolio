@@ -251,8 +251,10 @@ html[data-print]:not([data-bake-ink]) [data-print-foreground] main {
 /* The case page follows the overlay in document order. Keep it out of a
    stacking context so the colour wrapper alone paints above the print.
    Multiply by the document-locked paper tile inside the isolated wrapper
-   so white matches both the exact colour and grain of the page across browsers. */
-html[data-print-gl] [data-case-page] .case-video-colour {
+   so white matches both the exact colour and grain of the page across browsers.
+   Ink-only recordings (e.g. network timelines) stay beneath the print overlay
+   with no colour pass over them. */
+html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only]) {
   position: relative;
   z-index: 2147483647;
   isolation: isolate;
@@ -261,10 +263,10 @@ html[data-print-gl] [data-case-page] .case-video-colour {
   overflow: hidden;
 }
 /* Over a validated riso recording, let a light share of its print through. */
-html[data-print-gl] [data-case-page] .case-video-colour:has(> video[data-video-ink]) {
+html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only]):has(> video[data-video-ink]) {
   opacity: var(--media-colour);
 }
-html[data-print-gl] [data-case-page] .case-video-colour::after {
+html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only])::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -272,6 +274,17 @@ html[data-print-gl] [data-case-page] .case-video-colour::after {
   pointer-events: none;
   background: var(--print-paper) var(--media-paper) var(--paper-x, 0px) var(--paper-y, 0px) / 256px 256px;
   mix-blend-mode: multiply;
+}
+/* While an ink-only recording's pre-printed or live-shaded plate is loading
+   (or in proof mode), keep the underlying source monochrome ink on paper. */
+html[data-print]:not([data-bake-ink]) [data-case-page] .case-video-colour[data-ink-only] {
+  border-radius: calc(var(--case-radius) - var(--case-line-width) - var(--video-inset));
+  clip-path: inset(0 round calc(var(--case-radius) - var(--case-line-width) - var(--video-inset)));
+  overflow: hidden;
+  mix-blend-mode: multiply;
+}
+html[data-print]:not([data-bake-ink]) [data-case-page] .case-video-colour[data-ink-only] > video {
+  filter: grayscale(1) url(#case-print-ink);
 }
 
 /* The two phone figure tracks with staged AVC use full-width stacked
@@ -292,6 +305,11 @@ html[data-print-gl] [data-case-page] .case-video-colour::after {
 .case-image img[data-figure-proof] {
   background: var(--figure-proof) center / 100% 100% no-repeat;
   filter: grayscale(1) url(#case-print-ink);
+}
+
+/* Keep inline badge colours in pros/cons tables monochrome proof until printed. */
+html[data-print]:not([data-bake-ink]) [data-ink]:not([data-ink-ready], [data-ink-sampling]) .mantine-Table-table [style*="color"] {
+  color: var(--proof) !important;
 }
 
 html[data-print]:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }
@@ -532,7 +550,7 @@ html[data-print] .case-image[aria-pressed="true"] .ink-window::after {
   opacity: 0;
   background: var(--colour, none) 0 0 / 100% 100% no-repeat;
 }
-.case-image[data-fitted] .ink-colour { opacity: var(--media-colour) }
+.case-image[data-fitted]:not([data-ink-only]) .ink-colour:not([data-ink-only]) { opacity: var(--media-colour) }
 .case-image[aria-pressed="true"] .ink-colour { opacity: 0 }
 .case-image[aria-pressed="true"] .ink-window { z-index: 2147483647 }
 .case-image[data-fitted] .ink-window::before {
@@ -544,6 +562,10 @@ html[data-print] .case-image[aria-pressed="true"] .ink-window::after {
 }
 .case-image[data-fitted="riso"] .ink-window::before {
   filter: url(#case-print-ink);
+}
+.case-image[data-ink-only][data-fitted="proof"] .ink-window::before,
+html[data-print] .case-image[data-ink-only][aria-pressed="true"] .ink-inspector {
+  filter: grayscale(1) url(#case-print-ink);
 }
 .case-image[data-fitted="live"] .ink-window::after {
   content: none;

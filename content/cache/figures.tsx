@@ -14,7 +14,7 @@ function recordings(stage: 1 | 2 | 3) {
         return (
             <div className="case-pair case-recordings" key={page}>
                 <CaseVideo src={`${prefix}-page1.mp4`} width={1760} height={2130} id={id + 1}
-                    comparison={{ src: `${prefix}-page2.mp4`, width: 1868, height: 1228, id: id + 2 }} />
+                    comparison={{ src: `${prefix}-page2.mp4`, width: 1868, height: 1228, id: id + 2, inkOnly: true }} />
             </div>
         );
     };

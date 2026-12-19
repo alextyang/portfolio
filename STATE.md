@@ -91,7 +91,14 @@
   Case stills, carousel slides and videos show their colour originals at 80% (`--media-colour`)
   over the riso plate, so the print grain shows through; there is no colour fade. `MediaColour`
   places the still colour planes, `.ink-colour` covers fitted carousel slides, and the colour video
-  sits over its plate video. Zooming a screenshot shows the colour original. Every plate and colour
+  sits over its plate video. Chart-like media opt out via `inkOnly` on `CaseImage`/`CaseVideo`
+  (rendered as `data-ink-only` on the figure / colour wrapper, set on all six Cache Web Inspector
+  network-timeline comparison recordings in `content/cache/figures.tsx`): both live and prebaked
+  print modes skip the colour layer (`[data-print-colour]`, `.ink-colour`, and the elevated
+  `.case-video-colour` rules) so only the riso print shows (with a monochrome ink-on-paper proof
+  while a plate loads, and pros/cons table `QualityTag` badges held in `--proof` ink until their
+  atom prints); plain mode still plays them in normal colour. Zooming a screenshot shows the colour
+  original (or monochrome ink for `inkOnly` figures in print mode). Every plate and colour
   layer is rounded with `clip-path` (WebKit ignores an ancestor's border-radius on composited video).
 - **Prior Phase 1–5 history (for reference):**
   Phase 5 (T-06) + T-01 harness (`scripts/perf-print.mjs`, report in
