@@ -2861,3 +2861,150 @@ html:not([data-print]) .cf-check-steps.is-fast .cf-label {
     border-top: 1px solid var(--chart-border);
   }
 }
+
+/* Plain-mode carousel side controls (html:not([data-print]) only).
+   Print mode keeps the full-height bordered edge strips and marquee labels unchanged. */
+html:not([data-print]) .case-carousel-edge {
+  width: auto;
+  overflow: visible;
+  pointer-events: none;
+  padding-block: 1rem;
+}
+
+html:not([data-print]) .case-carousel-edge.is-right {
+  left: calc(100% + 2rem);
+  right: auto;
+}
+
+html:not([data-print]) .case-carousel-edge.is-left {
+  right: calc(100% + 2rem);
+  left: auto;
+}
+
+html:not([data-print]) .case-carousel-edge button {
+  position: sticky;
+  top: calc(50vh - 22px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid var(--chart-border);
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--chart-muted);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  pointer-events: auto;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+html:not([data-print]) .case-carousel-edge button:hover {
+  color: var(--chart-after);
+  background-color: var(--chart-after-soft);
+  border-color: rgba(24, 117, 148, 0.45);
+  box-shadow: 0 4px 12px rgba(24, 117, 148, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+  transform: translateY(-1px);
+}
+
+html:not([data-print]) .case-carousel-edge button:focus-visible {
+  color: var(--chart-after);
+  background-color: var(--chart-after-soft);
+  border-color: var(--chart-after);
+  outline: 2px solid var(--chart-after);
+  outline-offset: 3px;
+}
+
+html:not([data-print]) .case-carousel-edge button:active {
+  transform: translateY(0);
+}
+
+html:not([data-print]) .case-carousel-marquee {
+  position: static;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+  font-size: 0.85rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+html:not([data-print]) .case-carousel-marquee > span:not(:first-child) {
+  display: none;
+}
+
+html:not([data-print]) .case-carousel-marquee > span:first-child {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+html:not([data-print]) .case-carousel-edge.is-left .case-carousel-marquee > span:first-child {
+  flex-direction: row-reverse;
+}
+
+html:not([data-print]) .case-carousel-marquee .edge-label {
+  display: inline;
+  width: auto;
+  height: auto;
+  transform: none;
+}
+
+html:not([data-print]) .case-carousel-arrow {
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 180ms ease;
+}
+
+html:not([data-print]) .case-carousel-edge.is-right button:hover .case-carousel-arrow {
+  transform: translateX(2px);
+}
+
+html:not([data-print]) .case-carousel-edge.is-left button:hover .case-carousel-arrow {
+  transform: translateX(-2px);
+}
+
+@media (max-width: 959px) {
+  html:not([data-print]) .case-carousel-edge.is-right {
+    left: auto;
+    right: calc((100% - 100vw) / 2 + 6px);
+  }
+
+  html:not([data-print]) .case-carousel-edge.is-left {
+    right: auto;
+    left: calc((100% - 100vw) / 2 + 6px);
+  }
+
+  html:not([data-print]) .case-carousel-edge button {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  html:not([data-print]) .case-carousel-marquee .edge-label {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-print]) .case-carousel-edge button,
+  html:not([data-print]) .case-carousel-arrow {
+    transition: none;
+  }
+
+  html:not([data-print]) .case-carousel-edge button:hover,
+  html:not([data-print]) .case-carousel-edge button:hover .case-carousel-arrow {
+    transform: none;
+  }
+}

@@ -269,7 +269,11 @@
   plain-mode chart rules and remains ink-only. All six Emails Results chart sections now carry
   stat-led `##` subheaders in `content/emails/content.tsx` (printed live via auto-generated
   `data-ink` keys; prebaked `?print=baked` shows the five new/updated headings in `--proof` DOM
-  proof until the next `npm run bake:print`). See
+  proof until the next `npm run bake:print`). In plain mode (`html:not([data-print])`), the Emails
+  carousel side controls (`.case-carousel-edge`) render as compact sticky floating pill buttons
+  beside the slide (`Page N →` / `← Page N` on desktop, `44×44px` circular arrow buttons below
+  `960px`) instead of full-height bordered edge strips, while print mode keeps the original
+  marquee edge strips unchanged. See
   [docs/reports/2026-12-19-plain-mode-charts.md](docs/reports/2026-12-19-plain-mode-charts.md).
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
