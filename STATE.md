@@ -6,7 +6,12 @@
   preconnect to the print asset host, no `printEngine` import, no atom image requests, and no print
   WebGL context. The only WebGL context in plain mode is the homepage poster glyph shader
   (`PosterGlyphCanvasHost` / `GlyphImageHoverNoiseMesh`), which falls back to plain poster images if
-  WebGL is unavailable. Print mode is opt-in via `?print=` URL parameters (`components/print/printMode.ts`):
+  WebGL is unavailable. Plain mode uses the pre-print type weights, opacities, hairline rules, and
+  card hover tone (`--hover-bg-color: rgb(245, 245, 245)`, Center Centre divider at `30%` opacity,
+  `1px` `30%` case-study rules/borders, `225`-weight `60%` captions and video controls); the heavier
+  and darker print-motivated values apply only under `html[data-print]` (see
+  [docs/reports/2026-12-19-plain-type-tone.md](docs/reports/2026-12-19-plain-type-tone.md)). Print
+  mode is opt-in via `?print=` URL parameters (`components/print/printMode.ts`):
   - no param or `?print=off` → plain.
   - Switch ON, saved `localStorage["print-mode"] === "on"` (no `?print=` override), `?print=on`,
     `?print=gpu`, or `?print=gpu-main` → **live hardware WebGL shader** (`data-print="1"`,
@@ -155,7 +160,9 @@
   retain their own panels without video. Below 640px, a `100svh - 56px` spacer precedes the clipped
   frosted panel. New visits and client navigation home enter with 28px of video above the panel;
   scrolling to zero reveals video with 56px of panel at the bottom. Previously visited history
-  entries retain browser scroll restoration. The Center Centre heading uses a full-ink 2px rule so halftone printing keeps it continuous.
+  entries retain browser scroll restoration. The Center Centre heading uses a full-ink 1px rule in
+  print mode (`html[data-print]`) so halftone printing keeps it continuous, and restores `30%`
+  opacity in plain mode.
   The glass wrapper clips only on mobile; desktop overflow stays visible for the print mirror.
   The home player waits for the tier decision (including successful shader link on hardware).
   The same check chooses the player and sets `data-print-gl` on the root:

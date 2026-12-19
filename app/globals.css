@@ -10,7 +10,7 @@
   --page-top: 125px;
 
   --border-color: rgb(235, 235, 235);
-  --hover-bg-color: rgb(232, 232, 232);
+  --hover-bg-color: rgb(245, 245, 245);
 
   --text-copy: rgb(10, 10, 10);
   --weight-copy: 450;
@@ -22,6 +22,10 @@
   --underline-color-inline: rgb(205, 205, 205);
 
   --text-heading: rgb(30, 30, 30);
+}
+
+html[data-print] {
+  --hover-bg-color: rgb(232, 232, 232);
 }
 
 @media (max-width: 768px) {
@@ -178,18 +182,24 @@ code {
 /* Keep the prose measure. Figures use a centered, wider page grid, with
    enough room at the edges for the print contour on small screens. */
 .case-body {
-  /* The halftone breaks even a fully inked 1px rule into dashes. */
-  --case-line-width: 2px;
-  --case-line: var(--case-line-width) solid var(--text-light-large);
+  --case-line-width: 1px;
+  --case-rule-color: rgb(10 10 10 / 30%);
+  --case-line: var(--case-line-width) solid var(--case-rule-color);
   --case-radius: 14px;
   --case-available: var(--figure-width);
   --case-width: min(1100px, var(--case-available));
   --case-gap: var(--grid-gap);
 }
 
+/* The halftone breaks even a fully inked 1px rule into dashes. */
+html[data-print] .case-body {
+  --case-line-width: 2px;
+  --case-rule-color: var(--text-light-large);
+}
+
 .case-rule {
-  height: 2px;
-  background: var(--text-light-large);
+  height: var(--case-line-width);
+  background: var(--case-rule-color);
 }
 
 .case-body h1 {
@@ -267,10 +277,15 @@ code {
   gap: 0.75rem;
   height: 44px;
   margin-top: 0.125rem;
-  color: var(--text-light-large);
-  font: 325 0.875rem/1 var(--sans), sans-serif;
+  color: var(--text-light);
+  font: 225 0.875rem/1 var(--sans), sans-serif;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+html[data-print] .case-video-controls {
+  color: var(--text-light-large);
+  font-weight: 325;
 }
 
 .case-pair > .case-video-controls {
@@ -317,7 +332,8 @@ code {
 .case-video-toggle > span { grid-area: 1 / 1 }
 .case-video-toggle [data-show="false"] { visibility: hidden }
 .case-video-toggle [data-ink] { color: var(--text-copy) }
-.case-video-toggle [data-ink^="video-Pause"] { opacity: .76 }
+.case-video-toggle [data-ink^="video-Pause"] { opacity: 0.6 }
+html[data-print] .case-video-toggle [data-ink^="video-Pause"] { opacity: .76 }
 
 .case-video-seek {
   flex: 1;
@@ -345,6 +361,10 @@ code {
 .case-video-rail {
   position: relative;
   height: 1px;
+  background: var(--case-rule-color);
+}
+
+html[data-print] .case-video-rail {
   background: rgba(10, 10, 10, 0.45);
 }
 
@@ -352,8 +372,12 @@ code {
   display: block;
   height: var(--case-line-width);
   background: currentColor;
-  transform: translateY(-0.5px) scaleX(var(--progress));
+  transform: scaleX(var(--progress));
   transform-origin: left;
+}
+
+html[data-print] .case-video-rail span {
+  transform: translateY(-0.5px) scaleX(var(--progress));
 }
 
 .case-video-rail i {
@@ -375,7 +399,12 @@ code {
 .case-caption {
   max-width: var(--page-width);
   margin: 0.75rem auto 0;
-  font: 325 0.875rem/1.4 var(--sans), sans-serif;
+  font: 225 0.875rem/1.4 var(--sans), sans-serif;
+  color: var(--text-light);
+}
+
+html[data-print] .case-caption {
+  font-weight: 325;
   color: var(--text-light-large);
 }
 
