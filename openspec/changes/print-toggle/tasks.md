@@ -17,7 +17,7 @@
 - [x] **T-05**: Phase 4: measure the live print budget on Mac Safari/Chrome and a phone; fix misses in the shader path, pre-baking media only (per Alex) (`status=verified | role=implementer | sha=ab8b4ddecb | verification=reconciled | worker=w-38b35a84`)
   - spec_refs: product/spec.md#measured-pre-baking
   - allow_paths: scripts/**, components/**, docs/reports/**, STATE.md
-- [ ] **T-06**: Phase 5: keep the prebaked mode reachable as ?print=baked (no removal, per Alex); re-bake for the footer, stage, and sweep both modes (`status=pending | role=implementer`)
+- [x] **T-06**: Phase 5: keep the prebaked mode reachable as ?print=baked (no removal, per Alex); re-bake for the footer, stage, and sweep both modes (`status=verified | role=implementer | sha=e020163a2b | verification=reconciled | worker=w-1ec5cf51`)
   - spec_refs: product/spec.md#prebaked-mode-kept
   - allow_paths: components/print/**, scripts/**, STATE.md, docs/reports/**
 - [x] **T-07**: Footer revision (Alex): flat 2D printer drawing (variant A), outline when off and filled when on, print noise pre-baked into both, centred, no divider, no copyright line, more space (`status=verified | role=implementer | sha=c0b5ded80d | verification=reconciled | worker=w-b15f8230`)

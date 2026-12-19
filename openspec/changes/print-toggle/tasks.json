@@ -174,11 +174,14 @@
     "T-05"
    ],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-1ec5cf51",
+   "verified_sha": "e020163a2b4ab6286ee8afc20dccda5bc741ab2d",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T11:41:25.611994Z",
+   "verified_at": "2026-12-19T11:41:25.611994Z",
+   "reconciled_reason": "Merged (e020163) and live on https://alexya.ng: re-baked 176 keys / 4,081 WebPs (71.2 MB) with footer-print-on mirrored into atoms-home.css and collapsed disclosure opened during bake; staged 839 missing WebPs additively to Oracle (19,470 total, 0 missing, 6/6 HTTP 200+CORS); verified live on alexya.ng plain (dataPrint=false, dataAtoms=false), ?print=baked (home 21/21, emails 159/159, cache 71/71, 0 unready, footerReady=true, disclosureReady=true), and ?print=on (print-audit unprintedTotal=0 at 1440x900 and 390x844)."
   },
   {
    "id": "T-07",
@@ -952,5 +955,5 @@
    "reconciled_reason": "Merged (a4cd864) and live on alexya.ng: nested inner radius in pageMirror/mediaColour, 1-px antialiased SDF coverage in riso/printGL, --video-inset 0px + grid-aligned nativeMedia, clip-path on wrappers/canvases, and hidden zoomed plain img; verified via 4x before/after corner crops and live DOM check on https://alexya.ng/case/emails?print=on (videoInset=0px, cvcClip=inset(0px round 12px), iwClip=inset(0px round 12px), stillClip=inset(0px round 14px))."
   }
  ],
- "updated_at": 1797679207.084
+ "updated_at": 1797680485.612
 }
