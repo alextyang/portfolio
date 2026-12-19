@@ -12,13 +12,14 @@
   Safari-safe blend stack (`color-dodge` inverted `plate.ts` threshold `halftone-dodge.webp` +
   `color-burn` dot-snap `halftone-burn.webp` + `screen` riso blue + `multiply` speckled
   `paper-tile.webp`, baked by `scripts/bake-halftone-tiles.mjs`).
-  The frosted foreground panel (`z-index: 1`, `backdrop-blur-lg` + `rgb(255 255 255 / 50%)`)
-  blurs the raw grayscale video (`z-index: 0`) BEFORE the four fixed print overlays (`z-index: 2`)
-  composite over both, printing video and frosted glass onto one continuous 17.9° risograph
-  halftone screen while foreground text and posters sit crisply at `z-index: 3` (matching the
-  pre-optimization full-page shader in both Chrome and Safari). Case poster hover matches the
-  pre-optimization shader highlight (lifting cleanly onto speckled light paper without darkening
-  the poster or underlining the caption).
+  The translucent foreground panel (`z-index: 1`, `rgb(255 255 255 / 68%)`, zero backdrop blur)
+  screens the raw grayscale video (`z-index: 0`) BEFORE the four fixed print overlays (`z-index: 2`)
+  composite over both, printing video and panel onto one continuous 17.9° risograph halftone
+  screen while foreground text and posters sit crisply at `z-index: 3` (matching the
+  pre-optimization full-page shader in both Chrome and Safari). Case poster hover uses
+  `hover-tile.webp` (baked from `--hover-bg-color` `rgb(232, 232, 232)` through `plate.ts` +
+  `printFragment.ts`) so hovering lifts cleanly onto the exact pre-optimization 17.9° risograph
+  micro-dot highlight without darkening the poster or underlining the caption.
 - **Universal case media plates & dynamic UI:** `NativeMedia`, `PageMirror.resting()`, and
   `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
   arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.

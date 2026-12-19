@@ -167,7 +167,9 @@ html[data-print]:not([data-bake-ink]) [data-print-foreground] > div:first-child 
 }
 html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass] {
   z-index: 1;
-  background: rgb(255 255 255 / 50%);
+  background: rgb(255 255 255 / 68%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 html[data-print]:not([data-bake-ink]) [data-print-foreground] #landing-header-container,
 html[data-print]:not([data-bake-ink]) [data-print-foreground] main {
@@ -514,13 +516,16 @@ html[data-print]:not([data-bake-ink]) .mantine-Tooltip-tooltip {
   box-shadow: 0 6px 14px rgb(45 56 138 / 16%) !important;
 }
 
-/* Match the pre-optimization full-page shader card hover: CasePoster cards
-   lift cleanly onto a light speckled paper highlight (rgb 229,230,239 after
-   paper specks) without darkening the poster or underlining the caption copy. */
+/* Match the pre-optimization full-page shader card hover: hover-tile.webp is
+   the exact plate.ts + printFragment.ts print of --hover-bg-color (rgb 232,232,232),
+   fading and scaling smoothly onto the card without darkening the poster or
+   underlining the caption copy. */
+html[data-print]:not([data-bake-ink]) a[data-print-src]::after {
+  background: var(--print-paper) url("./hover-tile.webp") 0 0 / 256px 256px repeat !important;
+  opacity: 0;
+}
 html[data-print]:not([data-bake-ink]) a[data-print-src]:hover::after {
-  background:
-    url("./paper-specks.webp") 0 0 / 256px 256px repeat,
-    rgb(231 232 241 / 92%) !important;
+  opacity: 1;
 }
 html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-ink] {
   text-decoration: none;

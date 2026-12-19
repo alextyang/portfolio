@@ -144,4 +144,67 @@ for (let y = 0; y < P; y++) {
 await sharp(rgba, { raw: { width: P, height: P, channels: 4 } })
     .webp({ lossless: true, effort: 6 }).toFile("components/print/paper-specks.webp");
 
-console.log("Baked halftone-dodge.webp, halftone-burn.webp, paper-specks.webp");
+// 3. Bake hover-tile.webp (512x512 RGB, 256x256 CSS px): exact plate.ts +
+//    printFragment.ts print of --hover-bg-color rgb(232, 232, 232) so hovering
+//    a CasePoster card produces the exact crisp 17.9-deg risograph micro-dot
+//    highlight from the pre-optimization full-page shader.
+const linear = v => ((v / 255 + 0.055) / 1.055) ** 2.4;
+const srgb = v => Math.max(0, Math.min(255, Math.round(255 * (1.055 * Math.max(0, v) ** (1 / 2.4) - 0.055))));
+const uPaper = [238, 239, 243].map(linear);
+const uInk = [45, 56, 138].map((v, i) => linear(v) / uPaper[i]);
+
+const hoverLum = 232 / 255;
+const hoverToe = 0.18 * (1 - smoothstep(0.86, 0.94, hoverLum));
+const hoverD = 0.04 + 0.96 * hoverToe; // 0.09462 (grain = 1.0, not bare paper)
+
+const hoverPlate = new Float32Array(P * P);
+for (let y = 0; y < P; y++) {
+    for (let x = 0; x < P; x++) {
+        const u = (130 * (x + 0.5) + 42 * (y + 0.5)) / P;
+        const v = (-42 * (x + 0.5) + 130 * (y + 0.5)) / P;
+        const threshold = 0.5 + 0.25 * (Math.cos(2 * Math.PI * u) + Math.cos(2 * Math.PI * v));
+        const jitter = (hash12(x + 7, y + 7) - 0.5) * 0.12;
+        const ink = hoverD + jitter >= threshold ? 1 : 0;
+        hoverPlate[y * P + x] = ink;
+    }
+}
+
+const hoverRgb = Buffer.alloc(P * P * 3);
+let sr = 0, sg = 0, sb = 0;
+for (let y = 0; y < P; y++) {
+    for (let x = 0; x < P; x++) {
+        const idx = y * P + x;
+        let field = 0;
+        for (const [dx, dy, w] of kernel) {
+            const sx = (x + dx + P) & (P - 1);
+            const sy = (y + dy + P) & (P - 1);
+            field += w * hoverPlate[sy * P + sx];
+        }
+        field /= wsum;
+
+        const thr = 0.42;
+        const edge = (hash12(x * 2 + 19, y * 2 + 19) - 0.5) * 0.06;
+        const ink = field > thr - 0.23 ? smoothstep(thr - 0.2, thr + 0.2, field + edge) : 0;
+        const f = 1 + (film[idx] / 255 - 0.5) / 3;
+        const haze = field > 0.05 ? 0.16 * smoothstep(0.05, 0.9, field) : 0;
+        const layers = ink * f + haze * (1 - ink);
+
+        let g = 1 + (gain[idx] / 255 - 0.5) / 8;
+        g = 1 + 0.75 * (g - 1);
+        g = g + 0.22 * (1 - g);
+        const r = srgb(uPaper[0] * g * uInk[0] ** layers);
+        const gr = srgb(uPaper[1] * g * uInk[1] ** layers);
+        const b = srgb(uPaper[2] * g * uInk[2] ** layers);
+        hoverRgb[3 * idx] = r;
+        hoverRgb[3 * idx + 1] = gr;
+        hoverRgb[3 * idx + 2] = b;
+        sr += r; sg += gr; sb += b;
+    }
+}
+
+await sharp(hoverRgb, { raw: { width: P, height: P, channels: 3 } })
+    .webp({ lossless: true, effort: 6 }).toFile("components/print/hover-tile.webp");
+
+const n = P * P;
+console.log("Baked halftone-dodge.webp, halftone-burn.webp, paper-specks.webp, hover-tile.webp; hover mean RGB:",
+    [Math.round(sr / n), Math.round(sg / n), Math.round(sb / n)]);
