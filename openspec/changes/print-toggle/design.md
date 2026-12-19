@@ -157,3 +157,9 @@ both modes share `print.css` rules scoped by `data-print-gl`. After the footer l
   lines added or made solid for the print (homepage divider, case-study media outlines, header rule, solid dividers)
   go back to their pre-print form in plain mode and stay as now in print mode. The outlined Cache quality pills are
   left for Alex to decide.
+- **Plain-mode charts and results subheaders:** "Add color to the charts in plain mode", then "re-eval the chart
+  styling altogether, its hard to read in plain mode ... re-styled back to the more contemporary, sleek style", and
+  "each of the chart sections in that part should get [a subheader like '75% less active work'], not just the top
+  chart" (both modes).
+- **Collage video control:** "in both modes, the collage section at the bottom should get one video control, not one
+  beneath every video." The Emails tool gallery gets one shared control line, like the Cache recording pairs.

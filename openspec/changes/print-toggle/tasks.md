@@ -47,3 +47,6 @@
 - [ ] **T-15**: Plain-mode charts (Alex): contemporary, sleek, readable chart style with meaningful colour outside print mode; stat-led subheader for each Emails results chart section in both modes (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-charts, product/spec.md#stat-subheaders-for-results-charts
   - allow_paths: app/globals.css, content/**, components/**, STATE.md, docs/reports/**
+- [ ] **T-16**: One video control for the Emails tool collage (Alex): a single play/pause and seek line under the whole collage, in both modes, instead of one per video (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#stat-subheaders-for-results-charts
+  - allow_paths: content/**, components/**, app/globals.css, STATE.md, docs/reports/**
