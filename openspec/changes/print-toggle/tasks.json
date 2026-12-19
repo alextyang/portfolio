@@ -749,7 +749,31 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-27",
+   "title": "Disable the Emails Notion calendar figure (Alex), all modes",
+   "spec_refs": [
+    "product/spec.md#plain-mode-type-and-tone"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "content/**",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797667514.486
+ "updated_at": 1797667541.765
 }

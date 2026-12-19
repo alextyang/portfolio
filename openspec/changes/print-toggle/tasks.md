@@ -80,3 +80,6 @@
 - [ ] **T-26**: Emails tool collage behind a collapsed disclosure (Alex), both modes; videos load only when opened (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#smooth-transitions
   - allow_paths: content/**, components/**, app/globals.css, STATE.md, docs/reports/**
+- [ ] **T-27**: Disable the Emails Notion calendar figure (Alex), all modes (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: content/**, STATE.md
