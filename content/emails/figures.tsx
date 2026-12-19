@@ -1,5 +1,6 @@
 import { inkKey } from "@/components/print/inkKey";
 import { CaseImage, CaseVideo } from "@/content/shared/figures";
+import { CaseDisclosure } from "@/components/content/caseDisclosure";
 import { VideoGroupControls } from "@/components/media/videoGroupControls";
 import { SegmentedContent } from "@/components/content/segmentedContent";
 import { ActiveWorkChart, FreedTimeLedger, HoursSavedClock, IssueRateChart, QaTallyChart, UrgentTurnaroundChart } from "./resultsFigures";
@@ -135,45 +136,47 @@ const figures = {
             "vid-tool-schedule",
         ];
         return (
-            <div className="case-gallery">
-                <div className="case-pair case-tool-primary">
-                    <div className="case-stack">
+            <CaseDisclosure label="See the email app" meta="6 clips">
+                <div className="case-gallery">
+                    <div className="case-pair case-tool-primary">
+                        <div className="case-stack">
+                            <figure>
+                                <CaseImage src="/case/emails/eta-demo-edit-popup.png" width={1560} height={520} alt="Warning about conflicting local and exported versions" />
+                                <figcaption data-ink="caption-warning" className="case-caption">A warning system to prevent local & exported versions from conflicting.</figcaption>
+                            </figure>
+                            <figure>
+                                <CaseVideo id={ids[0]} src="/case/emails/eta-demo-publisher.mp4" width={1326} height={1106} controls={false} />
+                                <figcaption data-ink="caption-of" className="case-caption">Features of the publishing process: undo, smart links, and polling.</figcaption>
+                            </figure>
+                        </div>
                         <figure>
-                            <CaseImage src="/case/emails/eta-demo-edit-popup.png" width={1560} height={520} alt="Warning about conflicting local and exported versions" />
-                            <figcaption data-ink="caption-warning" className="case-caption">A warning system to prevent local & exported versions from conflicting.</figcaption>
-                        </figure>
-                        <figure>
-                            <CaseVideo id={ids[0]} src="/case/emails/eta-demo-publisher.mp4" width={1326} height={1106} controls={false} />
-                            <figcaption data-ink="caption-of" className="case-caption">Features of the publishing process: undo, smart links, and polling.</figcaption>
+                            <CaseVideo id={ids[1]} src="/case/emails/eta-demo-dynamic-form.mp4" width={884} height={1944} controls={false} />
+                            <figcaption data-ink="caption-template" className="case-caption">Dynamically-generated template form.</figcaption>
                         </figure>
                     </div>
                     <figure>
-                        <CaseVideo id={ids[1]} src="/case/emails/eta-demo-dynamic-form.mp4" width={884} height={1944} controls={false} />
-                        <figcaption data-ink="caption-template" className="case-caption">Dynamically-generated template form.</figcaption>
+                        <CaseVideo id={ids[2]} src="/case/emails/eta-demo-html-editor.mp4" width={3260} height={2052} controls={false} />
+                        <figcaption data-ink="caption-html" className="case-caption">Built-in HTML editor for one-time adjustments to template styles or layout.</figcaption>
                     </figure>
-                </div>
-                <figure>
-                    <CaseVideo id={ids[2]} src="/case/emails/eta-demo-html-editor.mp4" width={3260} height={2052} controls={false} />
-                    <figcaption data-ink="caption-html" className="case-caption">Built-in HTML editor for one-time adjustments to template styles or layout.</figcaption>
-                </figure>
-                <div className="case-pair case-tool-secondary">
-                    <figure>
-                        <CaseVideo id={ids[3]} src="/case/emails/eta-demo-email-saves.mp4" width={598} height={1138} controls={false} />
-                        <figcaption data-ink="caption-emails" className="case-caption">In-progress emails in sidebar.</figcaption>
-                    </figure>
-                    <div className="case-stack">
+                    <div className="case-pair case-tool-secondary">
                         <figure>
-                            <CaseVideo id={ids[4]} src="/case/emails/eta-demo-email-card.mp4" width={1298} height={760} controls={false} />
-                            <figcaption data-ink="caption-card" className="case-caption">Quick-access card for manual fallbacks during publishing.</figcaption>
+                            <CaseVideo id={ids[3]} src="/case/emails/eta-demo-email-saves.mp4" width={598} height={1138} controls={false} />
+                            <figcaption data-ink="caption-emails" className="case-caption">In-progress emails in sidebar.</figcaption>
                         </figure>
-                        <figure>
-                            <CaseVideo id={ids[5]} src="/case/emails/eta-demo-schedule-entry.mp4" width={1198} height={250} controls={false} />
-                            <figcaption data-ink="caption-entry" className="case-caption">Email-session entry in schedule, with calendar and participant notes integration.</figcaption>
-                        </figure>
+                        <div className="case-stack">
+                            <figure>
+                                <CaseVideo id={ids[4]} src="/case/emails/eta-demo-email-card.mp4" width={1298} height={760} controls={false} />
+                                <figcaption data-ink="caption-card" className="case-caption">Quick-access card for manual fallbacks during publishing.</figcaption>
+                            </figure>
+                            <figure>
+                                <CaseVideo id={ids[5]} src="/case/emails/eta-demo-schedule-entry.mp4" width={1198} height={250} controls={false} />
+                                <figcaption data-ink="caption-entry" className="case-caption">Email-session entry in schedule, with calendar and participant notes integration.</figcaption>
+                            </figure>
+                        </div>
                     </div>
+                    <VideoGroupControls ids={ids} />
                 </div>
-                <VideoGroupControls ids={ids} />
-            </div>
+            </CaseDisclosure>
         );
     },
     "Gallery of side projects": () => (

@@ -305,5 +305,15 @@
   Stage **only** the files named in ignored `out/case-video/stage.json` at
   `https://assets.alexya.ng/about/case-print-<sha256>.mp4` with byte ranges. The browser manifest is
   `components/print/caseVideoSizes.json`; see [results and limits](docs/reports/site-prerender-phase2-media.md).
-- Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart. The Emails tool collage (`Gallery of email tool` in `content/emails/figures.tsx`, six recordings) hides per-video controls (`controls={false}` on `CaseVideo`) and shares one `VideoGroupControls` line beneath the collage (`components/media/videoGroupControls.tsx`) that plays/pauses all six together (`Pause all` / `Play all`), follows the longest recording (`eta-demo-html-editor.mp4`, ~0:30) for elapsed/total/seek while wrapping shorter loops modulo duration, pauses off-screen, and lists all six video IDs in `aria-controls` (live print renders `video-Play-all`/`video-Pause-all`; prebaked `?print=baked` shows those labels in `--proof` DOM ink until the next `npm run bake:print`).
+- Case videos play inline. Beneath each frame, one typeset line set like the caption (no boxes) gives play/pause, elapsed time, a hairline timeline to tap or drag, and the length; paused reads in full ink. Tap either recording in a cache comparison to toggle the pair; its single line spans both and adds Restart.   The Emails tool collage (`Gallery of email tool` in `content/emails/figures.tsx`, six recordings)
+  sits behind a collapsed-by-default `CaseDisclosure` (`components/content/caseDisclosure.tsx`,
+  `"See the email app"` / `"6 clips"`, 300 ms height/opacity reveal, `aria-expanded` /
+  `aria-controls`, videos unmounted and unfetched while collapsed, paused and unmounted on close),
+  hides per-video controls (`controls={false}` on `CaseVideo`), and shares one `VideoGroupControls`
+  line beneath the collage (`components/media/videoGroupControls.tsx`) that plays/pauses all six
+  together (`Pause all` / `Play all`), follows the longest recording (`eta-demo-html-editor.mp4`,
+  ~0:30) for elapsed/total/seek while wrapping shorter loops modulo duration, pauses off-screen,
+  and lists all six video IDs in `aria-controls` (live print renders the disclosure toggle,
+  revealed collage, and `video-Play-all`/`video-Pause-all`; prebaked `?print=baked` shows those
+  new labels in `--proof` DOM ink until the next `npm run bake:print`).
 - `tsconfig.json` excludes the nested `iot-demo/` repository so its work never breaks the type check.
