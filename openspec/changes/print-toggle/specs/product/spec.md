@@ -23,10 +23,9 @@ shader from print mode.").
 - **THEN** no glyph canvas is drawn and both posters print from their poster image
 
 ### Requirement: Plain-mode type and tone
-Weight and darkness increases made for the print shader (heavier font weights, removed or raised opacities, darker
-text, rule, border and hover colours, thicker strokes) SHALL apply only in print mode; plain mode SHALL use the values
-from before the print work (Alex: "undo the weight/darkness increases motivated by print shader, when not in print
-mode").
+Weight and darkness increases and extra lines made for the print shader (heavier weights, raised opacities, darker
+colours, added or solid rules, borders and outlines) SHALL apply only in print mode; plain mode SHALL use the values
+and lines from before the print work (Alex: "undo the weight/darkness increases", "Remove all the extra lines").
 
 #### Scenario: Reading a case study in plain mode
 - **WHEN** a visitor reads a page in plain mode

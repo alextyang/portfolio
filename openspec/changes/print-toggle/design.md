@@ -153,3 +153,7 @@ both modes share `print.css` rules scoped by `data-print-gl`. After the footer l
   instead of a hover bg, do a hover outline. Also, there's an extra gap above the poster info stacks." Plain mode
   keys the poster white to transparent (glyph shader `keyWhiteToAlpha`, keyed fallback image), the card hover is an
   outline instead of a filled background, and the poster-to-title gap is tightened. Print mode unchanged.
+- **Plain-mode lines:** "Remove all the extra lines that we added for print mode, too." Same rule as type and tone:
+  lines added or made solid for the print (homepage divider, case-study media outlines, header rule, solid dividers)
+  go back to their pre-print form in plain mode and stay as now in print mode. The outlined Cache quality pills are
+  left for Alex to decide.

@@ -41,3 +41,6 @@
 - [ ] **T-13**: Plain-mode posters (Alex): transparent poster white, hover outline instead of hover background, tighter gap above the poster info stack (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: components/**, app/globals.css, STATE.md, docs/reports/**
+- [ ] **T-14**: Plain-mode lines (Alex): remove lines added or made solid for print mode, outside print mode (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: app/globals.css, app/**/*.tsx, components/**, content/**, STATE.md, docs/reports/**
