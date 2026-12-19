@@ -273,7 +273,10 @@
   carousel side controls (`.case-carousel-edge`) render as compact sticky floating pill buttons
   beside the slide (`Page N →` / `← Page N` on desktop, `44×44px` circular arrow buttons below
   `960px`) instead of full-height bordered edge strips, while print mode keeps the original
-  marquee edge strips unchanged. See
+  marquee edge strips unchanged. In both modes, `CaseCarousel` also renders an accessible
+  `role="tablist"` row at the top (`Page 1 · Schedule`, `Page 2 · Templates`, `Page 3 · Publishing`)
+  styled after `SegmentedContent` with `.ink-tab` / `data-ink` tags (printed live in `?print=on`;
+  prebaked `?print=baked` shows them in `--proof` DOM ink until the next `npm run bake:print`). See
   [docs/reports/2026-12-19-plain-mode-charts.md](docs/reports/2026-12-19-plain-mode-charts.md).
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.

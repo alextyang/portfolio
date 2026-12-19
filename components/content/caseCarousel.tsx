@@ -1,16 +1,18 @@
 "use client";
 
 import { inkKey } from "../print/inkKey";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-// Case-study steps shown one at a time. A strip down the window's right edge names the next
-// step ("Stage 2 →", repeated like a still marquee); clicking or tapping it swaps to that step.
-// The left edge does the same for the previous step.
-export function CaseCarousel({ labels, slides }: { labels: string[]; slides: ReactNode[] }) {
+// Case-study steps shown one at a time. A tab bar at the top and edge controls on the sides
+// switch steps ("Stage 2 →"); clicking or tapping either swaps to that step.
+export function CaseCarousel({ labels, tabLabels, slides }: { labels: string[]; tabLabels?: string[]; slides: ReactNode[] }) {
+    const id = useId();
     const ref = useRef<HTMLDivElement>(null);
     const [active, setActive] = useState(0);
     const [entering, setEntering] = useState<"next" | "previous" | null>(null);
+    const focusTarget = useRef<"slide" | "tab" | null>(null);
     const activeSlide = useRef<HTMLDivElement>(null);
+    const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
     // As many whole "Stage N →" repeats (each about 105px with its gap) as fit the strip's
     // full height; the strip spaces them evenly, so none is cut off at the bottom.
     const [repeats, setRepeats] = useState(16);
@@ -23,24 +25,63 @@ export function CaseCarousel({ labels, slides }: { labels: string[]; slides: Rea
         return () => observer.disconnect();
     }, []);
 
-    // Move focus to the page just shown, so keyboard and screen-reader users continue
-    // from its start rather than from a strip that may since have disappeared.
+    // Move focus to the page just shown on bumper/tab click, or keep focus on the newly
+    // selected tab during tablist arrow-key navigation.
     useEffect(() => {
-        if (entering) activeSlide.current?.focus({ preventScroll: true });
+        if (!entering) return;
+        if (focusTarget.current === "tab") tabRefs.current[active]?.focus({ preventScroll: true });
+        else activeSlide.current?.focus({ preventScroll: true });
     }, [active, entering]);
 
-    const show = (index: number) => {
+    const show = (index: number, target: "slide" | "tab" = "slide") => {
+        if (index === active) return;
+        focusTarget.current = target;
         setEntering(index > active ? "next" : "previous");
         setActive(index);
         // If the reader has scrolled into the step, start the new one from its top.
         const top = ref.current?.getBoundingClientRect().top ?? 0;
-        if (top < 0) window.scrollTo({ top: window.scrollY + top - 24, behavior: "smooth" });
+        if (target === "slide" && top < 0) window.scrollTo({ top: window.scrollY + top - 24, behavior: "smooth" });
     };
+
+    const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+        const count = labels.length;
+        let next: number | null = null;
+        if (event.key === "ArrowRight") next = (index + 1) % count;
+        else if (event.key === "ArrowLeft") next = (index - 1 + count) % count;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = count - 1;
+        if (next === null) return;
+        event.preventDefault();
+        show(next, "tab");
+    };
+
+    const tabs = tabLabels ?? labels;
 
     return (
         <div ref={ref} className="case-carousel">
+            <div className="case-carousel-tabs sans" role="tablist" aria-label="Case study pages">
+                {tabs.map((tabLabel, index) => (
+                    <button
+                        key={index}
+                        ref={el => { tabRefs.current[index] = el; }}
+                        id={`${id}-tab-${index}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={index === active}
+                        aria-controls={`${id}-panel-${index}`}
+                        tabIndex={index === active ? 0 : -1}
+                        data-ink-action=""
+                        className="case-carousel-tab"
+                        onClick={() => show(index, "slide")}
+                        onKeyDown={event => onTabKeyDown(event, index)}
+                    >
+                        <span className="ink-tab" data-ink={"tab-" + inkKey(tabLabel)}>{tabLabel}</span>
+                    </button>
+                ))}
+            </div>
             {slides.map((slide, index) => (
-                <div key={index} data-slide={index} ref={index === active ? activeSlide : undefined} tabIndex={-1} inert={index !== active}
+                <div key={index} id={`${id}-panel-${index}`} role="tabpanel" aria-labelledby={`${id}-tab-${index}`}
+                    data-slide={index} ref={index === active ? activeSlide : undefined} tabIndex={-1} inert={index !== active}
                     className={index !== active ? "case-carousel-slide is-inactive"
                         : entering ? `case-carousel-slide is-${entering}` : "case-carousel-slide"}>
                     {slide}
@@ -48,7 +89,7 @@ export function CaseCarousel({ labels, slides }: { labels: string[]; slides: Rea
             ))}
             {labels.map((label, index) => <EdgeStrip key={index}
                 side={index < active ? "left" : "right"} label={label}
-                visible={Math.abs(active - index) === 1} repeats={repeats} onClick={() => show(index)} />)}
+                visible={Math.abs(active - index) === 1} repeats={repeats} onClick={() => show(index, "slide")} />)}
         </div>
     );
 }

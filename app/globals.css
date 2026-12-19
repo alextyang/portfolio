@@ -3008,3 +3008,77 @@ html:not([data-print]) .case-carousel-edge.is-left button:hover .case-carousel-a
     transform: none;
   }
 }
+
+/* Carousel top tablist (both modes, matching SegmentedContent tabs). */
+.case-carousel-tabs {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0.35rem 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.case-carousel-slide > h1:first-child {
+  margin-top: 0;
+}
+
+.case-carousel-tab {
+  position: relative;
+  padding: 0.25rem 0.35rem 0.35rem;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: var(--text-light-large);
+  font-family: var(--sans), sans-serif;
+  font-size: 0.875rem;
+  font-weight: 300;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.case-carousel-tab:hover {
+  color: var(--text-heading);
+}
+
+.case-carousel-tab:focus-visible {
+  outline: 2px solid var(--chart-after, var(--text-heading));
+  outline-offset: 3px;
+}
+
+.case-carousel-tab[aria-selected="true"] {
+  color: var(--text-heading);
+  font-weight: 450;
+  border-bottom-color: var(--underline-color);
+}
+
+html:not([data-print]) .case-carousel-tab[aria-selected="true"] {
+  border-bottom: 2px solid var(--chart-after);
+  color: var(--text-heading);
+}
+
+html[data-print]:not([data-bake-ink]) .case-carousel-tab[aria-selected="true"] {
+  border-bottom: 2px solid var(--proof);
+  background: rgb(45 56 138 / 7%);
+}
+
+@media (max-width: 640px) {
+  .case-carousel-tabs {
+    gap: 0.25rem 0.65rem;
+    margin-bottom: 1.15rem;
+  }
+
+  .case-carousel-tab {
+    font-size: 0.8125rem;
+    padding: 0.3rem 0.25rem;
+  }
+}
+
+@media print {
+  .case-carousel-tabs {
+    display: none;
+  }
+}

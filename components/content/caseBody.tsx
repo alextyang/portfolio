@@ -103,7 +103,7 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
                 </div>;
                 if (region.kind === "carousel") {
                     const slides = splitAtHeadings(region.text, /^# /gm);
-                    return <CaseCarousel key={index} labels={slides.map(slideLabel)} slides={slides.map(slide => renderFlow(slide))} />;
+                    return <CaseCarousel key={index} labels={slides.map(slideLabel)} tabLabels={slides.map(slideTabLabel)} slides={slides.map(slide => renderFlow(slide))} />;
                 }
                 return <Fragment key={index}>{renderFlow(region.text)}</Fragment>;
             })}
@@ -143,6 +143,17 @@ function splitRegions(content: string) {
 // "Stage 2: Machine-fillable email designs" → "Stage 2", for the carousel's edge strips.
 function slideLabel(text: string, index: number) {
     return text.match(/^#\s+(.+)$/m)?.[1].split(":")[0].trim() || `Step ${index + 1}`;
+}
+
+// "Page 2: the templates" → "Page 2 · Templates", for the carousel's top tab bar.
+function slideTabLabel(text: string, index: number) {
+    const heading = text.match(/^#\s+(.+)$/m)?.[1].trim();
+    if (!heading) return `Step ${index + 1}`;
+    const [prefix, rest] = heading.split(":").map(part => part.trim());
+    if (!rest) return prefix;
+    const topic = rest.replace(/^the\s+/i, "");
+    const title = topic ? topic[0].toUpperCase() + topic.slice(1) : "";
+    return title ? `${prefix} · ${title}` : prefix;
 }
 
 function splitAtHeadings(text: string, heading: RegExp) {
