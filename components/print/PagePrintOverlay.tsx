@@ -23,7 +23,7 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const engine = useRef<ReturnType<typeof import("./printEngine").startPrint> | null>(null);
 
-    // Apply print opt-in / URL overrides before atoms or live WebGL start.
+    // Apply print opt-in / saved choice / URL overrides on mount.
     // Plain mode has no preconnect, no atom requests, and no printEngine import.
     useLayoutEffect(() => {
         if (!printRequested()) {
@@ -37,13 +37,18 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
             atoms: wantsAtoms,
             renderer: isGpu ? undefined : "software",
         });
+    }, []);
+
+    useLayoutEffect(() => {
+        if (!enabled) return;
+        const wantsAtoms = document.documentElement.hasAttribute("data-atoms");
         if (wantsAtoms && atomOrigin) preconnect(atomOrigin, { crossOrigin: "anonymous" });
         if (wantsAtoms) return nativeAtoms();
-    }, [atomOrigin]);
+    }, [enabled, atomOrigin]);
 
     useLayoutEffect(() => {
         const target = canvas.current;
-        if (!enabled || !target || !printRequested()) return;
+        if (!enabled || !target) return;
         let disposed = false;
         void (early ?? load()).then(({ startPrint }) => {
             if (disposed) return;

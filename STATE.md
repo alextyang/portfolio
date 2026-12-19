@@ -13,7 +13,25 @@
     `NEXT_PUBLIC_BAKE_PRINT=1` ink baking); `?print=cpu` / `?print=no-gpu` / `?print=software` →
     zero-WebGL prebaked print; `?print=proof` → DOM proof without atoms.
   - A tiny inline `<head>` script applies the matching `data-print` attributes before first paint
-    when a `?print=` opt-in param is present; `print` and `stats` params carry across internal links.
+    when a `?print=` opt-in param is present or when `localStorage["print-mode"] === "on"` with no
+    explicit `?print=` URL override; `print` and `stats` params carry across internal links.
+- **Universal footer & printer switch:** Every page renders `components/content/siteFooter.tsx`
+  from `app/layout.tsx` after page content: a hairline rule aligned to `--page-width`, the 30°
+  axonometric risograph printer (`PrinterArtB` in `components/content/printerArt.tsx`) wrapped in a
+  real `<button type="button" aria-pressed>` with label `"Print mode: off"` / `"Print mode: on"`,
+  and `"© 2026 Alexander Yang"`. Pressing the switch runs a ~900 ms CSS-transform drum rotation and
+  sheet-feed animation (skipped immediately under `prefers-reduced-motion`), writes
+  `localStorage["print-mode"]`, clears any `?print=` URL override, and toggles today's prebaked
+  print (`data-print="1"`, `data-print-gl="software"`, `data-atoms` when `data-atoms-available`)
+  on/off without reloading. Hardware WebGL availability (`failIfMajorPerformanceCaveat: true` +
+  unmasked renderer check via lazy `import("../print/printGL")`) is probed only when the footer is
+  near the viewport or on first interaction; without hardware graphics, the switch is disabled with
+  `"Print mode needs hardware graphics"`. Footer text blocks carry `footer-print-off`,
+  `footer-print-on`, `footer-print-note`, and `footer-copyright` `data-ink` keys for a later re-bake
+  (not yet baked, so they render as DOM proof in print mode). On mobile (`<640px`) in print video
+  mode, `.site-footer::before` continues the `64%` white frosted tint beneath the `z-index: 2`
+  halftone/paper overlays because `HomePageClient` clips `[data-print-glass]` to
+  `#page-content-container`.
 - **Plain homepage layout (no video):** Plain mode renders no homepage background `<video>`,
   no poster stills, no frosted/tinted panel, and no phone video spacer (`MobileVideoEntry`). Content
   sits directly on the plain white page background from `--page-top` using regular `poster.png`

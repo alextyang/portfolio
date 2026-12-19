@@ -799,6 +799,73 @@ code {
   color: var(--text-light-large);
 }
 
+/* Universal site footer and risograph printer print-mode switch. */
+.site-footer p.small,
+.site-footer span.small {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.printer-switch {
+  cursor: pointer;
+  border: 0;
+  color: var(--text-copy);
+}
+
+.printer-switch:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 6px;
+}
+
+.printer-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.printer-switch .printer-drum {
+  transition: transform 220ms ease-out;
+}
+
+.printer-switch:hover:not(:disabled) .printer-drum {
+  transform: rotate(12deg);
+}
+
+.printer-switch[data-printing="true"] .printer-drum {
+  animation: printer-drum-turn 900ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.printer-switch[data-printing="true"] .printer-sheet {
+  animation: printer-sheet-feed 900ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes printer-drum-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Axonometric feed sheet path deltas matching AXON_PAPER_PATH in printerArt.tsx:
+   (79.3, 24.3) -> (114.8, 57) -> (140.8, 58) -> (204.9, 109) -> (225.6, 121). */
+@keyframes printer-sheet-feed {
+  0% { transform: translate(0px, 0px); }
+  24% { transform: translate(35.5px, 32.7px); }
+  42% { transform: translate(61.5px, 33.7px); }
+  82% { transform: translate(125.6px, 84.7px); }
+  100% { transform: translate(146.3px, 96.7px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .printer-switch .printer-drum,
+  .printer-switch:hover:not(:disabled) .printer-drum {
+    transition: none;
+    transform: none;
+  }
+
+  .printer-switch[data-printing="true"] .printer-drum,
+  .printer-switch[data-printing="true"] .printer-sheet {
+    animation: none;
+  }
+}
+
 .rf-process-total b {
   font-weight: 600;
   color: var(--text-heading);

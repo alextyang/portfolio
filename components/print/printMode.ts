@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 const change = "page-print-mode";
+const STORAGE_KEY = "print-mode";
 
 export type PrintOverride = "on" | "baked" | "gpu" | "gpu-main" | "cpu" | "proof" | "off" | null;
 
@@ -24,12 +25,32 @@ export function printOverride(): PrintOverride {
     return null;
 }
 
+export function savedPrintMode(): "on" | "off" | null {
+    if (typeof localStorage === "undefined") return null;
+    try {
+        const value = localStorage.getItem(STORAGE_KEY);
+        return value === "on" || value === "off" ? value : null;
+    } catch {
+        return null;
+    }
+}
+
+export function savePrintMode(enabled: boolean) {
+    if (typeof localStorage === "undefined") return;
+    try {
+        localStorage.setItem(STORAGE_KEY, enabled ? "on" : "off");
+    } catch {
+        // Ignore storage errors (private mode / blocked storage).
+    }
+}
+
 // Single source of truth for whether print mode should be active.
-// T-03 will consult the saved localStorage choice when printOverride() is null.
+// An explicit ?print= URL value wins over the saved localStorage choice.
 export function printRequested(): boolean {
     if (process.env.NEXT_PUBLIC_BAKE_PRINT === "1") return true;
     const override = printOverride();
-    return override !== null && override !== "off";
+    if (override !== null) return override !== "off";
+    return savedPrintMode() === "on";
 }
 
 function subscribe(onChange: () => void) {
@@ -76,6 +97,30 @@ export function setPrintMode(enabled: boolean, options?: { renderer?: Renderer; 
     }
 
     if (changed) window.dispatchEvent(new Event(change));
+}
+
+// Toggle print mode from the footer switch, persisting the choice on this device.
+// Until the live shader lands, turning print on activates today's prebaked print.
+export function togglePrintMode(next?: boolean) {
+    const root = document.documentElement;
+    const enabled = next ?? !root.hasAttribute("data-print");
+    savePrintMode(enabled);
+    if (typeof location !== "undefined" && typeof history !== "undefined") {
+        const params = new URLSearchParams(location.search);
+        if (params.has("print")) {
+            params.delete("print");
+            const query = params.toString();
+            history.replaceState(history.state, "", location.pathname + (query ? "?" + query : "") + location.hash);
+        }
+    }
+    if (enabled) {
+        setPrintMode(true, {
+            renderer: "software",
+            atoms: root.hasAttribute("data-atoms-available"),
+        });
+    } else {
+        setPrintMode(false);
+    }
 }
 
 // Print mode and live hardware availability are independent. A failed or

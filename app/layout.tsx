@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { PRINT_ATOM_BASE } from "@/components/print/atomBase.mjs";
 import manifest from "@/components/print/atoms.json";
 import { SitePrintOverlay } from "@/components/print/PagePrintOverlay";
+import { SiteFooter } from "@/components/content/siteFooter";
 import type { Metadata, Viewport } from "next";
 
 import { createTheme, mantineHtmlProps, MantineProvider } from "@mantine/core";
@@ -110,9 +111,10 @@ async function inkAvailable() {
   return false;
 }
 
-// Set print attributes before first paint only when a ?print= opt-in param is present.
+// Set print attributes before first paint when a ?print= opt-in param is present
+// or the visitor previously saved "on" in localStorage["print-mode"].
 // Server HTML stays plain so pages remain static and default visits have zero print CSS.
-const PRINT_BOOT_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search).get("print");if(p==="on"||p==="baked"||p==="cpu"||p==="no-gpu"||p==="software"||p==="gpu"||p==="gpu-main"||p==="proof"){var r=document.documentElement;r.dataset.print="1";if(p!=="gpu"&&p!=="gpu-main"&&p!=="proof")r.dataset.printGl="software";if(p!=="proof"&&r.hasAttribute("data-atoms-available"))r.dataset.atoms=""}}catch(e){}})()`;
+const PRINT_BOOT_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search).get("print");var on=p==="on"||p==="baked"||p==="cpu"||p==="no-gpu"||p==="software"||p==="gpu"||p==="gpu-main"||p==="proof";if(!on&&p!=="off"){try{on=localStorage.getItem("print-mode")==="on"}catch(e){}}if(on){var r=document.documentElement;r.dataset.print="1";if(p!=="gpu"&&p!=="gpu-main"&&p!=="proof")r.dataset.printGl="software";if(p!=="proof"&&r.hasAttribute("data-atoms-available"))r.dataset.atoms=""}}catch(e){}})()`;
 
 export default async function RootLayout({
   children,
@@ -136,6 +138,7 @@ export default async function RootLayout({
         <Suspense fallback={null}><SitePrintOverlay atomOrigin={atomOrigin} /></Suspense>
         <MantineProvider theme={theme}>
           {children}
+          <SiteFooter />
         </MantineProvider>
       </body>
     </html>
