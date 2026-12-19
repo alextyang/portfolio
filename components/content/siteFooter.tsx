@@ -3,6 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PRINTER_DISPLAY_HEIGHT, PRINTER_DISPLAY_WIDTH } from "./printerArt";
 import { togglePrintMode, usePagePrintMode } from "../print/printMode";
+import printerOff1x from "./footer/printer-off-1x.webp";
+import printerOff2x from "./footer/printer-off-2x.webp";
+import printerOff3x from "./footer/printer-off-3x.webp";
+import printerOn1x from "./footer/printer-on-1x.webp";
+import printerOn2x from "./footer/printer-on-2x.webp";
+import printerOn3x from "./footer/printer-on-3x.webp";
 
 const ANIMATION_MS = 900;
 const NOTE_ID = "print-mode-note";
@@ -119,8 +125,8 @@ export function SiteFooter() {
                     <span className="printer-art-stack" aria-hidden="true">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                            src="/footer/printer-off-1x.webp"
-                            srcSet="/footer/printer-off-1x.webp 1x, /footer/printer-off-2x.webp 2x, /footer/printer-off-3x.webp 3x"
+                            src={printerOff1x.src}
+                            srcSet={`${printerOff1x.src} 1x, ${printerOff2x.src} 2x, ${printerOff3x.src} 3x`}
                             width={PRINTER_DISPLAY_WIDTH}
                             height={PRINTER_DISPLAY_HEIGHT}
                             alt=""
@@ -131,8 +137,8 @@ export function SiteFooter() {
                         />
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                            src="/footer/printer-on-1x.webp"
-                            srcSet="/footer/printer-on-1x.webp 1x, /footer/printer-on-2x.webp 2x, /footer/printer-on-3x.webp 3x"
+                            src={printerOn1x.src}
+                            srcSet={`${printerOn1x.src} 1x, ${printerOn2x.src} 2x, ${printerOn3x.src} 3x`}
                             width={PRINTER_DISPLAY_WIDTH}
                             height={PRINTER_DISPLAY_HEIGHT}
                             alt=""

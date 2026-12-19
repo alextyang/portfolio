@@ -20,26 +20,28 @@
   padding (`py-20 sm:py-28`), no divider rule above, and no copyright line. The switch wraps the
   flat side-view Variant A risograph printer (`PrinterArtA` in `components/content/printerArt.tsx`,
   matching `docs/reports/print-toggle/printer-a.svg`) served as pre-baked transparent lossless WebP
-  images (`public/footer/printer-{off,on}-{1,2,3}x.webp`, 220×88 CSS px via `srcset`, baked by
-  `node scripts/bake-footer-printer.mjs` through the real `plate.ts` + `printFragment.ts` shaders
-  and `paper.webp` atlas with subtle `paper-specks.webp` modulation) and a centred
-  `"Print mode: off"` / `"Print mode: on"` label underneath. Plain mode shows the `--text-copy`
-  outline with print grain baked in and makes no request to the print host or WebGL; print mode
-  shows the filled `--proof` blue drawing with paper-coloured knockout details (transparent alpha)
-  and a dense halftone recessed base and tray brackets. Pressing the `<button type="button" aria-pressed>`
-  sweeps the filled drawing across the outline (or back) over 900 ms with `clip-path` only (no
-  transforms or grain resampling; skipped immediately under `prefers-reduced-motion`), writes
-  `localStorage["print-mode"]`, clears any `?print=` URL override, and toggles today's prebaked
-  print (`data-print="1"`, `data-print-gl="software"`, `data-atoms` when `data-atoms-available`)
-  without reloading. Hardware WebGL availability (`failIfMajorPerformanceCaveat: true` + unmasked
-  renderer check via lazy `import("../print/printGL")`) is probed only when the footer is near the
-  viewport or on first interaction; without hardware graphics, the switch is disabled with
+  images (`components/content/footer/printer-{off,on}-{1,2,3}x.webp`, statically imported so Next
+  serves them from the fingerprinted `/_next/static/media/` path at 220×88 CSS px via `srcset`, baked
+  by `node scripts/bake-footer-printer.mjs` through the real `plate.ts` + `printFragment.ts` shaders
+  with `paper.webp` and `paper-specks.webp`; thin strokes and solid fills bypass the halftone screen
+  for continuous grainy lines, keeping halftone only on the recessed base stand and tray brackets)
+  and a centred `"Print mode: off"` / `"Print mode: on"` label underneath. Plain mode shows the
+  `--text-copy` outline with visible print grain (density variation, paper-tooth dropouts, rough
+  edges, subtle hugging specks) and makes no request to the print host or WebGL; print mode shows the
+  filled `--proof` blue drawing with paper-coloured knockout details (transparent alpha). Pressing
+  the `<button type="button" aria-pressed>` sweeps the filled drawing across the outline (or back)
+  over 900 ms with `clip-path` only (no transforms or grain resampling; skipped immediately under
+  `prefers-reduced-motion`), writes `localStorage["print-mode"]`, clears any `?print=` URL override,
+  and toggles today's prebaked print (`data-print="1"`, `data-print-gl="software"`, `data-atoms`
+  when `data-atoms-available`) without reloading. Hardware WebGL availability
+  (`failIfMajorPerformanceCaveat: true` + unmasked renderer check via lazy
+  `import("../print/printGL")`) is probed only when the footer is near the viewport or on first
+  interaction; without hardware graphics, the switch is disabled with
   `"Print mode needs hardware graphics"`. The printer images carry no `data-ink` key and are never
   re-printed; footer text labels keep `footer-print-off`, `footer-print-on`, and `footer-print-note`
   `data-ink` keys for a later re-bake (the `footer-copyright` key and rule are removed). On mobile
   (`<640px`) in print video mode, `.site-footer::before` continues the `64%` white frosted tint
-  beneath the `z-index: 2` halftone/paper overlays. Note: `public/footer/` is a new public folder,
-  so the Cloudflare path-allowlist rule noted below will need an entry before deploying.
+  beneath the `z-index: 2` halftone/paper overlays.
 - **Plain homepage layout (no video):** Plain mode renders no homepage background `<video>`,
   no poster stills, no frosted/tinted panel, and no phone video spacer (`MobileVideoEntry`). Content
   sits directly on the plain white page background from `--page-top` using regular `poster.png`

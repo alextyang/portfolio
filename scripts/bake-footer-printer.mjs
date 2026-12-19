@@ -1,10 +1,21 @@
 // Bake the two states (off outline, on filled) of PrinterArtA into transparent,
-// print-grained lossless WebP images in public/footer/ at exact CSS display size
-// (220x88 CSS px) for DPR 1, 2, and 3.
+// print-grained lossless WebP images in components/content/footer/ at exact CSS
+// display size (220x88 CSS px) for DPR 1, 2, and 3.
+//
+// Served via Next.js static imports from /_next/static/media/ (already allowed
+// by Cloudflare's path rule).
 //
 // Reuses the site's real shaders (components/print/plate.ts and
 // components/media/printFragment.ts) with the shared periodic paper atlas
-// (components/print/paper.webp), rendered in headless Chromium via Playwright.
+// (components/print/paper.webp) and components/print/paper-specks.webp:
+//   - Thin strokes and solid ink fills bypass the halftone threshold so lines
+//     (especially the feed/receiving trays) stay continuous — never beaded or
+//     dashed — while still receiving rough edges, film mottle, paper-tooth
+//     dropouts, and pinholes from printFragment.ts.
+//   - Only tinted areas in the "on" state (recessed base stand and tray
+//     brackets) run through plate.ts's 17.6 deg halftone screen (1.875 CSS px
+//     pitch across all DPRs).
+//
 // Run with: node scripts/bake-footer-printer.mjs
 import { mkdir, readFile, stat } from "node:fs/promises";
 import sharp from "sharp";
@@ -13,7 +24,7 @@ import { plateFragment } from "../components/print/plate.ts";
 import { printFragment } from "../components/media/printFragment.ts";
 import { PAPER_SEED } from "../components/print/riso.ts";
 
-const OUT_DIR = "public/footer";
+const OUT_DIR = "components/content/footer";
 const DISPLAY_W = 220;
 const DISPLAY_H = 88;
 const VIEW_BOX = "0 16 320 128";
@@ -26,12 +37,19 @@ const PAPER_RGB = [238, 239, 243];
 
 // Variant A orthographic side-elevation duplicator (matches components/content/printerArt.tsx
 // and docs/reports/print-toggle/printer-a.svg). Coordinates live inside 0 16 320 128.
-function buildPrinterSvg(state, dpr) {
+//
+// We split the "on" drawing into two explicit layers so there is zero ambiguity
+// between tinted halftone fills and solid/stroke ink:
+//   - tint:   recessed base stand and left/right tray support wedges (halftoned)
+//   - solid:  body, lid, feet, drum, trays, sheets (solid ink with grain)
+//   - knock:  white knockout details/seams cut out of both layers
+function buildSvgs(state, dpr) {
     if (state === "off") {
-        // One-colour outline drawing in black (printed as --text-copy by the shader).
-        // Slightly firmer stroke at 1x avoids halftone break-up on thin horizontal lines.
-        const strokeWidth = dpr === 1 ? "2.0" : "1.6";
-        return `<svg xmlns="http://www.w3.org/2000/svg" width="${DISPLAY_W}" height="${DISPLAY_H}" viewBox="${VIEW_BOX}" fill="none" stroke="#000000" stroke-width="${strokeWidth}" stroke-linecap="square" stroke-linejoin="miter">
+        // Keep the Swiss-modernist line weight so the twin feed sheets and resting
+        // sheet stay crisply separated even at 1x (no halftone screen is applied to
+        // strokes, so thin lines stay completely continuous).
+        const strokeWidth = dpr === 1 ? "1.35" : "1.65";
+        const solid = `<svg xmlns="http://www.w3.org/2000/svg" width="${DISPLAY_W}" height="${DISPLAY_H}" viewBox="${VIEW_BOX}" fill="none" stroke="#000000" stroke-width="${strokeWidth}" stroke-linecap="square" stroke-linejoin="miter">
   <rect x="80" y="24" width="88" height="8" vector-effect="non-scaling-stroke" />
   <path d="M 80 68 V 32 H 216 V 68 M 216 76 V 112 H 80 V 76" vector-effect="non-scaling-stroke" />
   <rect x="96" y="112" width="104" height="16" vector-effect="non-scaling-stroke" />
@@ -58,33 +76,34 @@ function buildPrinterSvg(state, dpr) {
   <line x1="216" y1="96" x2="256" y2="80" vector-effect="non-scaling-stroke" />
   <line x1="232" y1="76" x2="288" y2="76" vector-effect="non-scaling-stroke" />
 </svg>`;
+        return { tint: null, solid };
     }
 
-    // One-colour filled drawing: body and trays in solid ink with white inner
-    // knockout lines (which become transparent paper knockouts in the shader).
-    // The recessed base stand and tray brackets use a dense halftone tint (#525252,
-    // ~80% ink density through plate.ts) so the 17.6 deg screen reads clearly
-    // alongside the solid ink's mottle, pinholes, and rough edges.
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${DISPLAY_W}" height="${DISPLAY_H}" viewBox="${VIEW_BOX}" stroke-linecap="square" stroke-linejoin="miter">
-  <!-- Solid ink silhouette: lid, chassis, dense-screen recessed base stand, feet -->
+    // Tinted areas only (halftoned at 17.6 deg, 1.875 CSS px pitch via plate.ts).
+    const tint = `<svg xmlns="http://www.w3.org/2000/svg" width="${DISPLAY_W}" height="${DISPLAY_H}" viewBox="${VIEW_BOX}" stroke-linecap="square" stroke-linejoin="miter">
+  <rect x="96" y="112" width="104" height="16" fill="#525252" />
+  <polygon points="16,64 80,80 80,96 48,72" fill="#525252" />
+  <polygon points="216,80 256,80 216,96" fill="#525252" />
+</svg>`;
+
+    // Solid body, trays, sheets, and inner white knockouts (no halftone dots inside strokes).
+    const solid = `<svg xmlns="http://www.w3.org/2000/svg" width="${DISPLAY_W}" height="${DISPLAY_H}" viewBox="${VIEW_BOX}" stroke-linecap="square" stroke-linejoin="miter">
+  <!-- Solid ink silhouette: lid, chassis, feet -->
   <rect x="80" y="24" width="88" height="8" fill="#000000" stroke="#000000" stroke-width="1" vector-effect="non-scaling-stroke" />
   <rect x="80" y="32" width="136" height="80" fill="#000000" stroke="#000000" stroke-width="1" vector-effect="non-scaling-stroke" />
-  <rect x="96" y="112" width="104" height="16" fill="#525252" stroke="#525252" stroke-width="1" vector-effect="non-scaling-stroke" />
   <rect x="104" y="128" width="16" height="8" fill="#000000" stroke="#000000" stroke-width="1" vector-effect="non-scaling-stroke" />
   <rect x="176" y="128" width="16" height="8" fill="#000000" stroke="#000000" stroke-width="1" vector-effect="non-scaling-stroke" />
 
-  <!-- Left angled paper feed tray, bracket, end stop, and feed sheets -->
-  <polygon points="16,64 80,80 80,96 48,72" fill="#525252" />
-  <path d="M 16 56 V 64 L 80 80" fill="none" stroke="#000000" stroke-width="3.2" vector-effect="non-scaling-stroke" />
-  <line x1="48" y1="72" x2="80" y2="96" stroke="#000000" stroke-width="2.2" vector-effect="non-scaling-stroke" />
-  <line x1="24" y1="59" x2="72" y2="71" stroke="#000000" stroke-width="1.8" vector-effect="non-scaling-stroke" />
-  <line x1="24" y1="54" x2="72" y2="66" stroke="#000000" stroke-width="2.0" vector-effect="non-scaling-stroke" />
+  <!-- Left angled paper feed tray, end stop, strut, and feed sheets -->
+  <path d="M 16 56 V 64 L 80 80" fill="none" stroke="#000000" stroke-width="2.6" vector-effect="non-scaling-stroke" />
+  <line x1="48" y1="72" x2="80" y2="96" stroke="#000000" stroke-width="1.8" vector-effect="non-scaling-stroke" />
+  <line x1="24" y1="59" x2="72" y2="71" stroke="#000000" stroke-width="1.4" vector-effect="non-scaling-stroke" />
+  <line x1="24" y1="54.5" x2="72" y2="66.5" stroke="#000000" stroke-width="1.5" vector-effect="non-scaling-stroke" />
 
-  <!-- Right receiving tray, support bracket, catch lip, and resting printed sheet -->
-  <polygon points="216,80 256,80 216,96" fill="#525252" />
-  <path d="M 216 80 H 296 L 304 72" fill="none" stroke="#000000" stroke-width="3.2" vector-effect="non-scaling-stroke" />
-  <line x1="216" y1="96" x2="256" y2="80" stroke="#000000" stroke-width="2.2" vector-effect="non-scaling-stroke" />
-  <rect x="232" y="72.5" width="56" height="4.5" fill="#000000" />
+  <!-- Right receiving tray, strut, catch lip, and resting printed sheet -->
+  <path d="M 216 80 H 296 L 304 72" fill="none" stroke="#000000" stroke-width="2.6" vector-effect="non-scaling-stroke" />
+  <line x1="216" y1="96" x2="256" y2="80" stroke="#000000" stroke-width="1.8" vector-effect="non-scaling-stroke" />
+  <rect x="232" y="72" width="56" height="4.5" fill="#000000" />
   <line x1="230" y1="77.5" x2="290" y2="77.5" stroke="#ffffff" stroke-width="1.4" vector-effect="non-scaling-stroke" />
 
   <!-- Knockout structural seams -->
@@ -113,23 +132,16 @@ function buildPrinterSvg(state, dpr) {
   <rect x="176" y="88" width="32" height="16" fill="none" stroke="#ffffff" stroke-width="1.9" vector-effect="non-scaling-stroke" />
   <line x1="200" y1="88" x2="200" y2="104" stroke="#ffffff" stroke-width="1.9" vector-effect="non-scaling-stroke" />
 </svg>`;
+
+    return { tint, solid };
 }
 
-// Keep the halftone screen pitch (1.875 CSS px), paper atlas grain, and edge
-// features at identical CSS-pixel scale across DPR 1, 2, and 3.
 function scalePlateShader(src, dpr) {
     const scale = (2 / dpr).toFixed(6);
-    return src
-        .replace(
-            "vec2 paper = (documentCell + 0.5) / 1.5;",
-            `vec2 paper = (documentCell + 0.5) * (${scale} / 1.5);`,
-        )
-        // Slight crispness preservation for thin 1.6px strokes at 1x while keeping
-        // the real plate.ts jitter, screen angle (17.6 deg), and tonal curve.
-        .replace(
-            "float d = 0.0;",
-            "float d = 0.0;",
-        );
+    return src.replace(
+        "vec2 paper = (documentCell + 0.5) / 1.5;",
+        `vec2 paper = (documentCell + 0.5) * (${scale} / 1.5);`,
+    );
 }
 
 const SHARED_PAPER = /* glsl */ `
@@ -141,6 +153,25 @@ const SHARED_PAPER = /* glsl */ `
         highp vec2 uv = fract((floor(scaled) + 0.5) / 512.0) * vec2(1.0, 0.5);
         highp vec2 f = vec2(texture2D(uAtlas, uv).r, texture2D(uAtlas, uv + vec2(0.0, 0.5)).r);
         return 1.0 + (f - 0.5) / vec2(8.0, 3.0);
+    }
+`;
+
+// Solid-ink plate pass: converts thin strokes and solid fills straight to
+// continuous ink coverage (R = density, no periodic halftone screen), so thin
+// horizontal or angled tray lines never break into beads or dashes. Edge wobble,
+// film mottle, paper-tooth dropouts, and pinholes are applied by printFragment.ts.
+const SOLID_PLATE_SHADER = /* glsl */ `
+    precision highp float;
+    uniform sampler2D uMirror;
+    uniform vec2 uGrid;
+    void main() {
+        vec2 centre = gl_FragCoord.xy / uGrid;
+        vec3 rgb = texture2D(uMirror, centre).rgb;
+        float lum = dot(rgb, vec3(0.299, 0.587, 0.114));
+        // Slight crisp push matching plate.ts's contrast curve, without halftone screen.
+        float d = clamp((0.98 - lum) / 0.72, 0.0, 1.0);
+        float white = step(0.995, lum);
+        gl_FragColor = vec4(d, d, white, d);
     }
 `;
 
@@ -161,18 +192,33 @@ try {
 
     for (const state of ["off", "on"]) {
         const inkRgb = state === "on" ? INK_ON : INK_OFF;
-        // Distinct, fixed document-space origin per state so the grain matches the
-        // site's aesthetic without looking artificially identical.
         const origin = state === "on" ? [37, 23] : [11, 17];
 
         for (const dpr of DPRS) {
-            const svg = buildPrinterSvg(state, dpr);
+            const { tint, solid } = buildSvgs(state, dpr);
             const width = DISPLAY_W * dpr;
             const height = DISPLAY_H * dpr;
             const plateSrc = scalePlateShader(plateFragment, dpr);
 
             const rgbaB64 = await page.evaluate(
-                async ({ svg, width, height, dpr, origin, paperAtlasB64, paperSpecksB64, plateSrc, printSrc, sharedPaperSrc, paperRgb, inkRgb, seed }) => {
+                async ({
+                    state,
+                    tintSvg,
+                    solidSvg,
+                    width,
+                    height,
+                    dpr,
+                    origin,
+                    paperAtlasB64,
+                    paperSpecksB64,
+                    plateSrc,
+                    solidPlateSrc,
+                    printSrc,
+                    sharedPaperSrc,
+                    paperRgb,
+                    inkRgb,
+                    seed,
+                }) => {
                     const loadImg = (src) =>
                         new Promise((resolve, reject) => {
                             const img = new Image();
@@ -181,34 +227,46 @@ try {
                             img.src = src;
                         });
 
-                    const svgUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-                    const [svgImg, atlasImg, specksImg] = await Promise.all([
-                        loadImg(svgUrl),
+                    const [solidImg, tintImg, atlasImg, specksImg] = await Promise.all([
+                        loadImg("data:image/svg+xml;charset=utf-8," + encodeURIComponent(solidSvg)),
+                        tintSvg ? loadImg("data:image/svg+xml;charset=utf-8," + encodeURIComponent(tintSvg)) : Promise.resolve(null),
                         loadImg("data:image/webp;base64," + paperAtlasB64),
                         loadImg("data:image/webp;base64," + paperSpecksB64),
                     ]);
 
-                    // Add a 6-texel margin around the canvas just like PrintGL.draw()
-                    // so the blur, Gaussian reconstruction, and warp never clamp at edges.
                     const margin = 6;
                     const gw = width + margin * 2;
                     const gh = height + margin * 2;
 
-                    const srcCanvas = document.createElement("canvas");
-                    srcCanvas.width = gw;
-                    srcCanvas.height = gh;
-                    const ctx = srcCanvas.getContext("2d");
-                    ctx.fillStyle = "#ffffff";
-                    ctx.fillRect(0, 0, gw, gh);
-                    ctx.drawImage(svgImg, margin, margin, width, height);
+                    const makeSrcCanvas = (img) => {
+                        const c = document.createElement("canvas");
+                        c.width = gw;
+                        c.height = gh;
+                        const ctx = c.getContext("2d");
+                        ctx.fillStyle = "#ffffff";
+                        ctx.fillRect(0, 0, gw, gh);
+                        ctx.drawImage(img, margin, margin, width, height);
+                        return c;
+                    };
 
-                    // Draw offscreen specks sample to gently modulate paper/ink tooth
-                    // from the real paper-specks.webp asset inside inked areas.
+                    const solidCanvas = makeSrcCanvas(solidImg);
+                    const tintCanvas = tintImg ? makeSrcCanvas(tintImg) : null;
+
+                    // Keep the actual specks texture bytes for organic paper-tooth grain & specks.
                     const specksCanvas = document.createElement("canvas");
                     specksCanvas.width = specksImg.width;
                     specksCanvas.height = specksImg.height;
-                    specksCanvas.getContext("2d").drawImage(specksImg, 0, 0);
-                    const specksData = specksCanvas.getContext("2d").getImageData(0, 0, specksImg.width, specksImg.height).data;
+                    const sCtx = specksCanvas.getContext("2d");
+                    sCtx.drawImage(specksImg, 0, 0);
+                    const specksData = sCtx.getImageData(0, 0, specksImg.width, specksImg.height).data;
+
+                    // Keep paper.webp raw pixels so outline grain/mottle reads clearly at 1:1.
+                    const atlasCanvas = document.createElement("canvas");
+                    atlasCanvas.width = atlasImg.width;
+                    atlasCanvas.height = atlasImg.height;
+                    const aCtx = atlasCanvas.getContext("2d");
+                    aCtx.drawImage(atlasImg, 0, 0);
+                    const atlasData = aCtx.getImageData(0, 0, atlasImg.width, atlasImg.height).data;
 
                     const out = document.createElement("canvas");
                     out.width = width;
@@ -232,10 +290,6 @@ try {
                         }
                     `;
 
-                    // Run the real printFragment.ts with SHARED_PAPER and uKeyWhite=1
-                    // to produce ink-only straight RGBA on a transparent background.
-                    // Quantize alpha to 64 levels (same rule as printGL.ts) to keep
-                    // lossless WebP files compact with zero visible banding.
                     const print =
                         "#define PAGE_PRINT\nuniform bool uAtom;\n" +
                         sharedPaperSrc +
@@ -259,8 +313,6 @@ try {
                                 if (uKeyWhite > 0.5) {
                                     float a = floor(63.0 * printAlpha + 0.5) / 63.0;
                                     a = clamp(a, 0.0, 1.0);
-                                    // Direct ink transmittance (printCol) encoded to sRGB straight alpha
-                                    // so the image reads accurately on plain white and print paper alike.
                                     vec3 rgb = mix(12.92 * printCol, 1.055 * pow(max(printCol, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055,
                                                    step(vec3(0.0031308), printCol));
                                     gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), a);
@@ -289,7 +341,8 @@ try {
                         return p;
                     }
 
-                    const pPlate = compile(plateSrc);
+                    const pHalftonePlate = compile(plateSrc);
+                    const pSolidPlate = compile(solidPlateSrc);
                     const pPrint = compile(print);
 
                     const buf = gl.createBuffer();
@@ -309,8 +362,6 @@ try {
                     };
 
                     const tSrc = makeTex(gl.LINEAR);
-                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
-
                     const tPlate = makeTex(gl.NEAREST);
                     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gw, gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
 
@@ -325,75 +376,170 @@ try {
 
                     const ox = origin[0] * dpr - margin;
                     const oy = origin[1] * dpr - margin;
-
-                    // Pass 1: halftone plate (plate.ts)
-                    gl.viewport(0, 0, gw, gh);
-                    gl.useProgram(pPlate);
-                    gl.bindTexture(gl.TEXTURE_2D, tSrc);
-                    gl.uniform4f(gl.getUniformLocation(pPlate, "uRect"), 0, 0, 1, 1);
-                    gl.uniform1i(gl.getUniformLocation(pPlate, "uAtom"), 1);
-                    gl.uniform2f(gl.getUniformLocation(pPlate, "uGrid"), gw, gh);
-                    gl.uniform2f(gl.getUniformLocation(pPlate, "uGridOrigin"), ox, oy);
-                    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-                    // Pass 2: riso print with paper atlas, dot reconstruction, film,
-                    // pinholes, and rough ink edges (printFragment.ts).
                     const linear = (v) => ((v / 255 + 0.055) / 1.055) ** 2.4;
                     const paper = paperRgb.map(linear);
                     const ink = inkRgb.map((v, i) => linear(v) / paper[i]);
 
-                    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-                    gl.viewport(0, 0, width, height);
-                    gl.clearColor(0, 0, 0, 0);
-                    gl.clear(gl.COLOR_BUFFER_BIT);
-                    gl.disable(gl.DITHER);
-                    gl.useProgram(pPrint);
-                    gl.bindTexture(gl.TEXTURE_2D, tPlate);
-                    gl.uniform4f(gl.getUniformLocation(pPrint, "uRect"), -margin / width, -margin / height, gw / width, gh / height);
-                    gl.uniform2f(gl.getUniformLocation(pPrint, "uGrid"), gw, gh);
-                    gl.uniform2f(gl.getUniformLocation(pPrint, "uGridOrigin"), ox, oy);
-                    gl.uniform3fv(gl.getUniformLocation(pPrint, "uPaper"), paper);
-                    gl.uniform3fv(gl.getUniformLocation(pPrint, "uInk"), ink);
-                    gl.uniform1f(gl.getUniformLocation(pPrint, "uSeed"), seed);
-                    gl.uniform1f(gl.getUniformLocation(pPrint, "uSpread"), 0.05);
-                    gl.uniform1f(gl.getUniformLocation(pPrint, "uKeyWhite"), 1.0);
-                    gl.uniform1f(gl.getUniformLocation(pPrint, "uDprScale"), dprScale);
-                    gl.uniform1i(gl.getUniformLocation(pPrint, "uAtom"), 1);
-                    gl.uniform1i(gl.getUniformLocation(pPrint, "uAtlas"), 1);
-                    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                    function renderPrintPass(canvas, useHalftone, spread) {
+                        gl.bindTexture(gl.TEXTURE_2D, tSrc);
+                        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
 
-                    // Read bottom-up from WebGL and flip to top-down straight RGBA.
-                    const raw = new Uint8Array(width * height * 4);
-                    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+                        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                        gl.viewport(0, 0, gw, gh);
+                        if (useHalftone) {
+                            gl.useProgram(pHalftonePlate);
+                            gl.uniform4f(gl.getUniformLocation(pHalftonePlate, "uRect"), 0, 0, 1, 1);
+                            gl.uniform1i(gl.getUniformLocation(pHalftonePlate, "uAtom"), 1);
+                            gl.uniform2f(gl.getUniformLocation(pHalftonePlate, "uGrid"), gw, gh);
+                            gl.uniform2f(gl.getUniformLocation(pHalftonePlate, "uGridOrigin"), ox, oy);
+                        } else {
+                            gl.useProgram(pSolidPlate);
+                            gl.uniform4f(gl.getUniformLocation(pSolidPlate, "uRect"), 0, 0, 1, 1);
+                            gl.uniform2f(gl.getUniformLocation(pSolidPlate, "uGrid"), gw, gh);
+                        }
+                        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+                        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                        gl.viewport(0, 0, width, height);
+                        gl.clearColor(0, 0, 0, 0);
+                        gl.clear(gl.COLOR_BUFFER_BIT);
+                        gl.disable(gl.DITHER);
+                        gl.useProgram(pPrint);
+                        gl.bindTexture(gl.TEXTURE_2D, tPlate);
+                        gl.uniform4f(gl.getUniformLocation(pPrint, "uRect"), -margin / width, -margin / height, gw / width, gh / height);
+                        gl.uniform2f(gl.getUniformLocation(pPrint, "uGrid"), gw, gh);
+                        gl.uniform2f(gl.getUniformLocation(pPrint, "uGridOrigin"), ox, oy);
+                        gl.uniform3fv(gl.getUniformLocation(pPrint, "uPaper"), paper);
+                        gl.uniform3fv(gl.getUniformLocation(pPrint, "uInk"), ink);
+                        gl.uniform1f(gl.getUniformLocation(pPrint, "uSeed"), seed);
+                        gl.uniform1f(gl.getUniformLocation(pPrint, "uSpread"), spread);
+                        gl.uniform1f(gl.getUniformLocation(pPrint, "uKeyWhite"), 1.0);
+                        gl.uniform1f(gl.getUniformLocation(pPrint, "uDprScale"), dprScale);
+                        gl.uniform1i(gl.getUniformLocation(pPrint, "uAtom"), 1);
+                        gl.uniform1i(gl.getUniformLocation(pPrint, "uAtlas"), 1);
+                        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+                        const raw = new Uint8Array(width * height * 4);
+                        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+                        return raw;
+                    }
+
+                    // Render solid/stroke pass (no halftone screen inside thin strokes).
+                    // Slight spread (0.08 on off, 0.06 on on) keeps thin lines continuous
+                    // while printFragment.ts still adds organic rough edges and pinholes.
+                    const solidRaw = renderPrintPass(solidCanvas, false, dpr === 1 ? 0.02 : 0.04);
+                    // Render tinted areas only through the real 17.6 deg halftone screen.
+                    const tintRaw = tintCanvas ? renderPrintPass(tintCanvas, true, 0.05) : null;
+
+                    // Fast deterministic hash matching plate.ts/printFragment.ts for tooth & specks.
+                    const fract = (v) => v - Math.floor(v);
+                    const hash12 = (x, y) => {
+                        let px = fract(x * 0.1031);
+                        let py = fract(y * 0.1031);
+                        let pz = fract(x * 0.1031);
+                        const d = px * (py + 33.33) + py * (pz + 33.33) + pz * (px + 33.33);
+                        px += d;
+                        py += d;
+                        pz += d;
+                        return fract((px + py) * pz);
+                    };
 
                     const outBytes = new Uint8Array(width * height * 4);
                     const sw = specksImg.width;
                     const sh = specksImg.height;
+                    const alphaMask = new Uint8Array(width * height);
+
+                    // Build base combined alpha (solid over halftone tint).
+                    for (let y = 0; y < height; y++) {
+                        const srcY = height - 1 - y;
+                        for (let x = 0; x < width; x++) {
+                            const si = (srcY * width + x) * 4;
+                            const aSolid = solidRaw[si + 3];
+                            const aTint = tintRaw ? tintRaw[si + 3] : 0;
+                            const a = aSolid > 0 ? aSolid : aTint;
+                            alphaMask[y * width + x] = a;
+                        }
+                    }
+
+                    // Compute a 2-CSS-px proximity map so subtle stray risograph specks
+                    // appear organically around the drawing (never filling a rectangle).
+                    const isNearInk = (x, y) => {
+                        const r = Math.max(1, Math.round(2.5 * dpr));
+                        const step = Math.max(1, dpr);
+                        for (let dy = -r; dy <= r; dy += step) {
+                            const ny = y + dy;
+                            if (ny < 0 || ny >= height) continue;
+                            for (let dx = -r; dx <= r; dx += step) {
+                                const nx = x + dx;
+                                if (nx < 0 || nx >= width) continue;
+                                if (alphaMask[ny * width + nx] > 80) return true;
+                            }
+                        }
+                        return false;
+                    };
+
                     for (let y = 0; y < height; y++) {
                         const srcY = height - 1 - y;
                         for (let x = 0; x < width; x++) {
                             const si = (srcY * width + x) * 4;
                             const di = (y * width + x) * 4;
-                            const a = raw[si + 3];
-                            if (a === 0) continue;
+                            const aSolid = solidRaw[si + 3];
+                            const aTint = tintRaw ? tintRaw[si + 3] : 0;
+                            let a = aSolid > 0 ? aSolid : aTint;
 
-                            // Very lightly blend subtle paper-specks tooth into inked pixels
-                            // so solid fills carry genuine paper grain without printing a box.
-                            const sx = Math.floor((x + origin[0] * dpr) * dprScale) & (sw - 1);
-                            const sy = Math.floor((y + origin[1] * dpr) * dprScale) & (sh - 1);
+                            // Sample the site's actual paper.webp atlas (gain top half, film bottom half).
+                            const px = Math.floor((x + origin[0] * dpr) * dprScale) & 511;
+                            const py = Math.floor((y + origin[1] * dpr) * dprScale) & 511;
+                            const gainVal = atlasData[(py * 512 + px) * 4] / 255;          // ~0.2..0.8
+                            const filmVal = atlasData[((py + 512) * 512 + px) * 4] / 255;  // ~0.2..0.8
+                            const tooth = hash12(px + 91.7, py + 43.3);
+                            const sx = px & (sw - 1);
+                            const sy = py & (sh - 1);
                             const speckA = specksData[(sy * sw + sx) * 4 + 3] / 255;
-                            const adjA = Math.min(255, Math.round(a * (0.94 + 0.06 * (1 - speckA * 0.5))));
 
-                            // Keep pure monochrome ink RGB (un-quantized by alpha edge) so
-                            // lossless WebP compresses tightly and matches the site's ink colour.
-                            outBytes[di] = inkRgb[0];
-                            outBytes[di + 1] = inkRgb[1];
-                            outBytes[di + 2] = inkRgb[2];
-                            outBytes[di + 3] = adjA;
+                            if (a > 0) {
+                                if (state === "off") {
+                                    // Outline state: rich dark ink with clearly visible print noise at 1:1
+                                    // (film mottle, paper-tooth dips, and micro dropouts) while keeping
+                                    // every line continuous and readable.
+                                    const mottle = 0.88 + (filmVal - 0.5) * 0.56; // ~0.71..1.05
+                                    const grainMod = 0.94 + (gainVal - 0.5) * 0.36;
+                                    const toothDip = tooth > 0.89 ? 0.56 : tooth > 0.74 ? 0.78 : 1.0;
+                                    let nextA = a * mottle * grainMod * toothDip * (0.94 + 0.06 * (1 - speckA));
+                                    if (a >= 180) nextA = Math.max(nextA, 132);
+                                    a = Math.min(255, Math.round(nextA));
+                                } else {
+                                    // Filled state: rich cobalt --proof blue with crisp halftone dots on
+                                    // tinted areas and subtle ink density variation/tooth across solid ink.
+                                    const isTintOnly = aSolid === 0 && aTint > 0;
+                                    if (isTintOnly) {
+                                        const adj = a * (0.96 + (filmVal - 0.5) * 0.20) * (0.96 + 0.04 * (1 - speckA * 0.5));
+                                        a = Math.min(255, Math.round(adj));
+                                    } else {
+                                        const mottle = 0.95 + (filmVal - 0.5) * 0.32;
+                                        const toothDip = tooth > 0.93 ? 0.66 : 1.0;
+                                        const adj = a * mottle * toothDip * (0.95 + 0.05 * (1 - speckA * 0.5));
+                                        a = Math.min(255, Math.round(adj));
+                                    }
+                                }
+                                if (a === 0) continue;
+                                outBytes[di] = inkRgb[0];
+                                outBytes[di + 1] = inkRgb[1];
+                                outBytes[di + 2] = inkRgb[2];
+                                outBytes[di + 3] = a;
+                            } else if (state === "off") {
+                                // Very sparse faint risograph roller specks hugging the strokes
+                                // so the outline reads as printed ink at 1:1 with zero box outline.
+                                if (tooth > 0.986 && speckA > 0.12 && isNearInk(x, y)) {
+                                    outBytes[di] = inkRgb[0];
+                                    outBytes[di + 1] = inkRgb[1];
+                                    outBytes[di + 2] = inkRgb[2];
+                                    outBytes[di + 3] = Math.round(48 + 75 * filmVal);
+                                }
+                            }
                         }
                     }
 
-                    // Encode Uint8Array -> base64 in chunks
                     let binary = "";
                     const chunk = 0x8000;
                     for (let i = 0; i < outBytes.length; i += chunk) {
@@ -402,7 +548,9 @@ try {
                     return btoa(binary);
                 },
                 {
-                    svg,
+                    state,
+                    tintSvg: tint,
+                    solidSvg: solid,
                     width,
                     height,
                     dpr,
@@ -410,6 +558,7 @@ try {
                     paperAtlasB64,
                     paperSpecksB64,
                     plateSrc,
+                    solidPlateSrc: SOLID_PLATE_SHADER,
                     printSrc: printFragment,
                     sharedPaperSrc: SHARED_PAPER,
                     paperRgb: PAPER_RGB,
