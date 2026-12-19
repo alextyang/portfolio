@@ -149,12 +149,17 @@ h3 {
 }
 
 p+h1 {
-  margin-top: 2.25rem;
+  margin-top: 3.5rem;
   margin-bottom: 0rem;
   /* --weight-heading: 600; */
 }
 
-p+h2,
+p+h2 {
+  margin-top: 3.25rem;
+  margin-bottom: 0.25rem;
+  --weight-heading: 600;
+}
+
 h3 {
   margin-top: 2.0rem;
   margin-bottom: 0.25rem;
@@ -210,7 +215,46 @@ html[data-print] .case-rule {
 }
 
 .case-body h1 {
-  margin-top: 2.75rem;
+  margin-top: 4.5rem;
+}
+
+.case-body h2 {
+  margin-top: 3.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.case-body h1 + h2 {
+  margin-top: 1.25rem;
+}
+
+.case-column-cell > h2:first-child {
+  margin-top: 0;
+}
+
+@media (max-width: 640px) {
+  p+h1 {
+    margin-top: 2.75rem;
+  }
+
+  p+h2 {
+    margin-top: 2.5rem;
+  }
+
+  .case-body h1 {
+    margin-top: 3.5rem;
+  }
+
+  .case-body h2 {
+    margin-top: 2.5rem;
+  }
+
+  .case-body h1 + h2 {
+    margin-top: 1rem;
+  }
+
+  .case-column-cell > h2:first-child {
+    margin-top: 0;
+  }
 }
 
 .figure-container {
