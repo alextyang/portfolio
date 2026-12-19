@@ -33,12 +33,9 @@ mode").
 - **THEN** its type weights, opacities and colours match the pre-print site, while print mode keeps the heavier values
 
 ### Requirement: Everything through the shader
-In live print mode every visible part of a page SHALL be drawn by the print shader on the device: text, rules,
-borders, icons, arrows, charts, animated figures, screenshots and videos, including the colour of colour media. No raw
-colour layer, unprinted element or pre-rendered print file SHALL show in live mode (Alex: "Are you pre-rendering it? Or
-are you running the shader? Because I see tons of things that aren't being processed by the shader, despite me telling
-you to just use the shader"). Exceptions: the footer printer art (pre-baked at Alex's request) and the paper texture
-used as a shader input.
+In live print mode every visible part of a page SHALL be drawn by the print shader, colour media included; no raw
+colour layer, unprinted element or pre-rendered print file SHALL show (Alex: "just use the shader"). Exceptions: the
+footer printer art and the paper texture used as a shader input.
 
 #### Scenario: Scrolling a case study with print on
 - **WHEN** a visitor scrolls `/case/emails` or `/case/cache` in live print mode
