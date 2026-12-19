@@ -12,9 +12,7 @@ Transferring all that content manually between platforms came with unavoidable o
 
 Developers felt like they were treading water. The turnover was close to unsustainable, and it forced us to defer other priorities.
 
-FIGURE (Heavy email calendar in Notion | A typical week of emails, each 1-2 hours of active work. Tracked manually in Notion.)
-
-
+<!-- Notion calendar figure disabled for now -->
 
 Everyone trusted this process, though. QA reviews on each step kept most mistakes from production. Each platform had a mature library of content and the organization was well-integrated into many of their features.
 
