@@ -64,7 +64,7 @@ A routine email: about 1 hour 45 minutes of active work, plus 1 hour 50 minutes 
 
 Every developer I talked to had the same reaction: this felt like work a machine could be doing.
 
-# Turning Manual to Automagically
+# Crafting a Wizard
 
 I went step-by-step through the process. For each stage, I identified opportunities for automation that would keep the overall process and role of the developer intact.
 
