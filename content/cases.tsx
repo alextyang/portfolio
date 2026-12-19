@@ -30,7 +30,7 @@ export const caseStudies: readonly CaseStudy[] = [
 
         // For preview cards
         previewTitle: "Content Operations App",
-        previewSubtitle: "Cut hands-on email production by 75% for a team sending roughly 5 million messages a month.",
+        previewSubtitle: "Cut email production time by 75% for a team designing at least 100 emails per month.",
 
         primaryField: "Fullstack",
         fieldTags: ["Backend", "Frontend Integration"],
