@@ -47,9 +47,10 @@
   context loss, or on sustained slow video draws (>50 ms for 10 consecutive frames after warm-up,
   ignoring resizes), print turns itself off and the switch is disabled with the reason from
   `usePrintDisableReason()` in `printMode.ts` (default `"Print mode needs hardware graphics"`). The
-  printer images carry no `data-ink` key and are never re-printed; footer text labels keep
-  `footer-print-off`, `footer-print-on`, and `footer-print-note` `data-ink` keys for a later re-bake
-  (the `footer-copyright` key and rule are removed). On mobile (`<640px`) in prebaked print video
+  printer images carry no `data-ink` key and are never re-printed; `footer-print-on` is baked in both
+  `components/print/atoms.css` and `components/print/atoms-home.css` for `?print=baked` (while
+  `footer-print-off` only renders in plain mode with no atoms, and `footer-print-note` only renders
+  if hardware WebGL is unavailable; the `footer-copyright` key and rule are removed). On mobile (`<640px`) in prebaked print video
   mode, `.site-footer::before` continues the `64%` white frosted tint beneath the `z-index: 2`
   halftone/paper overlays because `HomePageClient` clips `[data-print-glass]` to
   `#page-content-container`.
@@ -199,9 +200,16 @@
 - The staged atom host is the default `https://assets.alexya.ng/print`. Set `PRINT_ATOM_BASE`
   explicitly empty for proof-only or to the same staged base for both build and start. Use HTTPS
   or loopback, immutable WebPs and anonymous CORS. A server canary gates activation; a background
-  worker checks each requested content address before CSS uses it. The Chrome Metal Phase 4 stage
-  has 4,670 WebPs (47,501,464 bytes). Stage only files listed in `out/print-atoms/stage.json` and
-  verify before deploying. WebKit GPU qualification and Phase 3's separate scroll budget remain open.
+  worker checks each requested content address before CSS uses it. The print-toggle Phase 5 Chrome
+  stage has **4,081 WebPs (71,240,636 bytes, 176 keys, 982 interactive / 23,203,834 bytes)**; 839
+  missing delta WebPs (21,084,786 bytes) were staged additively to Oracle `/srv/portfolio-assets/print/`
+  (19,470 files / 419M total, 0 missing from `stage.json`, HTTP 200 + `access-control-allow-origin: *`
+  verified). All plain, `?print=baked`, and `?print=on` Chromium checks passed on desktop (`1440×900`)
+  and phone (`390×844`) with 0 404s, 0 mismatches, 0 unprinted items, and 0 ink-only leaks (headless
+  WebKit timed out on `page.evaluate` during `/case/emails?print=baked`). See
+  [docs/reports/print-toggle-phase5-baked.md](docs/reports/print-toggle-phase5-baked.md). Stage only
+  files listed in `out/print-atoms/stage.json` and verify before deploying. WebKit GPU qualification
+  and Phase 3's separate scroll budget remain open.
 - Video mode is the homepage default (`/`, `/?p=video`, and legacy `?p=about`); Resume and Contact
   retain their own panels without video. Below 640px, a `100svh - 56px` spacer precedes the clipped
   frosted panel. New visits and client navigation home enter with 28px of video above the panel;
@@ -286,8 +294,7 @@
   they read left-to-right. Print mode (`html[data-print]`, both live and prebaked) excludes all
   plain-mode chart rules and remains ink-only. All six Emails Results chart sections now carry
   stat-led `##` subheaders in `content/emails/content.tsx` (printed live via auto-generated
-  `data-ink` keys; prebaked `?print=baked` shows the five new/updated headings in `--proof` DOM
-  proof until the next `npm run bake:print`). In plain mode (`html:not([data-print])`), the Emails
+  `data-ink` keys and baked in `?print=baked`). In plain mode (`html:not([data-print])`), the Emails
   carousel side controls (`.case-carousel-edge`) render as compact sticky floating pill buttons
   beside the slide (`Stage N →` / `← Stage N` on desktop, `44×44px` circular arrow buttons below
   `960px`) instead of full-height bordered edge strips, while print mode keeps the original
@@ -295,8 +302,7 @@
   `role="tablist"` row at the top (`Stage 1` / `Stage 2` / `Stage 3`, with muted stage subtitles
   beneath on `>= 640px` and `Stage N` only on phones) styled after `SegmentedContent` with
   `.ink-tab` / `data-ink` tags (printed live in `?print=on` including active tab rules/wash via
-  `FramePrinter`; prebaked `?print=baked` shows them in `--proof` DOM ink until the next
-  `npm run bake:print`). See
+  `FramePrinter`, and baked in `?print=baked`). See
   [docs/reports/2026-12-19-plain-mode-charts.md](docs/reports/2026-12-19-plain-mode-charts.md).
 - Case-study figures use the original local PNGs. Click or tap a screenshot to inspect it at native
   size within its printed frame; drag or use arrow keys to pan, tap again or press Escape to reset.
@@ -333,7 +339,7 @@
   line beneath the collage (`components/media/videoGroupControls.tsx`) that plays/pauses all six
   together (`Pause all` / `Play all`), follows the longest recording (`eta-demo-html-editor.mp4`,
   ~0:30) for elapsed/total/seek while wrapping shorter loops modulo duration, pauses off-screen,
-  and lists all six video IDs in `aria-controls` (live print renders the disclosure toggle,
-  revealed collage, and `video-Play-all`/`video-Pause-all`; prebaked `?print=baked` shows those
-  new labels in `--proof` DOM ink until the next `npm run bake:print`).
+  and lists all six video IDs in `aria-controls` (both live `?print=on` and prebaked `?print=baked`
+  cover the disclosure toggle, revealed collage captions, and `video-Play-all`/`video-Pause-all`;
+  `scripts/bake-print.mjs` opens collapsed disclosures before collecting atoms).
 - `tsconfig.json` excludes the nested `iot-demo/` repository so its work never breaks the type check.

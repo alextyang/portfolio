@@ -76,7 +76,16 @@ async function collect(browser, origin, route) {
     await page.evaluate(async () => {
         for (const el of document.querySelectorAll("[data-print-poster] img")) el.loading = "eager";
         await Promise.all([...document.fonts].map(f => f.load()));
+        const toggles = [...document.querySelectorAll(".case-disclosure-toggle[aria-expanded='false']")];
+        for (const toggle of toggles) { toggle.click(); toggle.blur(); }
     });
+    if (await page.locator(".case-disclosure").count()) {
+        await page.waitForFunction(
+            () => document.querySelectorAll(".case-disclosure:not(.is-settled)").length === 0,
+            null,
+            { timeout: 5000 },
+        );
+    }
     const session = chrome ? await page.context().newCDPSession(page) : null;
     if (session) {
         await session.send("DOM.enable");
@@ -177,7 +186,10 @@ function generate(plates) {
                 }).join(",");
             }
             entries.push(entry);
-            rule(sheet, width, `data-ink="${key}"`, body);
+            // app/page.tsx imports only atoms-home.css (not atoms.css), so mirror
+            // shared keys used by the homepage (e.g. footer-print-on) into home.
+            const targets = sheet === "common" && memberships.has("home") ? ["common", "home"] : [sheet];
+            for (const target of targets) rule(target, width, `data-ink="${key}"`, body);
         }
     }
     for (const [src, { tone, slides }] of Object.entries(plates)) {
