@@ -29,7 +29,7 @@
 - [x] **T-09**: Homepage poster glyph shader (Alex): restore GlyphImageHoverNoiseMesh on the homepage posters in plain mode, printed live underneath the print shader in print mode (`status=verified | role=implementer | sha=5a147dcbac | verification=reconciled | worker=w-02e032a9`)
   - spec_refs: product/spec.md#homepage-poster-glyph-shader
   - allow_paths: components/**, AGENTS.md, STATE.md, docs/reports/**
-- [ ] **T-10**: Glyph shader plain-only and smooth print/page transitions (Alex): no glyph in print mode; crossfade print toggle and page navigation (`status=pending | role=implementer`)
+- [ ] **T-10**: Glyph shader plain-only and smooth print/page transitions (Alex): no glyph in print mode; crossfade print toggle and page navigation (`status=in_progress | role=implementer | worker=w-17aad705`)
   - spec_refs: product/spec.md#smooth-transitions, product/spec.md#homepage-poster-glyph-shader
   - allow_paths: components/**, app/layout.tsx, app/template.tsx, STATE.md, docs/reports/**, AGENTS.md
 - [ ] **T-11**: Plain-mode type and tone (Alex): undo print-motivated weight/darkness increases outside print mode (`status=in_progress | role=implementer | worker=w-b24cd167`)
@@ -44,7 +44,7 @@
 - [ ] **T-14**: Plain-mode lines (Alex): remove lines added or made solid for print mode, outside print mode (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, app/**/*.tsx, components/**, content/**, STATE.md, docs/reports/**
-- [ ] **T-15**: Plain-mode charts (Alex): contemporary, sleek, readable chart style with meaningful colour outside print mode; stat-led subheader for each Emails results chart section in both modes (`status=pending | role=implementer`)
+- [ ] **T-15**: Plain-mode charts (Alex): contemporary, sleek, readable chart style with meaningful colour outside print mode; stat-led subheader for each Emails results chart section in both modes (`status=in_progress | role=implementer | worker=w-da88ae38`)
   - spec_refs: product/spec.md#plain-mode-charts, product/spec.md#stat-subheaders-for-results-charts
   - allow_paths: app/globals.css, content/**, components/**, STATE.md, docs/reports/**
 - [ ] **T-16**: One video control for the Emails tool collage (Alex): a single play/pause and seek line under the whole collage, in both modes, instead of one per video (`status=pending | role=implementer`)
@@ -87,5 +87,8 @@
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, app/**/*.tsx, STATE.md
 - [ ] **T-29**: Emails title 'Automating Email Production' on the homepage card too; case subtitle = the new summary plus 'while keeping the team's editing tools and final QA review intact' (Alex) (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: content/**, app/**/*.tsx, STATE.md
+- [ ] **T-30**: Cache case renamed 'Dynamic Data in Static Sites' on both pages; preview summary and case subtitle set to Alex's short and long wording (Alex) (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, app/**/*.tsx, STATE.md

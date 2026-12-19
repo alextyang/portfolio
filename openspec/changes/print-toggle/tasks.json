@@ -296,11 +296,12 @@
     "T-09"
    ],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
+   "status": "in_progress",
+   "worker_id": "w-17aad705",
    "verified_sha": null,
    "verified_by": null,
-   "blocked_reason": null
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:15:06.925524Z"
   },
   {
    "id": "T-11",
@@ -331,7 +332,7 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:01:29.351998Z"
+   "updated_at": "2026-12-19T08:10:48.729649Z"
   },
   {
    "id": "T-12",
@@ -446,11 +447,12 @@
     "T-04"
    ],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
+   "status": "in_progress",
+   "worker_id": "w-da88ae38",
    "verified_sha": null,
    "verified_by": null,
-   "blocked_reason": null
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:18:01.968536Z"
   },
   {
    "id": "T-16",
@@ -615,7 +617,7 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:09:50.888494Z"
+   "updated_at": "2026-12-19T08:26:34.447411Z"
   },
   {
    "id": "T-22",
@@ -825,7 +827,34 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-30",
+   "title": "Cache case renamed 'Dynamic Data in Static Sites' on both pages; preview summary and case subtitle set to Alex's short and long wording (Alex)",
+   "spec_refs": [
+    "product/spec.md#plain-mode-type-and-tone"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "content/**",
+    "app/**/*.tsx",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-29"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797667798.36
+ "updated_at": 1797668942.754
 }
