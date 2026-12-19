@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Risograph Printer Illustration — Contact Sheet (T-02)</title>
+  <style>
+    :root {
+      --paper: rgb(237, 238, 242);
+      --ink: rgb(10, 10, 10);
+      --ink-blue: rgb(45, 56, 138);
+      --rule: rgb(215, 215, 215);
+      --muted: rgba(10, 10, 10, 0.62);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 40px 32px 72px;
+      background: #fafafa;
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+      line-height: 1.45;
+    }
+
+    header {
+      max-width: 1120px;
+      margin: 0 auto 36px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    header h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    header p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      vertical-align: -1px;
+      margin: 0 4px 0 2px;
+      border: 1px solid rgba(0, 0, 0, 0.2);
+    }
+
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      gap: 44px;
+    }
+
+    section {
+      display: grid;
+      gap: 14px;
+    }
+
+    .variant-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px 20px;
+    }
+
+    .variant-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .variant-head span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .surfaces {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    @media (max-width: 1080px) {
+      .surfaces {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .surface {
+      padding: 24px 24px 28px;
+      border: 1px solid var(--rule);
+      display: grid;
+      gap: 24px;
+    }
+
+    .surface--white {
+      background: #ffffff;
+    }
+
+    .surface--paper {
+      background: var(--paper);
+    }
+
+    .surface-label {
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .specimen {
+      display: grid;
+      gap: 8px;
+      justify-items: start;
+    }
+
+    .specimen-meta {
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .frame {
+      display: block;
+      outline: 1px dashed rgba(10, 10, 10, 0.12);
+      outline-offset: 0;
+    }
+
+    .frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .w-480 {
+      width: 480px;
+      max-width: 100%;
+    }
+
+    .w-240 {
+      width: 240px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Risograph Printer Switch — Three Variants (T-02)</h1>
+    <p>
+      Swiss-modernist outline &middot; 320&times;160 viewBox &middot; 1.5&nbsp;px non-scaling stroke &middot;
+      Accent <span class="swatch" style="background: rgb(45, 56, 138)"></span><code>rgb(45, 56, 138)</code> &middot;
+      Surfaces: white <span class="swatch" style="background: #ffffff"></span> and paper <span class="swatch" style="background: rgb(237, 238, 242)"></span><code>rgb(237, 238, 242)</code>
+    </p>
+  </header>
+
+  <main>
+    <section>
+      <div class="variant-head">
+        <h2>Variant A — Side Elevation</h2>
+        <span>Minimal orthographic reading &middot; ink-blue stencil drum</span>
+      </div>
+      <div class="surfaces">
+        <div class="surface surface--white">
+          <div class="surface-label">White — #ffffff</div>
+          <div class="specimen">
+            <div class="specimen-meta">480 px (desktop)</div>
+            <div class="frame w-480"><img src="./printer-a.svg" alt="Variant A at 480px on white" /></div>
+          </div>
+          <div class="specimen">
+            <div class="specimen-meta">240 px (phone)</div>
+            <div class="frame w-240"><img src="./printer-a.svg" alt="Variant A at 240px on white" /></div>
+          </div>
+        </div>
+        <div class="surface surface--paper">
+          <div class="surface-label">Paper — rgb(237, 238, 242)</div>
+          <div class="specimen">
+            <div class="specimen-meta">480 px (desktop)</div>
+            <div class="frame w-480"><img src="./printer-a.svg" alt="Variant A at 480px on paper" /></div>
+          </div>
+          <div class="specimen">
+            <div class="specimen-meta">240 px (phone)</div>
+            <div class="frame w-240"><img src="./printer-a.svg" alt="Variant A at 240px on paper" /></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="variant-head">
+        <h2>Variant B — 30&deg; Axonometric</h2>
+        <span>Orthographic 30&deg; outline isometric &middot; ink-blue printed sheet</span>
+      </div>
+      <div class="surfaces">
+        <div class="surface surface--white">
+          <div class="surface-label">White — #ffffff</div>
+          <div class="specimen">
+            <div class="specimen-meta">480 px (desktop)</div>
+            <div class="frame w-480"><img src="./printer-b.svg" alt="Variant B at 480px on white" /></div>
+          </div>
+          <div class="specimen">
+            <div class="specimen-meta">240 px (phone)</div>
+            <div class="frame w-240"><img src="./printer-b.svg" alt="Variant B at 240px on white" /></div>
+          </div>
+        </div>
+        <div class="surface surface--paper">
+          <div class="surface-label">Paper — rgb(237, 238, 242)</div>
+          <div class="specimen">
+            <div class="specimen-meta">480 px (desktop)</div>
+            <div class="frame w-480"><img src="./printer-b.svg" alt="Variant B at 480px on paper" /></div>
+          </div>
+          <div class="specimen">
+            <div class="specimen-meta">240 px (phone)</div>
+            <div class="frame w-240"><img src="./printer-b.svg" alt="Variant B at 240px on paper" /></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="variant-head">
+        <h2>Variant C — Side Elevation with Paper Path</h2>
+        <span>Side elevation plus dotted ink-blue paper path around the drum</span>
+      </div>
+      <div class="surfaces">
+        <div class="surface surface--white">
+          <div class="surface-label">White — #ffffff</div>
+          <div class="specimen">
+            <div class="specimen-meta">480 px (desktop)</div>
+            <div class="frame w-480"><img src="./printer-c.svg" alt="Variant C at 480px on white" /></div>
+          </div>
+          <div class="specimen">
+            <div class="specimen-meta">240 px (phone)</div>
+            <div class="frame w-240"><img src="./printer-c.svg" alt="Variant C at 240px on white" /></div>
+          </div>
+        </div>
+        <div class="surface surface--paper">
+          <div class="surface-label">Paper — rgb(237, 238, 242)</div>
+          <div class="specimen">
+            <div class="specimen-meta">480 px (desktop)</div>
+            <div class="frame w-480"><img src="./printer-c.svg" alt="Variant C at 480px on paper" /></div>
+          </div>
+          <div class="specimen">
+            <div class="specimen-meta">240 px (phone)</div>
+            <div class="frame w-240"><img src="./printer-c.svg" alt="Variant C at 240px on paper" /></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
