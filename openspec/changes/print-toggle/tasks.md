@@ -62,16 +62,16 @@
 - [ ] **T-20**: More space above first- and second-level headings (Alex), both modes (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: app/globals.css, STATE.md, docs/reports/**
-- [ ] **T-21**: Rename the Emails section 'Turning Manual to Automagically' to 'Crafting a Wizard' (Alex) (`status=in_progress | role=implementer | worker=w-896aa7ba`)
+- [x] **T-21**: Rename the Emails section 'Turning Manual to Automagically' to 'Crafting a Wizard' (Alex) (`status=verified | role=implementer | sha=a4ac00428a | verification=reconciled | worker=w-896aa7ba`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, components/**, STATE.md
-- [ ] **T-22**: Remove the 'Changed comparison-table copy' section from the Cache case study (Alex) (`status=pending | role=implementer`)
+- [x] **T-22**: Remove the 'Changed comparison-table copy' section from the Cache case study (Alex) (`status=verified | role=implementer | sha=79e7d59ed0 | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, STATE.md
-- [ ] **T-23**: Rename the Emails carousel pages to Stage 1-3: Machine-readable operations; Machine-fillable email designs; Machine does the publishing (mostly) (Alex) (`status=pending | role=implementer`)
+- [x] **T-23**: Rename the Emails carousel pages to Stage 1-3: Machine-readable operations; Machine-fillable email designs; Machine does the publishing (mostly) (Alex) (`status=verified | role=implementer | sha=2cfc88a0e3 | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, components/**, STATE.md
-- [ ] **T-24**: Remove the intro paragraph under the Emails 'Crafting a Wizard' heading (Alex) (`status=pending | role=implementer`)
+- [x] **T-24**: Remove the intro paragraph under the Emails 'Crafting a Wizard' heading (Alex) (`status=verified | role=implementer | sha=b9372476cf | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, STATE.md
 - [ ] **T-25**: Calmer spacing in the Emails Results section (Alex), both modes (`status=pending | role=implementer`)
@@ -80,15 +80,15 @@
 - [ ] **T-26**: Emails tool collage behind a collapsed disclosure (Alex), both modes; videos load only when opened (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#smooth-transitions
   - allow_paths: content/**, components/**, app/globals.css, STATE.md, docs/reports/**
-- [ ] **T-27**: Disable the Emails Notion calendar figure (Alex), all modes (`status=pending | role=implementer`)
+- [x] **T-27**: Disable the Emails Notion calendar figure (Alex), all modes (`status=verified | role=implementer | sha=ced8045ac0 | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, STATE.md
-- [ ] **T-28**: Reword the Emails case summary: 'Cut email production time by 75% for a team designing at least 100 emails per month.' (Alex) (`status=pending | role=implementer`)
+- [x] **T-28**: Reword the Emails case summary: 'Cut email production time by 75% for a team designing at least 100 emails per month.' (Alex) (`status=verified | role=implementer | sha=79470d3bcc | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, app/**/*.tsx, STATE.md
-- [ ] **T-29**: Emails title 'Automating Email Production' on the homepage card too; case subtitle = the new summary plus 'while keeping the team's editing tools and final QA review intact' (Alex) (`status=pending | role=implementer`)
+- [x] **T-29**: Emails title 'Automating Email Production' on the homepage card too; case subtitle = the new summary plus 'while keeping the team's editing tools and final QA review intact' (Alex) (`status=verified | role=implementer | sha=27fd9d84cf | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, app/**/*.tsx, STATE.md
-- [ ] **T-30**: Cache case renamed 'Dynamic Data in Static Sites' on both pages; preview summary and case subtitle set to Alex's short and long wording (Alex) (`status=pending | role=implementer`)
+- [x] **T-30**: Cache case renamed 'Dynamic Data in Static Sites' on both pages; preview summary and case subtitle set to Alex's short and long wording (Alex) (`status=verified | role=implementer | sha=43686aba1d | verification=reconciled`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, app/**/*.tsx, STATE.md

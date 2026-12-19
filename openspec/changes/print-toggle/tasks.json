@@ -332,7 +332,7 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:10:48.729649Z"
+   "updated_at": "2026-12-19T08:43:26.854082Z"
   },
   {
    "id": "T-12",
@@ -452,7 +452,7 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:18:01.968536Z"
+   "updated_at": "2026-12-19T08:48:25.529093Z"
   },
   {
    "id": "T-16",
@@ -612,12 +612,14 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "in_progress",
+   "status": "verified",
    "worker_id": "w-896aa7ba",
-   "verified_sha": null,
-   "verified_by": null,
+   "verified_sha": "a4ac00428a9fd2be08d474fbdeefa0530f370960",
+   "verified_by": "ops spec reconcile",
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:26:34.447411Z"
+   "updated_at": "2026-12-19T08:47:28.747724Z",
+   "verified_at": "2026-12-19T08:47:28.747724Z",
+   "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
   },
   {
    "id": "T-22",
@@ -637,11 +639,14 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "79e7d59ed047a55ee308a1d913a0460c81a06d3b",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:47:31.918279Z",
+   "verified_at": "2026-12-19T08:47:31.918279Z",
+   "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
   },
   {
    "id": "T-23",
@@ -662,11 +667,14 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "2cfc88a0e3568d2aa159529e1a3bd23c21c289ac",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:47:33.384300Z",
+   "verified_at": "2026-12-19T08:47:33.384300Z",
+   "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
   },
   {
    "id": "T-24",
@@ -688,11 +696,14 @@
     "T-21"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "b9372476cf6ac4c07643705769dfa99fa28e3308",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:47:37.120366Z",
+   "verified_at": "2026-12-19T08:47:37.120366Z",
+   "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
   },
   {
    "id": "T-25",
@@ -770,11 +781,14 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "ced8045ac09d0f9c85fc7be9e6aa8f32a0dce530",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:47:40.872723Z",
+   "verified_at": "2026-12-19T08:47:40.872723Z",
+   "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
   },
   {
    "id": "T-28",
@@ -795,11 +809,14 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "79470d3bcc21f52f372ee371ecae9a244f09aa8a",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:47:46.139013Z",
+   "verified_at": "2026-12-19T08:47:46.139013Z",
+   "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
   },
   {
    "id": "T-29",
@@ -822,11 +839,14 @@
     "T-28"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "27fd9d84cf5221368041b913fb7d6a3c2c40ae98",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:47:52.321464Z",
+   "verified_at": "2026-12-19T08:47:52.321464Z",
+   "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
   },
   {
    "id": "T-30",
@@ -849,12 +869,15 @@
     "T-29"
    ],
    "review_required": true,
-   "status": "pending",
+   "status": "verified",
    "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "verified_sha": "43686aba1dd4660fb96a63ffe7a642c6805dfddd",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-19T08:47:54.696031Z",
+   "verified_at": "2026-12-19T08:47:54.696031Z",
+   "reconciled_reason": "Merged to main and live in Production deploy 8684370964; copy confirmed on alexya.ng and in local WebKit"
   }
  ],
- "updated_at": 1797668942.754
+ "updated_at": 1797670140.131
 }
