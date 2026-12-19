@@ -1022,7 +1022,9 @@ export class PrintLayers {
         const canvas = document.createElement("canvas");
         canvas.dataset.printStill = "";
         if (document.documentElement.hasAttribute("data-vt-preparing")) canvas.dataset.inkInstant = "1";
-        canvas.style.borderRadius = getComputedStyle(source).borderTopLeftRadius;
+        const radius = getComputedStyle(source).borderTopLeftRadius;
+        canvas.style.borderRadius = radius;
+        canvas.style.clipPath = `inset(0 round ${radius})`;
         place(canvas, rect, RASTER);
         const ok = this.gpu.draw({ layers: [{ source: image, rect }], rect, dpr: RASTER, figures }, canvas);
         entry.printing = false;
@@ -1088,7 +1090,9 @@ export class PrintLayers {
         if (!layer) return;
         const canvas = document.createElement("canvas");
         canvas.dataset.printLive = "poster";
-        canvas.style.borderRadius = (layer.radius ?? 0) + "px";
+        const r = layer.radius ?? 0;
+        canvas.style.borderRadius = r ? r + "px" : "";
+        canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
         place(canvas, rect, RASTER);
         const ok = this.gpu.draw({
             layers: [{ ...layer, rect }], rect, dpr: RASTER,
@@ -1204,6 +1208,9 @@ export class PrintLayers {
             }
             const position = fixed ? new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height) : rect;
             place(canvas, position, d, fixed);
+            const r = video?.radius ?? 0;
+            canvas.style.borderRadius = r ? `${r}px` : "";
+            canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
             const sample = pad(rect, 12 / d);
             const ok = this.gpu.draw({
                 layers: inputs.filter(input => intersect(input.rect, sample)),

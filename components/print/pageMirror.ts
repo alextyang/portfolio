@@ -138,9 +138,9 @@ export class PageMirror {
         return this.canvas;
     }
 
-    private roundedPath(rect: DOMRect, style: CSSStyleDeclaration) {
-        const radius = (value: string) => value.endsWith("%")
-            ? Math.min(rect.width, rect.height) * number(value) / 100 : number(value);
+    private roundedPath(rect: DOMRect, style: CSSStyleDeclaration, inset = 0) {
+        const radius = (value: string) => Math.max(0, (value.endsWith("%")
+            ? Math.min(rect.width, rect.height) * number(value) / 100 : number(value)) - inset);
         this.ctx.beginPath();
         this.ctx.roundRect(rect.x, rect.y, rect.width, rect.height, [
             radius(style.borderTopLeftRadius), radius(style.borderTopRightRadius),
@@ -328,7 +328,7 @@ export class PageMirror {
         if (!image) return;
         if (media) {
             const rect = new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height);
-            const radius = number(style.borderTopLeftRadius);
+            const radius = Math.max(0, number(style.borderTopLeftRadius) - left);
             const native = baked && figure ? this.native?.still(figure, baked, rect, radius) : false;
             media.push({ rect, radius, baked, native, tone: baked || filtersApply() ? 0 : figureTone(tone) });
             // The CSS keyline already surrounds this frame. Never reconstruct
@@ -380,7 +380,7 @@ export class PageMirror {
         const [px = "50%", py = "50%"] = still ? ["50%", "0%"] : style.objectPosition.split(" ");
         const offset = (value: string, space: number) => value.endsWith("%") ? number(value) / 100 * space : number(value);
         ctx.save();
-        this.roundedPath(rect, style);
+        this.roundedPath(rect, style, still ? 0 : number(style.borderLeftWidth) + number(style.paddingLeft));
         ctx.clip();
         if (tone) {
             // Paper: 1.125x - 0.125, so white stays white and pale strokes

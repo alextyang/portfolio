@@ -79,7 +79,9 @@ void main() {
     vec2 p = uOutput + vec2(gl_FragCoord.x, -gl_FragCoord.y);
     vec2 halfSize = uBox.zw * 0.5;
     vec2 corner = max(abs(p - uBox.xy - halfSize) - halfSize + uRadius, 0.0);
-    if (dot(corner, corner) > uRadius * uRadius) discard;
+    float cornerDist = length(corner) - uRadius;
+    float cornerAlpha = uRadius > 0.0 ? clamp(0.5 - cornerDist, 0.0, 1.0) : 1.0;
+    if (cornerAlpha <= 0.0) discard;
 #ifdef RISO_READ
     float coverage = (1.0 - texture2D(uSrc, (p - uSource.xy) / uSource.zw).r) * 1.04;
 #else
@@ -142,7 +144,7 @@ void main() {
     float gain = paperGrain(g, floor(p / 0.5), fbm(g * 0.07));
 #endif
     vec3 col = uPaper * mix(1.0, gain, 0.75) * pow(uInk, vec3(coverage));
-    gl_FragColor = vec4(encode(col), 1.0);
+    gl_FragColor = vec4(encode(col) * cornerAlpha, cornerAlpha);
 #endif
 }
 `;

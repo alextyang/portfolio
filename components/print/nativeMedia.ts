@@ -6,7 +6,7 @@ const files: Record<string, Record<string, Recording>> = caseFiles;
 const lastPosition = new WeakMap<HTMLElement, string>();
 function position(frame: HTMLElement, box: DOMRect, radius: number, grid = 2) {
     const x = Math.round(box.x * grid) / grid, y = Math.round(box.y * grid) / grid;
-    const width = Math.round(box.width * 2) / 2, height = Math.round(box.height * 2) / 2;
+    const width = Math.round(box.width * grid) / grid, height = Math.round(box.height * grid) / grid;
     const key = `${x},${y},${width},${height},${radius}`;
     if (lastPosition.get(frame) === key) return;
     lastPosition.set(frame, key);

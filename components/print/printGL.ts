@@ -21,12 +21,14 @@ const composite = /* glsl */ `
     uniform vec2 uSize;
     uniform float uRadius;
     uniform float uOpacity;
+    uniform float uDpr;
     uniform vec4 uWindow;
     void main() {
         vec2 p = (vUv - uWindow.xy) / uWindow.zw;
         vec2 d = max(abs(p - 0.5) * uSize - (uSize * 0.5 - uRadius), 0.0);
-        if (dot(d, d) > uRadius * uRadius) discard;
-        gl_FragColor = texture2D(uTexture, uCrop.xy + vUv * uCrop.zw) * uOpacity;
+        float mask = uRadius > 0.0 ? clamp(0.5 - (length(d) - uRadius) * uDpr, 0.0, 1.0) : 1.0;
+        if (mask <= 0.0) discard;
+        gl_FragColor = texture2D(uTexture, uCrop.xy + vUv * uCrop.zw) * (uOpacity * mask);
     }
 `;
 // Separable gaussian, sigma 4 texels: 25 taps one texel apart reach 3 sigma.
@@ -309,14 +311,16 @@ export class PrintGL {
         }
         gl.uniform2f(ink.uniform("uOutput"), x, y + height);
         gl.uniform1f(ink.uniform("uRadius"), radius * d);
+        gl.enable(gl.BLEND);
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(x0 - x, y + height - y1, x1 - x0, y1 - y0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         gl.disable(gl.SCISSOR_TEST);
+        gl.disable(gl.BLEND);
         return uploaded;
     }
 
-    private compose(layers: Layer[], left: number, top: number, w: number, h: number) {
+    private compose(layers: Layer[], left: number, top: number, w: number, h: number, dpr = 1) {
         const { gl } = this;
         const u = this.passes[0].uniform;
         for (const { texture, rect, opacity = 1, radius = 0, crop, window, size } of layers) {
@@ -327,6 +331,7 @@ export class PrintGL {
             gl.uniform2f(u("uSize"), size?.[0] ?? rect.width, size?.[1] ?? rect.height);
             gl.uniform1f(u("uRadius"), radius);
             gl.uniform1f(u("uOpacity"), opacity);
+            gl.uniform1f(u("uDpr"), dpr);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
     }
@@ -356,7 +361,7 @@ export class PrintGL {
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND);
         gl.useProgram(this.passes[0].handle);
-        this.compose(sources, area.x, area.y, area.width, area.height);
+        this.compose(sources, area.x, area.y, area.width, area.height, 4 / sigma);
         gl.disable(gl.BLEND);
         const blur = this.passes[5];
         gl.useProgram(blur.handle);
@@ -403,7 +408,7 @@ export class PrintGL {
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND);
         gl.useProgram(compose.handle);
-        this.compose(layers, left, top, w, h);
+        this.compose(layers, left, top, w, h, dpr);
         gl.disable(gl.BLEND);
 
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.plate, 0);

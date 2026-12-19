@@ -301,6 +301,12 @@ html[data-print] .case-rule {
   touch-action: none;
 }
 
+/* Hide the resting screenshot under the zoomed window so its antialiased
+   corner cannot bleed a ghost arc around the rounded zoom crop. */
+html:not([data-print]) .case-image[aria-pressed="true"] img {
+  visibility: hidden;
+}
+
 .case-image[aria-pressed="true"]:active {
   cursor: grabbing;
 }
@@ -315,11 +321,18 @@ html[data-print] .case-rule {
   border-radius: var(--case-radius);
 }
 
-/* Live video bounds round out to whole mirror pixels. Leave one at
-   2× so the moving plane never paints over its printed frame. */
+/* Clip every video wrapper on every engine (WebKit can leak square
+   corners from a composited <video> unless an ancestor isolates and clips). */
 .case-video {
-  --video-inset: 0.5px;
+  --video-inset: 0px;
   padding: var(--video-inset);
+}
+
+.case-video-colour {
+  border-radius: calc(var(--case-radius) - var(--case-line-width) - var(--video-inset));
+  overflow: hidden;
+  isolation: isolate;
+  clip-path: inset(0 round calc(var(--case-radius) - var(--case-line-width) - var(--video-inset)));
 }
 
 .case-video video {

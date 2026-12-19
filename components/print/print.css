@@ -525,6 +525,7 @@ html[data-print]:not([data-bake-ink]) .case-video-seek:is(:hover, :has(:focus-vi
   position: absolute;
   inset: var(--case-line-width);
   border-radius: calc(var(--case-radius) - var(--case-line-width));
+  clip-path: inset(0 round calc(var(--case-radius) - var(--case-line-width)));
   overflow: clip;
   pointer-events: none;
   isolation: isolate;

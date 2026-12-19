@@ -20,7 +20,7 @@ function placeImage(surface: HTMLElement, source: HTMLImageElement) {
     const style = getComputedStyle(source);
     const inset = parseFloat(style.borderLeftWidth);
     const x = box.x + inset, y = box.y + inset;
-    const radius = parseFloat(style.borderTopLeftRadius) - inset;
+    const radius = Math.max(0, parseFloat(style.borderTopLeftRadius) - inset);
     Object.assign(surface.style, {
         left: x + "px", top: y + "px",
         width: box.width - 2 * inset + "px", height: box.height - 2 * inset + "px",
