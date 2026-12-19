@@ -562,7 +562,34 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-20",
+   "title": "More space above first- and second-level headings (Alex), both modes",
+   "spec_refs": [
+    "product/spec.md#plain-mode-type-and-tone"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/globals.css",
+    "STATE.md",
+    "docs/reports/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-14"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797666952.627
+ "updated_at": 1797666988.396
 }

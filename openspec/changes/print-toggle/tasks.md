@@ -59,3 +59,6 @@
 - [ ] **T-19**: Tabs for the Emails Pages 1-3 carousel (Alex): a tab row at the top of the section in both modes, alongside the side bumpers (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-charts
   - allow_paths: components/**, content/**, app/globals.css, STATE.md, docs/reports/**
+- [ ] **T-20**: More space above first- and second-level headings (Alex), both modes (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: app/globals.css, STATE.md, docs/reports/**

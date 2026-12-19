@@ -169,3 +169,5 @@ both modes share `print.css` rules scoped by `data-print-gl`. After the footer l
   both modes, for now." Not rendered in any mode; code and media kept.
 - **Carousel tabs:** "lets add tabs to the top of the page 1-3 section, instead of only having the side bumpers."
   A tab row in the Cache `SegmentedContent` style at the top of the Emails carousel, both modes; bumpers stay.
+- **Heading space:** "add more space above headers and 2nd headers, in both modes." About 1.5x the current space
+  above `#` and `##` headings, consistent after any block.
