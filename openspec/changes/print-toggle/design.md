@@ -149,3 +149,7 @@ both modes share `print.css` rules scoped by `data-print-gl`. After the footer l
   opt-in tags, and anything that moves or animates reprints while it changes. Screenshots and videos may keep
   pre-made print and colour files (so §5 pre-baking stays allowed for media only); the footer printer art stays
   pre-baked; `?print=baked` stays as the separate kept mode.
+- **Plain-mode posters:** "In non-print mode, remove the white from the poster images, make it transparent. And,
+  instead of a hover bg, do a hover outline. Also, there's an extra gap above the poster info stacks." Plain mode
+  keys the poster white to transparent (glyph shader `keyWhiteToAlpha`, keyed fallback image), the card hover is an
+  outline instead of a filled background, and the poster-to-title gap is tightened. Print mode unchanged.

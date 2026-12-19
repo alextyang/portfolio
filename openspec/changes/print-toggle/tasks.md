@@ -38,3 +38,6 @@
 - [ ] **T-12**: Everything but media through the shader (Alex): in live print mode every visible non-media element (text, rules, icons, arrows, controls, charts, animated figures) is drawn live by the print shader; media may keep pre-made files; no overscroll rubber-band on any page (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#everything-through-the-shader, product/spec.md#no-overscroll-bounce
   - allow_paths: components/**, content/**, app/globals.css, app/layout.tsx, STATE.md, docs/reports/**
+- [ ] **T-13**: Plain-mode posters (Alex): transparent poster white, hover outline instead of hover background, tighter gap above the poster info stack (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: components/**, app/globals.css, STATE.md, docs/reports/**
