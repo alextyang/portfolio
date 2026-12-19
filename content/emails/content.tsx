@@ -152,7 +152,7 @@ The app didn't cause these launches, but it changed who had time for them. Once 
 
 FIGURE (Freed time ledger)
 
-FIGURE (Gallery of side projects)
+<!-- Hidden for now: "Gallery of side projects" in content/emails/figures.tsx -->
 
 # What made the app last
 
