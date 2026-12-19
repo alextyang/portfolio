@@ -52,9 +52,10 @@ const dodgeBuf = Buffer.alloc(W * W * 3);
 const burnBuf = Buffer.alloc(W * W * 3);
 for (let y = 0; y < W; y++) {
     for (let x = 0; x < W; x++) {
-        // Periodic (81, 26) over 256 raster px -> 3.009 raster px = 1.504 CSS px @2x, 17.8 deg.
-        const u = (81 * (x + 0.5) + 26 * (y + 0.5)) / W;
-        const v = (-26 * (x + 0.5) + 81 * (y + 0.5)) / W;
+        // Periodic (65, 21) over 256 raster px -> 3.748 raster px = 1.874 CSS px @2x, 17.9 deg.
+        // A 3-raster-px screen (1.5 CSS px) quantises into strong diagonal beat stripes.
+        const u = (65 * (x + 0.5) + 21 * (y + 0.5)) / W;
+        const v = (-21 * (x + 0.5) + 65 * (y + 0.5)) / W;
         const thr = 0.5 + 0.25 * (Math.cos(2 * Math.PI * u) + Math.cos(2 * Math.PI * v));
         const jitter = (hash12(x + 7, y + 7) - 0.5) * 0.10;
         const targetD = Math.max(0.02, Math.min(0.98, thr + jitter));
@@ -160,9 +161,8 @@ const hoverD = 0.04 + 0.96 * hoverToe; // 0.09462 (grain = 1.0, not bare paper)
 const hoverPlate = new Float32Array(P * P);
 for (let y = 0; y < P; y++) {
     for (let x = 0; x < P; x++) {
-        // Same finer content screen as plate.ts: (162, 52) over 512 -> 3.01 raster px.
-        const u = (162 * (x + 0.5) + 52 * (y + 0.5)) / P;
-        const v = (-52 * (x + 0.5) + 162 * (y + 0.5)) / P;
+        const u = (130 * (x + 0.5) + 42 * (y + 0.5)) / P;
+        const v = (-42 * (x + 0.5) + 130 * (y + 0.5)) / P;
         const threshold = 0.5 + 0.25 * (Math.cos(2 * Math.PI * u) + Math.cos(2 * Math.PI * v));
         const jitter = (hash12(x + 7, y + 7) - 0.5) * 0.12;
         const ink = hoverD + jitter >= threshold ? 1 : 0;

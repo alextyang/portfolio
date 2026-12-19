@@ -14,16 +14,14 @@
   white clamp layers (so Safari never prints black or white splotches), `screen` riso blue
   modulated by `ink-film.webp` (the paper atlas's film mottle applied to the ink), then `multiply`
   `paper-tile.webp`. All tiles come from `scripts/bake-halftone-tiles.mjs`; the screen is 17.9° at
-  1.5 CSS px pitch. The panel (`z-index: 1`, `rgb(255 255 255 / 64%)`, no backdrop blur) sits
+  1.875 CSS px pitch. The panel (`z-index: 1`, `rgb(255 255 255 / 64%)`, no backdrop blur) sits
   under the fixed overlays (`z-index: 2`), so video and panel print on one continuous screen while
   text and posters sit at `z-index: 3`.
   Poster hover shows `hover-tile.webp` as a fixed (viewport-locked) background so its dots and
   grain never move or rescale; the card fades in and its clip-path inset opens from 1% to 0.
-- **Homepage experiment (2026-12-18):** text and column width are 1.25× (`[data-home-page]` in
-  `app/globals.css`: 812px measure, 22.5px body, 27.5px h2, 375px posters; `--home-measure` comes
-  from `scripts/print-widths.mjs`). The rotating intro is word-by-word again: each word fades in
-  on the original 2 s spring and rises 10px, 250 ms apart; a phrase fades out over 450 ms after a
-  3 s hold (`components/media/textFadeIn.tsx`, `.ink-phrases` in `print.css`).
+- **Homepage intro:** the rotating intro is word-by-word: each word fades in on the original 2 s
+  spring and rises 10px, 250 ms apart; a phrase fades out over 450 ms after a 3 s hold
+  (`components/media/textFadeIn.tsx`, `.ink-phrases` in `print.css`).
 - **Universal case media plates & dynamic UI:** `NativeMedia`, `PageMirror.resting()`, and
   `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
   arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.
@@ -122,7 +120,7 @@
   document painting means there is no finite GL reach at viewport edges. Rubber-band scrolling and
   toolbar collapse still need a real iPhone check.
 - At 2× each cell is 0.5 CSS px independent of DPR. Text's 17.6° tint screen repeats every
-  1.5 CSS px (3 cells); its phase is local to each atom and the paper remains document-locked.
+  1.875 CSS px (3.75 cells; a 3-cell pitch quantises into strong diagonal beat stripes); its phase is local to each atom and the paper remains document-locked.
   Atom opacity is quantised to 64 levels (16 made hard-edged blotches in large dark areas; 64 is
   indistinguishable from continuous ink at about half its size). White pinholes in the ink keep
   5% of cells.
