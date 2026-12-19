@@ -615,7 +615,7 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null,
-   "updated_at": "2026-12-19T08:05:11.630564Z"
+   "updated_at": "2026-12-19T08:09:50.888494Z"
   },
   {
    "id": "T-22",
@@ -798,7 +798,34 @@
    "verified_sha": null,
    "verified_by": null,
    "blocked_reason": null
+  },
+  {
+   "id": "T-29",
+   "title": "Emails title 'Automating Email Production' on the homepage card too; case subtitle = the new summary plus 'while keeping the team's editing tools and final QA review intact' (Alex)",
+   "spec_refs": [
+    "product/spec.md#plain-mode-type-and-tone"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "content/**",
+    "app/**/*.tsx",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [
+    "T-28"
+   ],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
   }
  ],
- "updated_at": 1797667712.267
+ "updated_at": 1797667798.36
 }

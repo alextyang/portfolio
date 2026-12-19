@@ -86,3 +86,6 @@
 - [ ] **T-28**: Reword the Emails case summary: 'Cut email production time by 75% for a team designing at least 100 emails per month.' (Alex) (`status=pending | role=implementer`)
   - spec_refs: product/spec.md#plain-mode-type-and-tone
   - allow_paths: content/**, app/**/*.tsx, STATE.md
+- [ ] **T-29**: Emails title 'Automating Email Production' on the homepage card too; case subtitle = the new summary plus 'while keeping the team's editing tools and final QA review intact' (Alex) (`status=pending | role=implementer`)
+  - spec_refs: product/spec.md#plain-mode-type-and-tone
+  - allow_paths: content/**, app/**/*.tsx, STATE.md
