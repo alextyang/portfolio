@@ -108,19 +108,18 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
 [data-print-movie="hidden"] { visibility: hidden }
 
 /* Keep the native player outside the source document's stacking context.
-   Play smooth grayscale footage with ZERO CSS filters on <video> or any
-   ancestor (macOS Safari hardware AVFoundation layers break out of filtered
-   groups), then composite three flat sibling layers on top:
-   1. static halftone/risograph grain (overlay)
-   2. risograph blue ink tint (screen)
-   3. document paper texture (multiply) */
+   Layer order matches the pre-optimization full-page shader:
+     z=0  raw full-bitrate grayscale video (ZERO CSS filters; Safari-safe)
+     z=1  frosted glass panel (backdrop-blur-lg + white/72 blurring raw video)
+     z=2  continuous halftone (color-dodge + color-burn) + riso blue (screen)
+          + speckled document paper (multiply), printing video AND glass together
+     z=3  foreground ink atoms, dividers, and case posters */
 [data-print-movie] {
   pointer-events: none;
   overflow: hidden;
   position: fixed;
   inset: 0;
   z-index: 0;
-  isolation: isolate;
   background: white;
 }
 [data-print-movie] > div:first-child {
@@ -129,40 +128,51 @@ html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%
   z-index: auto;
   background: white;
 }
-[data-print-halftone-dodge] {
-  position: absolute;
+[data-print-movie-stage="hidden"] {
+  display: none;
+}
+[data-print-halftone-dodge],
+[data-print-halftone-burn],
+[data-print-movie-ink],
+[data-print-movie-paper] {
+  position: fixed;
   inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+[data-print-halftone-dodge] {
   background: url("./halftone-dodge.webp") 0 0 / 128px 128px repeat;
   mix-blend-mode: color-dodge;
 }
 [data-print-halftone-burn] {
-  position: absolute;
-  inset: 0;
   background: url("./halftone-burn.webp") 0 0 / 128px 128px repeat;
   mix-blend-mode: color-burn;
 }
 [data-print-movie-ink] {
-  position: absolute;
-  inset: 0;
   background: rgb(45 56 138);
   mix-blend-mode: screen;
 }
 [data-print-movie-paper] {
-  position: absolute;
-  inset: 0;
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
   mix-blend-mode: multiply;
 }
 
-/* On the unified zero-WebGL primary path, Tailwind's backdrop-blur-lg provides
-   native frosted glass (16px blur). Keep zero mix-blend-mode and zero
-   overflow:hidden on this element so Chrome and Safari blur the live video
-   cleanly behind it, while layering transparent-alpha riso paper speckles
-   directly in the background stack so print grain covers the frosted panel. */
+/* Interleave the frosted glass panel (z=1) below the z=2 print overlays and
+   keep the readable foreground (z=3) crisp above them. */
+html[data-print]:not([data-bake-ink]) #page-content-container[data-print-foreground] {
+  z-index: auto;
+}
+html[data-print]:not([data-bake-ink]) [data-print-foreground] > div:first-child {
+  z-index: 1;
+}
 html[data-print]:not([data-bake-ink]) [data-print-foreground] [data-print-glass][data-print-glass] {
-  background:
-    url("./paper-specks.webp") 0 0 / 256px 256px repeat,
-    rgb(237 238 242 / 76%);
+  z-index: 1;
+  background: rgb(255 255 255 / 72%);
+}
+html[data-print]:not([data-bake-ink]) [data-print-foreground] #landing-header-container,
+html[data-print]:not([data-bake-ink]) [data-print-foreground] main {
+  position: relative;
+  z-index: 3;
 }
 
 /* The native keyline surrounds this rounded interior.
@@ -504,6 +514,24 @@ html[data-print]:not([data-bake-ink]) .mantine-Tooltip-tooltip {
   box-shadow: 0 6px 14px rgb(45 56 138 / 16%) !important;
 }
 
+/* Match the pre-optimization full-page shader card hover: CasePoster cards
+   lift cleanly onto a light speckled paper highlight (rgb 229,230,239 after
+   paper specks) without darkening the poster or underlining the caption copy. */
 html[data-print]:not([data-bake-ink]) a[data-print-src]:hover::after {
-  background: rgb(45 56 138 / 6%) !important;
+  background:
+    url("./paper-specks.webp") 0 0 / 256px 256px repeat,
+    rgb(231 232 241 / 92%) !important;
+}
+html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-ink] {
+  text-decoration: none;
+  background-color: transparent !important;
+}
+html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-over]::before {
+  opacity: 1;
+}
+html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-over]::after {
+  opacity: 0;
+}
+html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-print-poster]:not([data-over]) {
+  opacity: 1;
 }

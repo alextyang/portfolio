@@ -13,16 +13,25 @@ const source = "https://assets.alexya.ng/about/about-loop-print-900p-v2.mp4";
 const chapters = [0, 18, 30.767, 44.667, 55.867, 85.867, 101.4, 119.867];
 
 export default function PrintedHomeVideo(props: Omit<ComponentProps<typeof BackgroundVideoLoop>, "source" | "chapterStarts">) {
-    // Body-level sibling below the native foreground. No video frames
-    // pass through WebGL.
+    const stage = props.visible ? "visible" : "hidden";
+    // Layer order on document.body (zero WebGL, zero CSS video filters):
+    //   z=0  raw grayscale video ([data-print-movie])
+    //   z=1  frosted glass panel ([data-print-glass], backdrop-blur-lg + white/72)
+    //   z=2  continuous halftone (dodge + burn) + riso blue (screen) + paper (multiply)
+    //   z=3  foreground printed text atoms & posters (#landing-header-container, main)
+    // Putting the four print overlays ABOVE the frosted glass prints BOTH the video
+    // and the blurred glass panel on one continuous 17.9° risograph screen, matching
+    // the pre-optimization full-page shader.
     return createPortal(
-        <div data-print-movie={props.visible ? "visible" : "hidden"} aria-hidden="true">
-            <BackgroundVideoLoop {...props} chapterStarts={chapters} source={source} />
-            <div data-print-halftone-dodge="" />
-            <div data-print-halftone-burn="" />
-            <div data-print-movie-ink="" />
-            <div data-print-movie-paper="" />
-        </div>,
+        <>
+            <div data-print-movie={stage} aria-hidden="true">
+                <BackgroundVideoLoop {...props} chapterStarts={chapters} source={source} />
+            </div>
+            <div data-print-halftone-dodge="" data-print-movie-stage={stage} aria-hidden="true" />
+            <div data-print-halftone-burn="" data-print-movie-stage={stage} aria-hidden="true" />
+            <div data-print-movie-ink="" data-print-movie-stage={stage} aria-hidden="true" />
+            <div data-print-movie-paper="" data-print-movie-stage={stage} aria-hidden="true" />
+        </>,
         document.body,
     );
 }

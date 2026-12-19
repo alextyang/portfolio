@@ -12,10 +12,13 @@
   Safari-safe blend stack (`color-dodge` inverted `plate.ts` threshold `halftone-dodge.webp` +
   `color-burn` dot-snap `halftone-burn.webp` + `screen` riso blue + `multiply` speckled
   `paper-tile.webp`, baked by `scripts/bake-halftone-tiles.mjs`).
-  The frosted foreground panel uses native CSS `backdrop-blur-lg` (`blur(16px)` via Tailwind on
-  `GlassBackground` under `html[data-print]`) layered with transparent-alpha `paper-specks.webp`
-  and `rgb(237 238 242 / 76%)` (zero `mix-blend-mode` on the glass element so `backdrop-filter`
-  blurs the live video cleanly in both Chrome and Safari).
+  The frosted foreground panel (`z-index: 1`, `backdrop-blur-lg` + `rgb(255 255 255 / 72%)`)
+  blurs the raw grayscale video (`z-index: 0`) BEFORE the four fixed print overlays (`z-index: 2`)
+  composite over both, printing video and frosted glass onto one continuous 17.9° risograph
+  halftone screen while foreground text and posters sit crisply at `z-index: 3` (matching the
+  pre-optimization full-page shader in both Chrome and Safari). Case poster hover matches the
+  pre-optimization shader highlight (lifting cleanly onto speckled light paper without darkening
+  the poster or underlining the caption).
 - **Universal case media plates & dynamic UI:** `NativeMedia`, `PageMirror.resting()`, and
   `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
   arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.
