@@ -198,7 +198,7 @@ class SvgPrinter {
             if (svg.closest(SKIP_ROOT)) continue;
             if (svg.closest("[data-ink], [data-live-ink]")) continue;
             if (!isVisible(svg, svg.dataset.liveSvgReady === "1")) continue;
-            const rect = svg.getBoundingClientRect();
+            const rect = this.unrotatedRect(svg).rect;
             if (rect.width < 2 || rect.height < 2) continue;
             active.add(svg);
             this.ensure(svg, rect);
@@ -221,13 +221,54 @@ class SvgPrinter {
         return parent.parentElement?.matches("[data-ink-action]") ? parent : null;
     }
 
-    private sampleOpacity(svg: SVGSVGElement): { inkOpacity: number; ancestorOpacity: number; bakeWrapper: boolean } {
+    private sampleTone<T>(svg: SVGSVGElement, read: () => T): T {
+        const marked: HTMLElement[] = [];
+        const owner = svg.closest<HTMLElement>("[data-ink-action]");
         const wrapper = this.wrapperForInk(svg);
-        const parent = svg.parentElement;
+        for (const node of [owner, wrapper]) {
+            if (node && !node.hasAttribute("data-ink-sampling-tone")) {
+                node.dataset.inkSamplingTone = "";
+                marked.push(node);
+            }
+        }
         const hadReady = svg.dataset.liveSvgReady;
         if (hadReady !== undefined) delete svg.dataset.liveSvgReady;
+        const hadSvgSampling = svg.hasAttribute("data-ink-sampling-tone");
+        if (!hadSvgSampling) svg.dataset.inkSamplingTone = "";
+        try {
+            return read();
+        } finally {
+            if (!hadSvgSampling) delete svg.dataset.inkSamplingTone;
+            if (hadReady !== undefined) svg.dataset.liveSvgReady = hadReady;
+            for (const node of marked) delete node.dataset.inkSamplingTone;
+        }
+    }
+
+    private unrotatedRect(svg: SVGSVGElement, style = getComputedStyle(svg)): { rect: DOMRect; transform: string } {
+        const bounds = svg.getBoundingClientRect();
+        const tf = style.transform;
+        if (!tf || tf === "none") return { rect: bounds, transform: "" };
+        const bw = Number.parseFloat(style.width);
+        const bh = Number.parseFloat(style.height);
+        if (!(bw > 0 && bh > 0)) return { rect: bounds, transform: tf };
+        const padX = style.boxSizing === "border-box" ? 0
+            : (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) +
+              (Number.parseFloat(style.borderLeftWidth) || 0) + (Number.parseFloat(style.borderRightWidth) || 0);
+        const padY = style.boxSizing === "border-box" ? 0
+            : (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0) +
+              (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
+        const w = bw + padX;
+        const h = bh + padY;
+        const m = new DOMMatrixReadOnly(tf);
+        const cx = bounds.left + bounds.width / 2 - m.m41;
+        const cy = bounds.top + bounds.height / 2 - m.m42;
+        return { rect: new DOMRect(cx - w / 2, cy - h / 2, w, h), transform: tf };
+    }
+
+    private readSvgOpacity(svg: SVGSVGElement): { inkOpacity: number; ancestorOpacity: number; bakeWrapper: boolean } {
+        const wrapper = this.wrapperForInk(svg);
+        const parent = svg.parentElement;
         const selfOp = Number(getComputedStyle(svg).opacity);
-        if (hadReady !== undefined) svg.dataset.liveSvgReady = hadReady;
         const clampedSelf = Number.isFinite(selfOp) ? Math.max(0, Math.min(1, selfOp)) : 1;
         if (!wrapper) {
             return {
@@ -236,10 +277,7 @@ class SvgPrinter {
                 bakeWrapper: false,
             };
         }
-        const hadSampling = wrapper.hasAttribute("data-ink-sampling-opacity");
-        if (!hadSampling) wrapper.dataset.inkSamplingOpacity = "";
         const rawWrap = Number(getComputedStyle(wrapper).opacity);
-        if (!hadSampling) delete wrapper.dataset.inkSamplingOpacity;
         const wrapOp = Number.isFinite(rawWrap) ? Math.max(0, Math.min(1, rawWrap)) : 1;
         const ancestorOpacity = wrapper.parentElement ? getEffectiveOpacity(wrapper.parentElement) : 1;
         return {
@@ -249,8 +287,9 @@ class SvgPrinter {
         };
     }
 
-    private svgKey(svg: SVGSVGElement, w: number, h: number, style: CSSStyleDeclaration, inkOpacity: number) {
-        return `${w}x${h}|${inkOpacity.toFixed(3)}|${style.color}|${style.stroke}|${style.strokeWidth}|${style.strokeLinecap}|${style.strokeLinejoin}|${style.fill}|${svg.innerHTML}`;
+    private svgKey(svg: SVGSVGElement, w: number, h: number, color: string, stroke: string,
+        strokeWidth: string, strokeLinecap: string, strokeLinejoin: string, fill: string, inkOpacity: number) {
+        return `${w}x${h}|${inkOpacity.toFixed(3)}|${color}|${stroke}|${strokeWidth}|${strokeLinecap}|${strokeLinejoin}|${fill}|${svg.innerHTML}`;
     }
 
     interact(target: EventTarget | null) {
@@ -260,7 +299,7 @@ class SvgPrinter {
         for (const svg of owner.querySelectorAll<SVGSVGElement>("svg")) {
             if (svg.closest(SKIP_ROOT) || svg.closest("[data-ink], [data-live-ink]")) continue;
             if (!isActuallyVisible(svg, svg.dataset.liveSvgReady === "1")) continue;
-            const rect = svg.getBoundingClientRect();
+            const rect = this.unrotatedRect(svg).rect;
             if (rect.width < 2 || rect.height < 2) continue;
             this.ensure(svg, rect);
         }
@@ -284,10 +323,10 @@ class SvgPrinter {
                 updates.push({ img: entry.img, visible: false, left: 0, top: 0, width: 0, height: 0, opacity: "1", transform: "" });
                 continue;
             }
-            const rect = svg.getBoundingClientRect();
+            const style = getComputedStyle(svg);
+            const { rect, transform } = this.unrotatedRect(svg, style);
             const opParent = entry.bakeWrapper ? svg.parentElement?.parentElement : svg.parentElement;
             const op = opParent ? getEffectiveOpacity(opParent) : 1;
-            const tf = getComputedStyle(svg).transform;
             updates.push({
                 img: entry.img,
                 visible: true,
@@ -296,7 +335,7 @@ class SvgPrinter {
                 width: rect.width + GUTTER * 2,
                 height: rect.height + GUTTER * 2,
                 opacity: String(op),
-                transform: tf === "none" ? "" : tf,
+                transform,
             });
         }
         for (const u of updates) {
@@ -315,12 +354,38 @@ class SvgPrinter {
     }
 
     private ensure(svg: SVGSVGElement, rect: DOMRect) {
-        const style = getComputedStyle(svg);
+        const sampled = this.sampleTone(svg, () => {
+            const style = getComputedStyle(svg);
+            const opacity = this.readSvgOpacity(svg);
+            const origShapes = svg.querySelectorAll("path, circle, rect, line, polyline, polygon");
+            const shapeStyles = Array.from(origShapes, node => {
+                const cs = getComputedStyle(node);
+                return {
+                    stroke: cs.stroke,
+                    strokeWidth: cs.strokeWidth,
+                    strokeLinecap: cs.strokeLinecap,
+                    strokeLinejoin: cs.strokeLinejoin,
+                    fill: cs.fill,
+                    opacity: cs.opacity,
+                };
+            });
+            return {
+                color: style.color,
+                stroke: style.stroke,
+                strokeWidth: style.strokeWidth,
+                strokeLinecap: style.strokeLinecap,
+                strokeLinejoin: style.strokeLinejoin,
+                fill: style.fill,
+                shapeStyles,
+                ...opacity,
+            };
+        });
+        const { inkOpacity, ancestorOpacity, bakeWrapper } = sampled;
         const w = Math.round(rect.width * RASTER) / RASTER;
         const h = Math.round(rect.height * RASTER) / RASTER;
-        const { inkOpacity, ancestorOpacity, bakeWrapper } = this.sampleOpacity(svg);
         if (inkOpacity <= 0.005) return;
-        const key = this.svgKey(svg, w, h, style, inkOpacity);
+        const key = this.svgKey(svg, w, h, sampled.color, sampled.stroke, sampled.strokeWidth,
+            sampled.strokeLinecap, sampled.strokeLinejoin, sampled.fill, inkOpacity);
         const existing = this.entries.get(svg);
         if (existing && existing.key === key) {
             this.positionOne(svg, existing.img, rect, ancestorOpacity);
@@ -340,19 +405,18 @@ class SvgPrinter {
         clone.setAttribute("height", String(h));
         clone.removeAttribute("data-live-svg-ready");
         clone.style.opacity = "1";
-        clone.style.color = style.color;
-        clone.style.stroke = style.stroke;
-        clone.style.strokeWidth = style.strokeWidth;
-        clone.style.strokeLinecap = style.strokeLinecap;
-        clone.style.strokeLinejoin = style.strokeLinejoin;
-        clone.style.fill = style.fill;
+        clone.style.color = sampled.color;
+        clone.style.stroke = sampled.stroke;
+        clone.style.strokeWidth = sampled.strokeWidth;
+        clone.style.strokeLinecap = sampled.strokeLinecap;
+        clone.style.strokeLinejoin = sampled.strokeLinejoin;
+        clone.style.fill = sampled.fill;
         clone.style.overflow = "visible";
         // Inline computed fill/stroke on child primitives so WebKit data:image/svg+xml
         // resolves currentColor identically to the live DOM.
-        const origShapes = svg.querySelectorAll("path, circle, rect, line, polyline, polygon");
         const cloneShapes = clone.querySelectorAll("path, circle, rect, line, polyline, polygon");
-        for (let i = 0; i < origShapes.length && i < cloneShapes.length; i++) {
-            const cs = getComputedStyle(origShapes[i]);
+        for (let i = 0; i < sampled.shapeStyles.length && i < cloneShapes.length; i++) {
+            const cs = sampled.shapeStyles[i];
             const el = cloneShapes[i] as SVGElement;
             el.style.stroke = cs.stroke;
             el.style.strokeWidth = cs.strokeWidth;
@@ -420,13 +484,19 @@ class SvgPrinter {
                         if (this.entries.get(el)?.key === key) continue;
                         if (el.closest(SKIP_ROOT) || el.closest("[data-ink], [data-live-ink]")) continue;
                         if (!isActuallyVisible(el, el.dataset.liveSvgReady === "1")) continue;
-                        const s = getComputedStyle(el);
-                        const r = el.getBoundingClientRect();
-                        const ew = Math.round(r.width * RASTER) / RASTER;
-                        const eh = Math.round(r.height * RASTER) / RASTER;
-                        const eop = this.sampleOpacity(el);
-                        const ekey = this.svgKey(el, ew, eh, s, eop.inkOpacity);
-                        if (ekey === key) this.mount(el, key, url, r, eop.ancestorOpacity, eop.bakeWrapper);
+                        const match = this.sampleTone(el, () => {
+                            const s = getComputedStyle(el);
+                            const r = this.unrotatedRect(el, s).rect;
+                            const ew = Math.round(r.width * RASTER) / RASTER;
+                            const eh = Math.round(r.height * RASTER) / RASTER;
+                            const eop = this.readSvgOpacity(el);
+                            const ekey = this.svgKey(el, ew, eh, s.color, s.stroke, s.strokeWidth,
+                                s.strokeLinecap, s.strokeLinejoin, s.fill, eop.inkOpacity);
+                            return { r, eop, ekey };
+                        });
+                        if (match.ekey === key) {
+                            this.mount(el, key, url, match.r, match.eop.ancestorOpacity, match.eop.bakeWrapper);
+                        }
                     }
                 }, () => revokeIfBlob(url));
             });

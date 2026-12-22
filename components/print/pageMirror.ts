@@ -58,7 +58,13 @@ function canvasFamily(style: CSSStyleDeclaration) {
         ? `${liningFamily()}, ${style.fontFamily}` : style.fontFamily;
 }
 
-function textInk(color: string, opacity: number) {
+// Elements whose opacity is owned by CSS motion/visibility (not baked into ink).
+export function usesCssOpacity(element: Element): boolean {
+    return element.matches(".ink-word, [data-print-poster], .mantine-Tooltip-tooltip") ||
+        (element instanceof HTMLElement && element.style.opacity !== "");
+}
+
+function textInk(color: string, opacity: number, linearOpacity = false) {
     let rgba = textColors.get(color);
     if (!rgba) {
         // Canvas resolves computed CSS colours (including oklch) to sRGB.
@@ -73,14 +79,15 @@ function textInk(color: string, opacity: number) {
     const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
     // Light lettering must still knock out the ink of its background.
     if (luminance >= 0.5) return { color, alpha: opacity };
-    const ink = Math.min(1, Math.max(0, opacity * alpha * (1 - luminance)));
+    const ink = Math.min(1, Math.max(0, (linearOpacity ? 1 : opacity) * alpha * (1 - luminance)));
     const boosted = 1 - Math.pow(1 - ink, textInkExponent);
     // Keep the colour's hue: increase coverage first, then darken its RGB
     // channels together when the requested ink exceeds its opaque density.
     const scale = luminance > 0 ? Math.min(1, (1 - boosted) / luminance) : 1;
+    const baseAlpha = boosted === 0 ? 0 : boosted / (1 - luminance * scale);
     return {
         color: `rgb(${r * scale * 255} ${g * scale * 255} ${b * scale * 255})`,
-        alpha: boosted === 0 ? 0 : boosted / (1 - luminance * scale),
+        alpha: linearOpacity ? baseAlpha * opacity : baseAlpha,
     };
 }
 
@@ -135,8 +142,8 @@ export class PageMirror {
         // Offline baked atoms cancel root opacity so CSS applies it once.
         // Live hardware prints bake root tone opacity before the shader, while
         // leaving motion/visibility elements under CSS opacity control.
-        const cancelRootOpacity = root.hasAttribute("data-ink") &&
-            (!this.liveRiso || root.matches(".ink-word, [data-print-poster]"));
+        const isAtomRoot = root.hasAttribute("data-ink") || root.hasAttribute("data-live-ink");
+        const cancelRootOpacity = isAtomRoot && (!this.liveRiso || usesCssOpacity(root));
         const rootOpacity = cancelRootOpacity ? Number(this.style(root).opacity) : 1;
         this.paintElement(root, rootOpacity > 0 ? 1 / rootOpacity : 1);
         return this.canvas;
@@ -525,7 +532,7 @@ export class PageMirror {
             }
         }
         if (underline) {
-            const ink = textInk(underline.textDecorationColor, opacity);
+            const ink = textInk(underline.textDecorationColor, opacity, this.liveRiso);
             ctx.globalAlpha = ink.alpha;
             ctx.fillStyle = ink.color;
             const offset = number(underline.textUnderlineOffset) || number(style.fontSize) * 0.12;
@@ -534,7 +541,7 @@ export class PageMirror {
                 ctx.fillRect(line.left, baseline + offset, line.width, Math.max(1, number(underline.textDecorationThickness)));
             }
         }
-        const ink = textInk(style.color, opacity);
+        const ink = textInk(style.color, opacity, this.liveRiso);
         ctx.globalAlpha = ink.alpha;
         ctx.fillStyle = ink.color;
         // In vertical writing modes the browser sets Latin words sideways, tops facing right.

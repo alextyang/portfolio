@@ -23,7 +23,8 @@ type InkEntry = {
     activeState: string;
     initial: boolean;
     printing: Set<string>;
-    skipped: boolean;
+    skip: null | "hidden" | "deferred" | "hover";
+    staleDisplayed?: { url: string; shared?: boolean };
     blankRetries: number;
     failed?: boolean;
 };
@@ -254,13 +255,31 @@ export class PrintLayers {
         const ink = element.closest<HTMLElement>("[data-ink]");
         if (ink) {
             const entry = this.inkEntries.get(ink);
-            if (entry && !entry.states.has("rest") && !entry.printing.size) {
-                entry.skipped = false;
+            if (entry && !entry.states.has("rest") && !entry.printing.size && entry.skip !== "deferred") {
+                if (entry.skip === "hover" && this.resolveState(ink) !== "rest") return;
+                entry.skip = null;
                 this.inkQueue.add(ink);
                 this.scheduleSlice();
             }
         }
     };
+
+    private replaceInkForContentChange(el: HTMLElement, entry: InkEntry) {
+        const displayed = entry.states.get(entry.activeState);
+        if (entry.staleDisplayed && !entry.staleDisplayed.shared && entry.staleDisplayed.url !== displayed?.url) {
+            revokeIfBlob(entry.staleDisplayed.url);
+        }
+        entry.staleDisplayed = displayed;
+        for (const value of entry.states.values()) {
+            if (value !== displayed && !value.shared) revokeIfBlob(value.url);
+        }
+        entry.states.clear();
+        entry.generation++;
+        entry.printing.clear();
+        entry.skip = null;
+        entry.content = "";
+        this.printInkElement(el, this.resolveState(el), true);
+    }
 
     invalidateInk(el: HTMLElement) {
         if (this.disposed || !el.isConnected || this.host.contains(el)) return;
@@ -270,15 +289,10 @@ export class PrintLayers {
             this.wake();
             return;
         }
-        // For live-clock updates (e.g. .case-video-time-plain ticking every second)
-        // or any already-printed text update, keep the previous printed image visible
-        // until the new print swaps in (zero unprinted flash).
-        if (entry.states.has("rest")) {
-            entry.generation++;
-            entry.printing.clear();
-            entry.skipped = false;
-            entry.content = "";
-            this.printInkElement(el, this.resolveState(el), true);
+        // Keep the currently displayed ink visible until the replacement swaps
+        // in, while dropping every other cached state so no stale text remains.
+        if (entry.states.size || entry.staleDisplayed) {
+            this.replaceInkForContentChange(el, entry);
             return;
         }
         this.resetInkEntry(el, entry, true);
@@ -297,14 +311,14 @@ export class PrintLayers {
                 this.wake();
                 continue;
             }
-            if (!entry.states.has("rest") && !entry.printing.size) {
-                entry.skipped = false;
-                if (el.matches("[data-show='true']")) {
-                    this.inkQueue.delete(el);
-                    this.printInkElement(el, this.resolveState(el));
-                } else {
-                    this.inkQueue.add(el);
-                }
+            if (entry.states.has("rest") || entry.printing.size || entry.skip === "deferred") continue;
+            if (entry.skip === "hover" && this.resolveState(el) !== "rest") continue;
+            entry.skip = null;
+            if (el.matches("[data-show='true']")) {
+                this.inkQueue.delete(el);
+                this.printInkElement(el, this.resolveState(el));
+            } else {
+                this.inkQueue.add(el);
             }
         }
         this.scheduleSlice();
@@ -344,13 +358,17 @@ export class PrintLayers {
     private resetInkEntry(el: HTMLElement, entry: InkEntry, clearOrigin: boolean) {
         entry.generation++;
         this.revokeStates(entry);
+        if (entry.staleDisplayed) {
+            if (!entry.staleDisplayed.shared) revokeIfBlob(entry.staleDisplayed.url);
+            entry.staleDisplayed = undefined;
+        }
         if (clearOrigin) entry.origin = null;
         entry.width = 0;
         entry.height = 0;
         entry.content = "";
         entry.activeState = "rest";
         entry.printing.clear();
-        entry.skipped = false;
+        entry.skip = null;
         entry.blankRetries = 0;
         entry.failed = false;
         delete el.dataset.inkReady;
@@ -410,7 +428,7 @@ export class PrintLayers {
                     activeState: "rest",
                     initial: inView,
                     printing: new Set(),
-                    skipped: false,
+                    skip: null,
                     blankRetries: 0,
                 };
                 this.inkEntries.set(el, entry);
@@ -420,20 +438,19 @@ export class PrintLayers {
                     this.initialTargets.add(el);
                 }
                 this.inkQueue.add(el);
-            } else if (el.hasAttribute("data-live-ink") && entry.states.has("rest") &&
+            } else if (el.hasAttribute("data-live-ink") && (entry.states.size || entry.staleDisplayed) &&
                 entry.content !== elementSignature(el)) {
-                if (el.matches(".case-video-time-plain")) {
-                    entry.generation++;
-                    entry.printing.clear();
-                    entry.skipped = false;
-                    entry.content = "";
-                    this.printInkElement(el, "rest", true);
-                } else {
-                    this.resetInkEntry(el, entry, true);
+                this.replaceInkForContentChange(el, entry);
+            } else if (!entry.states.has("rest") && !entry.printing.size && !this.inkQueue.has(el)) {
+                if (entry.skip === "hidden" && this.isPrintable(el, this.measureInkBox(el))) {
+                    entry.skip = null;
+                    this.inkQueue.add(el);
+                } else if (entry.skip === "hover" && this.resolveState(el) === "rest") {
+                    entry.skip = null;
+                    this.inkQueue.add(el);
+                } else if (entry.skip === null) {
                     this.inkQueue.add(el);
                 }
-            } else if (!entry.states.has("rest") && !entry.printing.size && !entry.skipped && !this.inkQueue.has(el)) {
-                this.inkQueue.add(el);
             }
         }
         for (const [el, entry] of this.inkEntries) {
@@ -677,6 +694,13 @@ export class PrintLayers {
         if (state === "rest") delete el.dataset.inkState;
         else el.dataset.inkState = state;
         entry.activeState = state;
+        if (entry.staleDisplayed) {
+            const stale = entry.staleDisplayed;
+            entry.staleDisplayed = undefined;
+            if (!stale.shared && stale.url !== url) {
+                requestAnimationFrame(() => revokeIfBlob(stale.url));
+            }
+        }
         this.notifyReady();
     }
 
@@ -690,61 +714,47 @@ export class PrintLayers {
         const prevTransform = edge ? edge.style.transform : "";
         if (edge) edge.style.transform = "none";
 
-        const hadReady = el.dataset.inkReady;
-        const hadState = el.dataset.inkState;
-        const restore = () => {
-            if (hadReady) el.dataset.inkReady = hadReady;
-            if (hadState) el.dataset.inkState = hadState;
-            delete el.dataset.inkSampling;
-            if (edge) edge.style.transform = prevTransform;
-        };
-
         let box: DOMRect;
         let printable: boolean;
         let state: string;
-        let rootOpacity: string;
         try {
-            // Temporarily unmask the source DOM without CSS transitions so
-            // getComputedStyle reads final ink/underline/opacity synchronously,
-            // and never caches a hovered/focused capture under "rest".
-            el.dataset.inkSampling = "";
-            if (hadReady) delete el.dataset.inkReady;
-            if (hadState) delete el.dataset.inkState;
             box = el.getBoundingClientRect();
             printable = this.isPrintable(el, box);
             state = this.resolveState(el);
-            rootOpacity = Number(getComputedStyle(el).opacity).toFixed(3);
         } catch {
-            restore();
+            if (edge) edge.style.transform = prevTransform;
             this.settleInitial(el);
             return;
         }
+        const restoreEdge = () => {
+            if (edge) edge.style.transform = prevTransform;
+        };
         if (!printable) {
-            restore();
-            entry.skipped = true;
+            restoreEdge();
+            entry.skip = entry.states.has("rest") ? null : "hidden";
             this.settleInitial(el);
             return;
         }
         if (!replace) {
             if (entry.printing.has(state)) {
-                restore();
-                if (requestedState === "rest" && state !== "rest") entry.skipped = true;
+                restoreEdge();
+                if (state !== "rest" && !entry.states.has("rest")) entry.skip = "hover";
                 this.settleInitial(el);
                 return;
             }
             const cached = entry.states.get(state);
             if (cached) {
-                restore();
-                if (requestedState === "rest" && state !== "rest") entry.skipped = true;
-                if (!entry.states.has("rest") || entry.activeState !== state) {
+                restoreEdge();
+                entry.skip = (state !== "rest" && !entry.states.has("rest")) ? "hover" : null;
+                if (entry.activeState !== state || !el.hasAttribute("data-ink-ready")) {
                     this.applyInkState(el, entry, state, cached.url);
                 }
                 this.settleInitial(el);
                 return;
             }
         }
-        entry.skipped = requestedState === "rest" && state !== "rest";
-        if (!entry.states.size || requestedState === entry.activeState) {
+        entry.skip = (state !== "rest" && !entry.states.has("rest")) ? "hover" : null;
+        if (!entry.states.size || requestedState === entry.activeState || state === requestedState) {
             entry.activeState = state;
         }
 
@@ -752,19 +762,19 @@ export class PrintLayers {
         if (el.matches("[data-print-poster]")) {
             const img = el.querySelector("img");
             if (img && (!img.complete || !img.naturalWidth)) {
-                restore();
+                restoreEdge();
                 if (img.complete && !img.naturalWidth) {
                     entry.failed = true;
                     this.settleInitial(el);
                     this.notifyReady();
                     return;
                 }
-                entry.skipped = true;
+                entry.skip = "deferred";
                 if (!this.waitingImages.has(img)) {
                     this.waitingImages.add(img);
                     waitImage(img, () => {
                         if (this.disposed || !el.isConnected || entry.states.has("rest") || entry.printing.size) return;
-                        entry.skipped = false;
+                        entry.skip = null;
                         this.inkQueue.add(el);
                         this.scheduleSlice();
                     });
@@ -779,20 +789,20 @@ export class PrintLayers {
         const w = Math.round((box.width + gutter + 4) * RASTER);
         const h = Math.round((box.height + 8) * RASTER);
         if (w <= 0 || h <= 0) {
-            restore();
+            restoreEdge();
             this.settleInitial(el);
             return;
         }
 
         // Reuse one print for repeated carousel marquee edge labels and video Play/Pause toggles
-        // sharing the same interaction state and sampled root opacity.
+        // sharing the same interaction state, dimensions, and content.
         const isVideoToggleLabel = el.dataset.ink === "video-Play" || el.dataset.ink === "video-Pause" ||
             el.dataset.ink === "video-Play-pair" || el.dataset.ink === "video-Pause-pair";
-        const edgeKey = (edge || isVideoToggleLabel) ? `${el.dataset.ink}|${state}|${rootOpacity}|${w}|${h}|${content}` : null;
-        if (edgeKey && this.edgeCache.has(edgeKey)) {
+        const edgeKey = (edge || isVideoToggleLabel) ? `${el.dataset.ink}|${state}|${w}|${h}|${content}` : null;
+        if (!replace && edgeKey && this.edgeCache.has(edgeKey)) {
             const url = this.edgeCache.get(edgeKey)!;
-            restore();
-            if (state === "rest" || !entry.width || !entry.height) {
+            restoreEdge();
+            if (state === "rest" || !entry.width || !entry.height || !entry.content) {
                 entry.width = box.width;
                 entry.height = box.height;
                 entry.content = content;
@@ -829,7 +839,14 @@ export class PrintLayers {
         const expectsImageInk = el.matches("[data-print-poster]") || !!el.querySelector("img");
         let loadingImage = false;
         let blankOutput = false;
+        const hadReady = el.dataset.inkReady;
+        const hadState = el.dataset.inkState;
         try {
+            // Only remove ready/state directly around mirror capture so cache
+            // hits and skips never replay ink-fade or drop printed state.
+            el.dataset.inkSampling = "";
+            if (hadReady) delete el.dataset.inkReady;
+            if (hadState) delete el.dataset.inkState;
             const capture = mirrorAtom(el, this.mirror, box, origin);
             if (this.mirror.loading && el.querySelector("img, iframe")) {
                 loadingImage = true;
@@ -851,17 +868,20 @@ export class PrintLayers {
         } catch {
             drawn = false;
         } finally {
-            restore();
+            if (hadReady) el.dataset.inkReady = hadReady;
+            if (hadState) el.dataset.inkState = hadState;
+            delete el.dataset.inkSampling;
+            restoreEdge();
         }
 
         if (loadingImage) {
             inkCanvas.width = 0;
             inkCanvas.height = 0;
-            entry.skipped = true;
+            entry.skip = "deferred";
             void this.mirror.imagesReady().catch(() => {}).finally(() => {
                 if (this.disposed || !el.isConnected || entry.generation !== token) return;
                 if (entry.states.has(state) || entry.printing.has(state)) return;
-                entry.skipped = false;
+                entry.skip = null;
                 this.inkQueue.add(el);
                 this.scheduleSlice();
             });
@@ -873,11 +893,11 @@ export class PrintLayers {
             inkCanvas.height = 0;
             if (entry.blankRetries < MAX_BLANK_RETRIES) {
                 entry.blankRetries++;
-                entry.skipped = true;
+                entry.skip = "deferred";
                 window.setTimeout(() => {
                     if (this.disposed || !el.isConnected || entry.generation !== token) return;
                     if (entry.states.has(state) || entry.printing.has(state)) return;
-                    entry.skipped = false;
+                    entry.skip = null;
                     this.inkQueue.add(el);
                     this.scheduleSlice();
                 }, BLANK_RETRY_MS);
@@ -900,7 +920,7 @@ export class PrintLayers {
         }
 
         entry.printing.add(state);
-        if (state === "rest" || !entry.width || !entry.height) {
+        if (state === "rest" || !entry.width || !entry.height || !entry.content) {
             entry.width = box.width;
             entry.height = box.height;
             entry.content = content;
@@ -998,17 +1018,20 @@ export class PrintLayers {
         if (owner) {
             for (const el of owner.querySelectorAll<HTMLElement>("[data-ink], [data-live-ink]")) candidates.add(el);
         }
+        const control = target.closest<HTMLElement>(".mantine-SegmentedControl-control");
+        if (control) {
+            for (const el of control.querySelectorAll<HTMLElement>("[data-ink], [data-live-ink]")) candidates.add(el);
+        }
         for (const el of candidates) {
             const entry = this.inkEntries.get(el);
             if (!entry || (!entry.states.size && !entry.printing.size)) continue;
             const nextState = this.resolveState(el);
             if (nextState === entry.activeState) continue;
             const cached = entry.states.get(nextState);
-            entry.skipped = false;
             if (cached) {
+                entry.skip = (nextState !== "rest" && !entry.states.has("rest")) ? "hover" : null;
                 this.applyInkState(el, entry, nextState, cached.url);
             } else {
-                entry.activeState = nextState;
                 this.printInkElement(el, nextState);
             }
         }
