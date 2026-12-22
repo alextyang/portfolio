@@ -47,10 +47,10 @@
   context loss, or on sustained slow video draws (>50 ms for 10 consecutive frames after warm-up,
   ignoring resizes), print turns itself off and the switch is disabled with the reason from
   `usePrintDisableReason()` in `printMode.ts` (default `"Print mode needs hardware graphics"`). The
-  printer images carry no `data-ink` key and are never re-printed; `footer-print-on` is baked in both
-  `components/print/atoms.css` and `components/print/atoms-home.css` for `?print=baked` (while
-  `footer-print-off` only renders in plain mode with no atoms, and `footer-print-note` only renders
-  if hardware WebGL is unavailable; the `footer-copyright` key and rule are removed). On mobile (`<640px`) in prebaked print video
+  printer images carry no `data-ink` key and are never re-printed; the switch has no visible caption
+  (`aria-label="Print mode"` plus `aria-pressed`), so the `footer-print-on` atoms still in
+  `components/print/atoms.css` and `atoms-home.css` are unused until the next re-bake.
+  `footer-print-note` only renders if print is unavailable. On mobile (`<640px`) in prebaked print video
   mode, `.site-footer::before` continues the `64%` white frosted tint beneath the `z-index: 2`
   halftone/paper overlays because `HomePageClient` clips `[data-print-glass]` to
   `#page-content-container`.

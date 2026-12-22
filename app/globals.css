@@ -955,12 +955,6 @@ html[data-print] .case-caption {
   opacity: 0.5;
 }
 
-.printer-switch:hover:not(:disabled) .printer-label {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-thickness: 1.5px;
-}
-
 /* Fixed 220x88 CSS px box matching the 1x/2x/3x baked images so the
    halftone dot grid is never resampled or moved. */
 .printer-art-stack {

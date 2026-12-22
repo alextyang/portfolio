@@ -101,8 +101,6 @@ export function SiteFooter() {
         }, ANIMATION_MS);
     };
 
-    const label = isOn ? "Print mode: on" : "Print mode: off";
-
     return (
         <footer
             ref={footerRef}
@@ -115,13 +113,14 @@ export function SiteFooter() {
                     data-print-unavailable={unsupported ? "" : undefined}
                     data-state={isOn ? "on" : "off"}
                     data-anim={anim ?? undefined}
+                    aria-label="Print mode"
                     aria-pressed={isOn}
                     aria-describedby={unsupported ? NOTE_ID : undefined}
                     disabled={unsupported}
                     onPointerEnter={() => { void ensureHardwareCheck(); }}
                     onFocus={() => { void ensureHardwareCheck(); }}
                     onClick={() => { void handleToggle(); }}
-                    className="printer-switch flex flex-col items-center gap-3 bg-transparent p-0 text-center text-(--text-copy)"
+                    className="printer-switch flex flex-col items-center bg-transparent p-0 text-center text-(--text-copy)"
                 >
                     <span className="printer-art-stack" aria-hidden="true">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -148,12 +147,6 @@ export function SiteFooter() {
                             draggable={false}
                             className="printer-img printer-img-on"
                         />
-                    </span>
-                    <span
-                        data-ink={isOn ? "footer-print-on" : "footer-print-off"}
-                        className="printer-label sans small"
-                    >
-                        {label}
                     </span>
                 </button>
                 {unsupported && (
