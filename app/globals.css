@@ -275,8 +275,8 @@ html[data-print] .case-rule {
   margin-block: 2.25rem;
 }
 
-/* Only two-column layouts and figure pairs break wider than the text measure. */
-.case-body > .figure-container:has(.case-pair),
+/* Only two-column layouts, figure pairs, and request flows break wider than the text measure. */
+.case-body > .figure-container:has(.case-pair, .cf-flow),
 .case-columns {
   width: var(--case-width);
   margin-inline: calc((100% - var(--case-width)) / 2);
@@ -1747,129 +1747,106 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on,
 }
 
 /* Cache request flows (content/cache/flowFigures.tsx), set like the Emails charts: ink frames
-   and nodes, serif step numerals, 2.5px connectors that stay unbroken through the halftone.
-   Solid steps run on every request, outlined steps only on a cache miss. */
+   and nodes, serif step numerals, connectors that stay unbroken through the halftone.
+   Time runs left to right in lanes; each kind of path has its own line style. */
 .cf-flow {
-  --cf-pad: 14px;
-  --cf-node: 3.5rem;
-  --cf-check: 4.75rem;
-  --cf-gap: 4.5rem;
-  --cf-system: 18fr;
-  --cf-gutter: 13.5fr;
-  --cf-arrow-gap: 4px;
+  --cf-card: 10fr;
+  --cf-check: 13fr;
+  --cf-gutter: 9fr;
+  --cf-lane: 5.25rem;
   container-type: inline-size;
   font-family: var(--sans), sans-serif;
   font-weight: 325;
   color: var(--text-heading);
 }
 
-/* Every system column and gutter keeps the same size from phase to phase, so each
-   diagram grows by exactly the layer it adds. */
-.cf-body {
-  max-width: calc(var(--cf-systems) * 180px + (var(--cf-systems) - 1) * 135px);
-  margin-inline: auto;
+.cf-flow .rf-legend {
+  justify-content: flex-start;
 }
 
-.cf-across,
-.cf-down {
+.cf-across {
   display: grid;
-  padding-bottom: var(--cf-pad);
+  row-gap: 0.6rem;
 }
 
-.cf-down {
-  display: none;
-}
-
-.cf-frame {
-  margin-bottom: calc(-1 * var(--cf-pad));
+.cf-place {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.6rem 0.65rem;
   border: 2px solid var(--text-heading);
   border-radius: 3px;
 }
 
 .cf-system {
-  align-self: start;
-  padding: 0.7rem var(--cf-pad) 0.85rem;
   font-family: var(--serif), serif;
-  font-size: 1.05rem;
+  font-size: 0.95rem;
   font-weight: 550;
   line-height: 1.2;
 }
 
-.cf-node {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  margin-inline: var(--cf-pad);
-  padding: 0 0.5rem;
+.cf-part {
+  padding: 0.3rem 0.1rem;
   border: 2px solid var(--text-heading);
   border-radius: 4px;
   background-color: var(--background);
   text-align: center;
-  font-size: 0.9rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1.2;
 }
 
-.cf-node small {
-  font-size: 0.72rem;
+.cf-part small {
+  display: block;
+  font-size: 0.7rem;
   font-weight: 400;
 }
 
-.cf-node.is-added {
+.cf-part.is-added {
   background-color: var(--text-heading);
   color: var(--background);
 }
 
-.cf-arrow {
-  display: block;
-  flex: none;
-  color: var(--text-heading);
-}
-
-/* Zero intrinsic length, so an arrow never sizes its grid track; it fills the track instead. */
-.cf-arrow.is-x {
-  width: 0;
-  min-width: 100%;
-  height: 14px;
-}
-
-.cf-arrow.is-y {
-  width: 14px;
-  height: 0;
-  min-height: 100%;
-}
-
-/* Arrows reach across the frame's inset to stop just short of each node. */
-.cf-pair {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  margin-inline: calc(var(--cf-arrow-gap) - var(--cf-pad));
-}
-
-.cf-label {
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  padding-inline: 0.5rem;
+.cf-inside,
+.cf-note,
+.cf-text {
   font-size: 0.8125rem;
   font-weight: 400;
   line-height: 1.35;
 }
 
-.cf-label.is-above {
-  align-self: end;
-  padding-bottom: 0.55rem;
+/* Arrows run level with the system names, their text underneath. */
+.cf-edge {
+  min-width: 0;
+  padding: 0.65rem 5px 0;
 }
 
-.cf-label.is-below {
-  align-self: start;
-  padding-top: 0.55rem;
+.cf-line {
+  display: flex;
+  align-items: center;
+  height: 1.4rem;
+}
+
+.cf-shaft {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 14px;
+}
+
+.cf-head {
+  flex: none;
+  width: 11px;
+  height: 14px;
+}
+
+.cf-text {
+  display: block;
+  padding: 0.2rem 0.35rem 0 0;
 }
 
 .cf-step {
+  display: inline-block;
   flex: none;
   min-width: 1.55rem;
   padding: 0 0.25rem;
@@ -1885,140 +1862,93 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on,
   line-height: 1.2;
 }
 
-.cf-step.is-miss {
+.cf-step[data-kind="miss"] {
   background-color: var(--background);
   color: var(--text-heading);
-}
-
-/* The check between a node and its cache: a double-headed arrow with its steps. */
-.cf-check {
-  display: flex;
-  gap: 0.7rem;
-  margin-inline: var(--cf-pad);
-  padding: var(--cf-arrow-gap) 0 var(--cf-arrow-gap) 0.75rem;
-}
-
-.cf-check-steps {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.35rem;
-  padding-block: 0.5rem;
-}
-
-.cf-check-steps .cf-label {
-  padding-inline: 0;
-}
-
-.cf-check-steps.is-fast .cf-label {
-  font-weight: 600;
 }
 
 .cf-swatch {
   display: inline-block;
   width: 1.6rem;
   height: 0.65rem;
-  color: var(--text-heading);
 }
 
-.cf-direction {
-  flex: none;
-  align-self: center;
-  width: 0.55rem;
-  height: 0.8rem;
+/* Narrow: numbered steps in order. Rails mark what follows a hit or a miss. */
+.cf-list {
+  display: none;
 }
 
-/* Narrow: systems stack, each with its node and cache side by side. Requests between
-   systems run down a rail at the left of the node column, labelled to its right. */
-.cf-down {
-  --cf-rail: calc(var(--cf-pad) + 2.85rem);
-}
-
-.cf-down .cf-system {
-  padding-left: var(--cf-rail);
-}
-
-.cf-down.is-cached .cf-node.is-app {
-  margin-right: 0;
-}
-
-.cf-down .cf-node.is-cache {
-  margin-left: 0;
-}
-
-.cf-down .cf-check {
-  align-items: center;
-  margin: 0;
-  padding: 0 var(--cf-arrow-gap);
-}
-
-.cf-down .cf-check-steps {
-  align-self: end;
-  padding: 0.7rem var(--cf-pad) 0.6rem 0.35rem;
-}
-
-/* The snapshot arrow leaves this system's cache upward, through its heading row. */
-.cf-down .cf-check-steps.is-crossed {
-  padding-right: 2.5rem;
-}
-
-.cf-down .cf-labels {
+.cf-row {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: calc(var(--cf-pad) + 0.6rem) var(--cf-pad) 0.85rem var(--cf-rail);
+  gap: 0.6rem;
 }
 
-.cf-down .cf-labels .cf-label {
-  padding-inline: 0;
+.cf-row > .cf-step {
+  align-self: flex-start;
+  margin-block: 0.3rem;
 }
 
-.cf-down .cf-labels.is-crossed {
-  padding-right: 2.75rem;
+.cf-rail {
+  position: absolute;
+  top: 0;
+  width: 0.75rem;
+  height: 100%;
 }
 
-.cf-down .cf-label.is-cache {
-  align-self: flex-end;
-  margin-top: 0.35rem;
+.cf-row-text {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+  min-width: 0;
+  padding-block: 0.3rem;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.35;
 }
 
-.cf-down .cf-pair {
-  flex-direction: row;
-  justify-self: start;
-  margin: var(--cf-arrow-gap) 0 var(--cf-arrow-gap) calc(var(--cf-pad) + 0.6rem);
+.cf-route {
+  font-size: 0.75rem;
+  color: var(--text-light-large);
 }
 
-.cf-down .cf-pair.is-cache {
-  justify-self: end;
-  margin-left: 0;
-  margin-right: calc(var(--cf-pad) + 0.6rem);
+@container (max-width: 819px) {
+  .cf-place {
+    padding-inline: 0.35rem;
+  }
 }
 
+/* Each chart stays horizontal down to the width its own columns need. */
 @container (max-width: 679px) {
   .cf-across {
     display: none;
   }
 
-  .cf-down {
-    display: grid;
-  }
-
-  .cf-body {
-    max-width: 30rem;
+  .cf-list {
+    display: block;
   }
 }
 
-@container (max-width: 919px) {
-  .cf-flow.is-wide .cf-across {
+@container (max-width: 719px) {
+  .cf-flow[data-branches] .cf-across {
     display: none;
   }
 
-  .cf-flow.is-wide .cf-down {
-    display: grid;
+  .cf-flow[data-branches] .cf-list {
+    display: block;
+  }
+}
+
+@container (max-width: 859px) {
+  .cf-flow[data-columns="6"] .cf-across {
+    display: none;
   }
 
-  .cf-flow.is-wide .cf-body {
-    max-width: 30rem;
+  .cf-flow[data-columns="6"] .cf-list {
+    display: block;
   }
 }
 
@@ -2602,36 +2532,8 @@ html:not([data-print]) .rf-ledger-foot {
 }
 
 /* Cache request flowcharts ------------------------------------------------------------ */
-html:not([data-print]) .case-body > .figure-container:has(.cf-flow) {
-  width: var(--case-width);
-  margin-inline: calc((100% - var(--case-width)) / 2);
-}
-
-html:not([data-print]) .cf-flow {
-  --cf-pad: 16px;
-  --cf-node: 3.75rem;
-  --cf-check: 5.25rem;
-  --cf-gap: 4.75rem;
-}
-
-html:not([data-print]) .cf-body {
-  max-width: calc(var(--cf-systems) * 200px + (var(--cf-systems) - 1) * 145px);
-}
-
-@container (max-width: 679px) {
-  html:not([data-print]) .cf-body {
-    max-width: 30rem;
-  }
-}
-
-@container (max-width: 919px) {
-  html:not([data-print]) .cf-flow.is-wide .cf-body {
-    max-width: 30rem;
-  }
-}
-
 html:not([data-print]) .cf-flow .rf-chart-head {
-  margin-bottom: 1.35rem;
+  margin-bottom: 1rem;
 }
 
 html:not([data-print]) .cf-flow .rf-swatch.is-ink {
@@ -2639,130 +2541,88 @@ html:not([data-print]) .cf-flow .rf-swatch.is-ink {
   background: linear-gradient(90deg, var(--chart-accent) 50%, var(--chart-good) 50%);
 }
 
-html:not([data-print]) .cf-flow.is-wide .rf-swatch.is-ink {
+html:not([data-print]) .cf-flow .rf-swatch.is-cache {
   background: var(--chart-good);
 }
 
-html:not([data-print]) .cf-swatch {
+html:not([data-print]) :is(.cf-edge, .cf-rail, .cf-swatch) {
   color: var(--chart-ink);
 }
 
-html:not([data-print]) .cf-swatch[data-miss] {
+html:not([data-print]) :is(.cf-edge, .cf-rail, .cf-swatch)[data-kind="preload"] {
+  color: var(--chart-accent);
+}
+
+html:not([data-print]) :is(.cf-edge, .cf-rail, .cf-swatch)[data-kind="hit"] {
+  color: var(--chart-good);
+}
+
+html:not([data-print]) :is(.cf-edge, .cf-rail, .cf-swatch)[data-kind="miss"] {
   color: var(--chart-before);
 }
 
-html:not([data-print]) .cf-frame {
+html:not([data-print]) .cf-place {
   border: 1.5px solid var(--chart-border);
-  border-radius: 14px;
+  border-radius: 12px;
   background-color: var(--chart-surface);
 }
 
-html:not([data-print]) .cf-frame[data-role="browser"] {
+html:not([data-print]) .cf-place[data-role="browser"] {
   border-color: rgba(24, 117, 148, 0.35);
   background-color: var(--chart-after-soft);
 }
 
-html:not([data-print]) .cf-frame[data-role="droplet"] {
+html:not([data-print]) .cf-place[data-role="droplet"] {
   border-color: rgba(45, 56, 138, 0.3);
   background-color: var(--chart-accent-soft);
 }
 
 html:not([data-print]) .cf-system {
-  padding: 0.85rem var(--cf-pad) 0.9rem;
   font-family: var(--sans), sans-serif;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   font-weight: 600;
   letter-spacing: -0.005em;
   color: var(--chart-muted);
 }
 
-html:not([data-print]) .cf-down .cf-system {
-  padding-left: var(--cf-rail);
-}
-
-html:not([data-print]) .cf-system[data-role="browser"] {
+html:not([data-print]) [data-role="browser"] > .cf-system {
   color: var(--chart-after);
 }
 
-html:not([data-print]) .cf-system[data-role="droplet"] {
+html:not([data-print]) [data-role="droplet"] > .cf-system {
   color: var(--chart-accent);
 }
 
-html:not([data-print]) .cf-node {
+html:not([data-print]) .cf-part {
   border: 1.5px solid var(--chart-border);
-  border-radius: 10px;
+  border-radius: 8px;
   background-color: #ffffff;
   color: var(--text-heading);
-  font-size: 0.9rem;
-  font-weight: 500;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
 }
 
-html:not([data-print]) .cf-node[data-role="browser"]:not([data-kind="cache"]) {
-  border-color: rgba(24, 117, 148, 0.45);
-}
-
-html:not([data-print]) .cf-node[data-role="droplet"]:not([data-kind="cache"]):not(.is-added) {
-  border-color: rgba(45, 56, 138, 0.4);
-}
-
-html:not([data-print]) .cf-node[data-kind="cache"] {
+html:not([data-print]) .cf-part[data-cache] {
   border-color: rgba(35, 116, 59, 0.55);
   background-color: var(--chart-good-soft);
   color: var(--chart-good);
 }
 
-html:not([data-print]) .cf-node.is-added {
+html:not([data-print]) .cf-part.is-added {
   border-color: var(--chart-accent);
   background-color: var(--chart-accent);
   color: #ffffff;
-  box-shadow: 0 2px 6px rgba(45, 56, 138, 0.18);
 }
 
-html:not([data-print]) .cf-node[data-kind="cache"].is-added {
+html:not([data-print]) .cf-part[data-cache].is-added {
   border-color: var(--chart-good);
   background-color: var(--chart-good);
-  color: #ffffff;
-  box-shadow: 0 2px 6px rgba(35, 116, 59, 0.2);
 }
 
-html:not([data-print]) .cf-node small {
-  margin-top: 0.15rem;
-  font-size: 0.75rem;
-  font-weight: 400;
-  opacity: 0.9;
-}
-
-html:not([data-print]) .cf-arrow {
-  color: var(--chart-ink);
-}
-
-html:not([data-print]) .cf-arrow[data-miss] {
-  color: var(--chart-before);
-}
-
-html:not([data-print]) .cf-arrow[data-fast] {
-  color: var(--chart-good);
-}
-
-html:not([data-print]) .cf-label {
-  gap: 0.45rem;
-  font-size: 0.85rem;
-  font-weight: 400;
-  line-height: 1.35;
+html:not([data-print]) :is(.cf-inside, .cf-note, .cf-text, .cf-row-text) {
   color: var(--text-copy);
 }
 
-html:not([data-print]) .cf-direction {
-  color: var(--chart-ink);
-}
-
-html:not([data-print]) .cf-label:has(.cf-step.is-miss) .cf-direction {
-  color: var(--chart-before);
-}
-
-html:not([data-print]) .cf-label.is-preload .cf-direction {
-  color: var(--chart-good);
+html:not([data-print]) .cf-route {
+  color: var(--chart-muted);
 }
 
 html:not([data-print]) .cf-step {
@@ -2778,21 +2638,20 @@ html:not([data-print]) .cf-step {
   line-height: 1.25;
 }
 
-html:not([data-print]) .cf-step.is-miss {
+html:not([data-print]) .cf-step[data-kind="preload"] {
+  border-color: var(--chart-accent);
+  background-color: var(--chart-accent);
+}
+
+html:not([data-print]) .cf-step[data-kind="hit"] {
+  border-color: var(--chart-good);
+  background-color: var(--chart-good);
+}
+
+html:not([data-print]) .cf-step[data-kind="miss"] {
   border-color: var(--chart-before);
   background-color: var(--chart-before-soft);
   color: var(--chart-before-text);
-}
-
-html:not([data-print]) .cf-check-steps.is-fast .cf-step,
-html:not([data-print]) .cf-label.is-preload .cf-step {
-  border-color: var(--chart-good);
-  background-color: var(--chart-good);
-  color: #ffffff;
-}
-
-html:not([data-print]) .cf-check-steps.is-fast .cf-label {
-  color: var(--chart-good);
 }
 
 @media (max-width: 640px) {
