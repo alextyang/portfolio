@@ -850,7 +850,8 @@ export class PrintLayers {
             if (hadReady) delete el.dataset.inkReady;
             if (hadState) delete el.dataset.inkState;
             const capture = mirrorAtom(el, this.mirror, box, origin);
-            if (this.mirror.loading && el.querySelector("img, iframe")) {
+            // Inline SVG also reaches the mirror as an image that loads asynchronously.
+            if (this.mirror.loading && el.querySelector("img, iframe, svg")) {
                 loadingImage = true;
             } else {
                 inkCanvas.width = capture.w;
