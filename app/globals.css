@@ -1871,6 +1871,7 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on,
   display: inline-block;
   width: 1.6rem;
   height: 0.65rem;
+  color: var(--text-heading);
 }
 
 /* Narrow: numbered steps in order. Rails mark what follows a hit or a miss. */
@@ -1921,6 +1922,12 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on,
   }
 }
 
+@container (max-width: 1019px) {
+  .cf-flow[data-columns="6"] .cf-place {
+    padding-inline: 0.35rem;
+  }
+}
+
 /* Each chart stays horizontal down to the width its own columns need. */
 @container (max-width: 679px) {
   .cf-across {
@@ -1933,7 +1940,7 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on,
 }
 
 @container (max-width: 719px) {
-  .cf-flow[data-branches] .cf-across {
+  .cf-flow[data-branches] :is(.cf-across, .cf-across-only) {
     display: none;
   }
 
@@ -1943,7 +1950,7 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on,
 }
 
 @container (max-width: 859px) {
-  .cf-flow[data-columns="6"] .cf-across {
+  .cf-flow[data-columns="6"] :is(.cf-across, .cf-across-only) {
     display: none;
   }
 

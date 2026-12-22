@@ -96,6 +96,7 @@ const PRELOAD: Flow = {
     ],
 };
 
+// The narrow list draws only hit and miss rails, so its legend drops every other entry.
 const LEGEND: [Kind, string][] = [
     ["every", "Every visit"],
     ["preload", "Preloaded"],
@@ -213,10 +214,10 @@ function FlowChart({ flow }: { flow: Flow }) {
                     {kinds.length > 1 && (
                         <div className="rf-legend" aria-hidden>
                             {kinds.map(([kind, label]) => (
-                                <span key={kind}><svg className="cf-swatch" data-kind={kind}><Line kind={kind} /></svg>{label}</span>
+                                <span key={kind} className={kind === "hit" || kind === "miss" ? undefined : "cf-across-only"}><svg className="cf-swatch" data-kind={kind}><Line kind={kind} /></svg>{label}</span>
                             ))}
                             {added.length > 0 && (
-                                <span className="cf-legend-added">
+                                <span className="cf-across-only">
                                     <i className={added.every(part => part.cache) ? "rf-swatch is-ink is-cache" : "rf-swatch is-ink"} />New in this phase
                                 </span>
                             )}
