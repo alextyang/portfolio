@@ -380,6 +380,13 @@ html[data-print-gl="hardware"] [data-ink-sampling] :is(svg,img),
 html[data-print-gl="hardware"] [data-ink-sampling] :is(svg,img) * {
   transition: none !important;
 }
+html[data-print-gl="hardware"] [data-ink-sampling-tone],
+html[data-print-gl="hardware"] [data-ink-sampling-tone] * {
+  transition-property: transform, translate, rotate, scale, background-color, border-color !important;
+}
+html[data-print-gl="hardware"] [data-ink-ready="live"]:not(.ink-word, [data-print-poster], .mantine-Tooltip-tooltip, [style*="opacity:"], [data-ink-sampling]) {
+  opacity: 1 !important;
+}
 [data-ink-ready], [data-ink-ready] * {
   color: transparent !important;
   background-color: transparent !important;

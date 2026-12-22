@@ -179,6 +179,7 @@ class SvgPrinter {
         generation: number;
         dynamic: boolean;
         scrollDynamic: boolean;
+        bakeWrapper: boolean;
     }>();
     private readonly cache = new Map<string, string>();
     private readonly pending = new Set<string>();
@@ -197,7 +198,7 @@ class SvgPrinter {
             if (svg.closest(SKIP_ROOT)) continue;
             if (svg.closest("[data-ink], [data-live-ink]")) continue;
             if (!isVisible(svg, svg.dataset.liveSvgReady === "1")) continue;
-            const rect = svg.getBoundingClientRect();
+            const rect = this.unrotatedRect(svg).rect;
             if (rect.width < 2 || rect.height < 2) continue;
             active.add(svg);
             this.ensure(svg, rect);
@@ -209,6 +210,98 @@ class SvgPrinter {
                 delete svg.dataset.liveSvgReady;
                 this.entries.delete(svg);
             }
+        }
+    }
+
+    private wrapperForInk(svg: SVGSVGElement): HTMLElement | null {
+        const parent = svg.parentElement;
+        if (!parent || parent.matches("[data-ink-action], .case-carousel-edge, .case-carousel-slide, .case-disclosure-panel")) {
+            return null;
+        }
+        return parent.parentElement?.matches("[data-ink-action]") ? parent : null;
+    }
+
+    private sampleTone<T>(svg: SVGSVGElement, read: () => T): T {
+        const marked: HTMLElement[] = [];
+        const owner = svg.closest<HTMLElement>("[data-ink-action]");
+        const wrapper = this.wrapperForInk(svg);
+        for (const node of [owner, wrapper]) {
+            if (node && !node.hasAttribute("data-ink-sampling-tone")) {
+                node.dataset.inkSamplingTone = "";
+                marked.push(node);
+            }
+        }
+        const hadReady = svg.dataset.liveSvgReady;
+        if (hadReady !== undefined) delete svg.dataset.liveSvgReady;
+        const hadSvgSampling = svg.hasAttribute("data-ink-sampling-tone");
+        if (!hadSvgSampling) svg.dataset.inkSamplingTone = "";
+        try {
+            return read();
+        } finally {
+            if (!hadSvgSampling) delete svg.dataset.inkSamplingTone;
+            if (hadReady !== undefined) svg.dataset.liveSvgReady = hadReady;
+            for (const node of marked) delete node.dataset.inkSamplingTone;
+        }
+    }
+
+    private unrotatedRect(svg: SVGSVGElement, style = getComputedStyle(svg)): { rect: DOMRect; transform: string } {
+        const bounds = svg.getBoundingClientRect();
+        const tf = style.transform;
+        if (!tf || tf === "none") return { rect: bounds, transform: "" };
+        const bw = Number.parseFloat(style.width);
+        const bh = Number.parseFloat(style.height);
+        if (!(bw > 0 && bh > 0)) return { rect: bounds, transform: tf };
+        const padX = style.boxSizing === "border-box" ? 0
+            : (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) +
+              (Number.parseFloat(style.borderLeftWidth) || 0) + (Number.parseFloat(style.borderRightWidth) || 0);
+        const padY = style.boxSizing === "border-box" ? 0
+            : (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0) +
+              (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
+        const w = bw + padX;
+        const h = bh + padY;
+        const m = new DOMMatrixReadOnly(tf);
+        const cx = bounds.left + bounds.width / 2 - m.m41;
+        const cy = bounds.top + bounds.height / 2 - m.m42;
+        return { rect: new DOMRect(cx - w / 2, cy - h / 2, w, h), transform: tf };
+    }
+
+    private readSvgOpacity(svg: SVGSVGElement): { inkOpacity: number; ancestorOpacity: number; bakeWrapper: boolean } {
+        const wrapper = this.wrapperForInk(svg);
+        const parent = svg.parentElement;
+        const selfOp = Number(getComputedStyle(svg).opacity);
+        const clampedSelf = Number.isFinite(selfOp) ? Math.max(0, Math.min(1, selfOp)) : 1;
+        if (!wrapper) {
+            return {
+                inkOpacity: clampedSelf,
+                ancestorOpacity: parent ? getEffectiveOpacity(parent) : 1,
+                bakeWrapper: false,
+            };
+        }
+        const rawWrap = Number(getComputedStyle(wrapper).opacity);
+        const wrapOp = Number.isFinite(rawWrap) ? Math.max(0, Math.min(1, rawWrap)) : 1;
+        const ancestorOpacity = wrapper.parentElement ? getEffectiveOpacity(wrapper.parentElement) : 1;
+        return {
+            inkOpacity: clampedSelf * wrapOp,
+            ancestorOpacity,
+            bakeWrapper: true,
+        };
+    }
+
+    private svgKey(svg: SVGSVGElement, w: number, h: number, color: string, stroke: string,
+        strokeWidth: string, strokeLinecap: string, strokeLinejoin: string, fill: string, inkOpacity: number) {
+        return `${w}x${h}|${inkOpacity.toFixed(3)}|${color}|${stroke}|${strokeWidth}|${strokeLinecap}|${strokeLinejoin}|${fill}|${svg.innerHTML}`;
+    }
+
+    interact(target: EventTarget | null) {
+        if (!(target instanceof Element)) return;
+        const owner = target.closest("[data-ink-action]");
+        if (!owner) return;
+        for (const svg of owner.querySelectorAll<SVGSVGElement>("svg")) {
+            if (svg.closest(SKIP_ROOT) || svg.closest("[data-ink], [data-live-ink]")) continue;
+            if (!isActuallyVisible(svg, svg.dataset.liveSvgReady === "1")) continue;
+            const rect = this.unrotatedRect(svg).rect;
+            if (rect.width < 2 || rect.height < 2) continue;
+            this.ensure(svg, rect);
         }
     }
 
@@ -230,10 +323,10 @@ class SvgPrinter {
                 updates.push({ img: entry.img, visible: false, left: 0, top: 0, width: 0, height: 0, opacity: "1", transform: "" });
                 continue;
             }
-            const rect = svg.getBoundingClientRect();
-            const parent = svg.parentElement;
-            const op = parent ? getEffectiveOpacity(parent) : 1;
-            const tf = getComputedStyle(svg).transform;
+            const style = getComputedStyle(svg);
+            const { rect, transform } = this.unrotatedRect(svg, style);
+            const opParent = entry.bakeWrapper ? svg.parentElement?.parentElement : svg.parentElement;
+            const op = opParent ? getEffectiveOpacity(opParent) : 1;
             updates.push({
                 img: entry.img,
                 visible: true,
@@ -242,7 +335,7 @@ class SvgPrinter {
                 width: rect.width + GUTTER * 2,
                 height: rect.height + GUTTER * 2,
                 opacity: String(op),
-                transform: tf === "none" ? "" : tf,
+                transform,
             });
         }
         for (const u of updates) {
@@ -261,18 +354,46 @@ class SvgPrinter {
     }
 
     private ensure(svg: SVGSVGElement, rect: DOMRect) {
-        const style = getComputedStyle(svg);
+        const sampled = this.sampleTone(svg, () => {
+            const style = getComputedStyle(svg);
+            const opacity = this.readSvgOpacity(svg);
+            const origShapes = svg.querySelectorAll("path, circle, rect, line, polyline, polygon");
+            const shapeStyles = Array.from(origShapes, node => {
+                const cs = getComputedStyle(node);
+                return {
+                    stroke: cs.stroke,
+                    strokeWidth: cs.strokeWidth,
+                    strokeLinecap: cs.strokeLinecap,
+                    strokeLinejoin: cs.strokeLinejoin,
+                    fill: cs.fill,
+                    opacity: cs.opacity,
+                };
+            });
+            return {
+                color: style.color,
+                stroke: style.stroke,
+                strokeWidth: style.strokeWidth,
+                strokeLinecap: style.strokeLinecap,
+                strokeLinejoin: style.strokeLinejoin,
+                fill: style.fill,
+                shapeStyles,
+                ...opacity,
+            };
+        });
+        const { inkOpacity, ancestorOpacity, bakeWrapper } = sampled;
         const w = Math.round(rect.width * RASTER) / RASTER;
         const h = Math.round(rect.height * RASTER) / RASTER;
-        const key = `${w}x${h}|${style.color}|${style.stroke}|${style.strokeWidth}|${style.fill}|${svg.innerHTML}`;
+        if (inkOpacity <= 0.005) return;
+        const key = this.svgKey(svg, w, h, sampled.color, sampled.stroke, sampled.strokeWidth,
+            sampled.strokeLinecap, sampled.strokeLinejoin, sampled.fill, inkOpacity);
         const existing = this.entries.get(svg);
         if (existing && existing.key === key) {
-            this.positionOne(svg, existing.img, rect);
+            this.positionOne(svg, existing.img, rect, ancestorOpacity);
             return;
         }
         const cached = this.cache.get(key);
         if (cached) {
-            this.mount(svg, key, cached, rect);
+            this.mount(svg, key, cached, rect, ancestorOpacity, bakeWrapper);
             return;
         }
         if (this.pending.has(key)) return;
@@ -284,19 +405,18 @@ class SvgPrinter {
         clone.setAttribute("height", String(h));
         clone.removeAttribute("data-live-svg-ready");
         clone.style.opacity = "1";
-        clone.style.color = style.color;
-        clone.style.stroke = style.stroke;
-        clone.style.strokeWidth = style.strokeWidth;
-        clone.style.strokeLinecap = style.strokeLinecap;
-        clone.style.strokeLinejoin = style.strokeLinejoin;
-        clone.style.fill = style.fill;
+        clone.style.color = sampled.color;
+        clone.style.stroke = sampled.stroke;
+        clone.style.strokeWidth = sampled.strokeWidth;
+        clone.style.strokeLinecap = sampled.strokeLinecap;
+        clone.style.strokeLinejoin = sampled.strokeLinejoin;
+        clone.style.fill = sampled.fill;
         clone.style.overflow = "visible";
         // Inline computed fill/stroke on child primitives so WebKit data:image/svg+xml
         // resolves currentColor identically to the live DOM.
-        const origShapes = svg.querySelectorAll("path, circle, rect, line, polyline, polygon");
         const cloneShapes = clone.querySelectorAll("path, circle, rect, line, polyline, polygon");
-        for (let i = 0; i < origShapes.length && i < cloneShapes.length; i++) {
-            const cs = getComputedStyle(origShapes[i]);
+        for (let i = 0; i < sampled.shapeStyles.length && i < cloneShapes.length; i++) {
+            const cs = sampled.shapeStyles[i];
             const el = cloneShapes[i] as SVGElement;
             el.style.stroke = cs.stroke;
             el.style.strokeWidth = cs.strokeWidth;
@@ -325,6 +445,7 @@ class SvgPrinter {
                 return;
             }
             ctx.scale(RASTER, RASTER);
+            ctx.globalAlpha = inkOpacity;
             ctx.drawImage(srcImg, GUTTER, GUTTER, w, h);
 
             const originX = snapDoc(rect.left + scrollX - GUTTER);
@@ -360,14 +481,22 @@ class SvgPrinter {
                     this.cache.set(key, url);
                     // Mount onto every currently matching SVG sharing this key.
                     for (const el of document.querySelectorAll<SVGSVGElement>("svg")) {
+                        if (this.entries.get(el)?.key === key) continue;
                         if (el.closest(SKIP_ROOT) || el.closest("[data-ink], [data-live-ink]")) continue;
                         if (!isActuallyVisible(el, el.dataset.liveSvgReady === "1")) continue;
-                        const s = getComputedStyle(el);
-                        const r = el.getBoundingClientRect();
-                        const ew = Math.round(r.width * RASTER) / RASTER;
-                        const eh = Math.round(r.height * RASTER) / RASTER;
-                        const ekey = `${ew}x${eh}|${s.color}|${s.stroke}|${s.strokeWidth}|${s.fill}|${el.innerHTML}`;
-                        if (ekey === key && this.entries.get(el)?.key !== key) this.mount(el, key, url, r);
+                        const match = this.sampleTone(el, () => {
+                            const s = getComputedStyle(el);
+                            const r = this.unrotatedRect(el, s).rect;
+                            const ew = Math.round(r.width * RASTER) / RASTER;
+                            const eh = Math.round(r.height * RASTER) / RASTER;
+                            const eop = this.readSvgOpacity(el);
+                            const ekey = this.svgKey(el, ew, eh, s.color, s.stroke, s.strokeWidth,
+                                s.strokeLinecap, s.strokeLinejoin, s.fill, eop.inkOpacity);
+                            return { r, eop, ekey };
+                        });
+                        if (match.ekey === key) {
+                            this.mount(el, key, url, match.r, match.eop.ancestorOpacity, match.eop.bakeWrapper);
+                        }
                     }
                 }, () => revokeIfBlob(url));
             });
@@ -378,7 +507,7 @@ class SvgPrinter {
         srcImg.src = svgUrl;
     }
 
-    private mount(svg: SVGSVGElement, key: string, url: string, rect: DOMRect) {
+    private mount(svg: SVGSVGElement, key: string, url: string, rect: DOMRect, ancestorOpacity: number, bakeWrapper: boolean) {
         let entry = this.entries.get(svg);
         if (!entry) {
             const img = document.createElement("img");
@@ -392,6 +521,7 @@ class SvgPrinter {
                 generation: 0,
                 dynamic: hasDynamicAncestor(svg) || !!svg.closest("[data-ink-action], .case-return, .case-carousel-edge"),
                 scrollDynamic: hasFixedOrStickyAncestor(svg),
+                bakeWrapper,
             };
             this.host.append(img);
             this.entries.set(svg, entry);
@@ -399,19 +529,19 @@ class SvgPrinter {
             entry.img.src = url;
             entry.url = url;
             entry.key = key;
+            entry.bakeWrapper = bakeWrapper;
         }
         svg.dataset.liveSvgReady = "1";
-        this.positionOne(svg, entry.img, rect);
+        this.positionOne(svg, entry.img, rect, ancestorOpacity);
     }
 
-    private positionOne(svg: SVGSVGElement, img: HTMLImageElement, rect: DOMRect) {
+    private positionOne(svg: SVGSVGElement, img: HTMLImageElement, rect: DOMRect, ancestorOpacity: number) {
         img.style.display = "block";
         img.style.left = `${rect.left + scrollX - GUTTER}px`;
         img.style.top = `${rect.top + scrollY - GUTTER}px`;
         img.style.width = `${rect.width + GUTTER * 2}px`;
         img.style.height = `${rect.height + GUTTER * 2}px`;
-        const parent = svg.parentElement;
-        img.style.opacity = String(parent ? getEffectiveOpacity(parent) : 1);
+        img.style.opacity = String(ancestorOpacity);
         const tf = getComputedStyle(svg).transform;
         img.style.transform = tf === "none" ? "" : tf;
     }
@@ -1228,6 +1358,7 @@ export class LiveExtras {
 
     interact(target: EventTarget | null) {
         this.frames.interact(target);
+        this.svgs.interact(target);
         this.svgs.syncPositions(true);
         this.pulseSync(320);
     }
