@@ -132,9 +132,13 @@ export class PageMirror {
         ctx.setTransform(viewport.dpr, 0, 0, viewport.dpr,
             -viewport.left * viewport.dpr, -viewport.top * viewport.dpr);
         this.selections = root.hasAttribute("data-ink") ? [] : selectionRects(root.ownerDocument);
-        // A root atom's opacity is applied by the compositor, exactly once.
-        const alpha = root.hasAttribute("data-ink") ? Number(this.style(root).opacity) : 1;
-        this.paintElement(root, alpha ? 1 / alpha : 1);
+        // Offline baked atoms cancel root opacity so CSS applies it once.
+        // Live hardware prints bake root tone opacity before the shader, while
+        // leaving motion/visibility elements under CSS opacity control.
+        const cancelRootOpacity = root.hasAttribute("data-ink") &&
+            (!this.liveRiso || root.matches(".ink-word, [data-print-poster]"));
+        const rootOpacity = cancelRootOpacity ? Number(this.style(root).opacity) : 1;
+        this.paintElement(root, rootOpacity > 0 ? 1 / rootOpacity : 1);
         return this.canvas;
     }
 

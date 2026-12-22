@@ -179,6 +179,7 @@ class SvgPrinter {
         generation: number;
         dynamic: boolean;
         scrollDynamic: boolean;
+        bakeWrapper: boolean;
     }>();
     private readonly cache = new Map<string, string>();
     private readonly pending = new Set<string>();
@@ -212,6 +213,59 @@ class SvgPrinter {
         }
     }
 
+    private wrapperForInk(svg: SVGSVGElement): HTMLElement | null {
+        const parent = svg.parentElement;
+        if (!parent || parent.matches("[data-ink-action], .case-carousel-edge, .case-carousel-slide, .case-disclosure-panel")) {
+            return null;
+        }
+        return parent.parentElement?.matches("[data-ink-action]") ? parent : null;
+    }
+
+    private sampleOpacity(svg: SVGSVGElement): { inkOpacity: number; ancestorOpacity: number; bakeWrapper: boolean } {
+        const wrapper = this.wrapperForInk(svg);
+        const parent = svg.parentElement;
+        const hadReady = svg.dataset.liveSvgReady;
+        if (hadReady !== undefined) delete svg.dataset.liveSvgReady;
+        const selfOp = Number(getComputedStyle(svg).opacity);
+        if (hadReady !== undefined) svg.dataset.liveSvgReady = hadReady;
+        const clampedSelf = Number.isFinite(selfOp) ? Math.max(0, Math.min(1, selfOp)) : 1;
+        if (!wrapper) {
+            return {
+                inkOpacity: clampedSelf,
+                ancestorOpacity: parent ? getEffectiveOpacity(parent) : 1,
+                bakeWrapper: false,
+            };
+        }
+        const hadSampling = wrapper.hasAttribute("data-ink-sampling-opacity");
+        if (!hadSampling) wrapper.dataset.inkSamplingOpacity = "";
+        const rawWrap = Number(getComputedStyle(wrapper).opacity);
+        if (!hadSampling) delete wrapper.dataset.inkSamplingOpacity;
+        const wrapOp = Number.isFinite(rawWrap) ? Math.max(0, Math.min(1, rawWrap)) : 1;
+        const ancestorOpacity = wrapper.parentElement ? getEffectiveOpacity(wrapper.parentElement) : 1;
+        return {
+            inkOpacity: clampedSelf * wrapOp,
+            ancestorOpacity,
+            bakeWrapper: true,
+        };
+    }
+
+    private svgKey(svg: SVGSVGElement, w: number, h: number, style: CSSStyleDeclaration, inkOpacity: number) {
+        return `${w}x${h}|${inkOpacity.toFixed(3)}|${style.color}|${style.stroke}|${style.strokeWidth}|${style.strokeLinecap}|${style.strokeLinejoin}|${style.fill}|${svg.innerHTML}`;
+    }
+
+    interact(target: EventTarget | null) {
+        if (!(target instanceof Element)) return;
+        const owner = target.closest("[data-ink-action]");
+        if (!owner) return;
+        for (const svg of owner.querySelectorAll<SVGSVGElement>("svg")) {
+            if (svg.closest(SKIP_ROOT) || svg.closest("[data-ink], [data-live-ink]")) continue;
+            if (!isActuallyVisible(svg, svg.dataset.liveSvgReady === "1")) continue;
+            const rect = svg.getBoundingClientRect();
+            if (rect.width < 2 || rect.height < 2) continue;
+            this.ensure(svg, rect);
+        }
+    }
+
     syncPositions(forceAll = false, scrollOnly = false) {
         const updates: Array<{
             img: HTMLImageElement;
@@ -231,8 +285,8 @@ class SvgPrinter {
                 continue;
             }
             const rect = svg.getBoundingClientRect();
-            const parent = svg.parentElement;
-            const op = parent ? getEffectiveOpacity(parent) : 1;
+            const opParent = entry.bakeWrapper ? svg.parentElement?.parentElement : svg.parentElement;
+            const op = opParent ? getEffectiveOpacity(opParent) : 1;
             const tf = getComputedStyle(svg).transform;
             updates.push({
                 img: entry.img,
@@ -264,15 +318,17 @@ class SvgPrinter {
         const style = getComputedStyle(svg);
         const w = Math.round(rect.width * RASTER) / RASTER;
         const h = Math.round(rect.height * RASTER) / RASTER;
-        const key = `${w}x${h}|${style.color}|${style.stroke}|${style.strokeWidth}|${style.fill}|${svg.innerHTML}`;
+        const { inkOpacity, ancestorOpacity, bakeWrapper } = this.sampleOpacity(svg);
+        if (inkOpacity <= 0.005) return;
+        const key = this.svgKey(svg, w, h, style, inkOpacity);
         const existing = this.entries.get(svg);
         if (existing && existing.key === key) {
-            this.positionOne(svg, existing.img, rect);
+            this.positionOne(svg, existing.img, rect, ancestorOpacity);
             return;
         }
         const cached = this.cache.get(key);
         if (cached) {
-            this.mount(svg, key, cached, rect);
+            this.mount(svg, key, cached, rect, ancestorOpacity, bakeWrapper);
             return;
         }
         if (this.pending.has(key)) return;
@@ -325,6 +381,7 @@ class SvgPrinter {
                 return;
             }
             ctx.scale(RASTER, RASTER);
+            ctx.globalAlpha = inkOpacity;
             ctx.drawImage(srcImg, GUTTER, GUTTER, w, h);
 
             const originX = snapDoc(rect.left + scrollX - GUTTER);
@@ -360,14 +417,16 @@ class SvgPrinter {
                     this.cache.set(key, url);
                     // Mount onto every currently matching SVG sharing this key.
                     for (const el of document.querySelectorAll<SVGSVGElement>("svg")) {
+                        if (this.entries.get(el)?.key === key) continue;
                         if (el.closest(SKIP_ROOT) || el.closest("[data-ink], [data-live-ink]")) continue;
                         if (!isActuallyVisible(el, el.dataset.liveSvgReady === "1")) continue;
                         const s = getComputedStyle(el);
                         const r = el.getBoundingClientRect();
                         const ew = Math.round(r.width * RASTER) / RASTER;
                         const eh = Math.round(r.height * RASTER) / RASTER;
-                        const ekey = `${ew}x${eh}|${s.color}|${s.stroke}|${s.strokeWidth}|${s.fill}|${el.innerHTML}`;
-                        if (ekey === key && this.entries.get(el)?.key !== key) this.mount(el, key, url, r);
+                        const eop = this.sampleOpacity(el);
+                        const ekey = this.svgKey(el, ew, eh, s, eop.inkOpacity);
+                        if (ekey === key) this.mount(el, key, url, r, eop.ancestorOpacity, eop.bakeWrapper);
                     }
                 }, () => revokeIfBlob(url));
             });
@@ -378,7 +437,7 @@ class SvgPrinter {
         srcImg.src = svgUrl;
     }
 
-    private mount(svg: SVGSVGElement, key: string, url: string, rect: DOMRect) {
+    private mount(svg: SVGSVGElement, key: string, url: string, rect: DOMRect, ancestorOpacity: number, bakeWrapper: boolean) {
         let entry = this.entries.get(svg);
         if (!entry) {
             const img = document.createElement("img");
@@ -392,6 +451,7 @@ class SvgPrinter {
                 generation: 0,
                 dynamic: hasDynamicAncestor(svg) || !!svg.closest("[data-ink-action], .case-return, .case-carousel-edge"),
                 scrollDynamic: hasFixedOrStickyAncestor(svg),
+                bakeWrapper,
             };
             this.host.append(img);
             this.entries.set(svg, entry);
@@ -399,19 +459,19 @@ class SvgPrinter {
             entry.img.src = url;
             entry.url = url;
             entry.key = key;
+            entry.bakeWrapper = bakeWrapper;
         }
         svg.dataset.liveSvgReady = "1";
-        this.positionOne(svg, entry.img, rect);
+        this.positionOne(svg, entry.img, rect, ancestorOpacity);
     }
 
-    private positionOne(svg: SVGSVGElement, img: HTMLImageElement, rect: DOMRect) {
+    private positionOne(svg: SVGSVGElement, img: HTMLImageElement, rect: DOMRect, ancestorOpacity: number) {
         img.style.display = "block";
         img.style.left = `${rect.left + scrollX - GUTTER}px`;
         img.style.top = `${rect.top + scrollY - GUTTER}px`;
         img.style.width = `${rect.width + GUTTER * 2}px`;
         img.style.height = `${rect.height + GUTTER * 2}px`;
-        const parent = svg.parentElement;
-        img.style.opacity = String(parent ? getEffectiveOpacity(parent) : 1);
+        img.style.opacity = String(ancestorOpacity);
         const tf = getComputedStyle(svg).transform;
         img.style.transform = tf === "none" ? "" : tf;
     }
@@ -1228,6 +1288,7 @@ export class LiveExtras {
 
     interact(target: EventTarget | null) {
         this.frames.interact(target);
+        this.svgs.interact(target);
         this.svgs.syncPositions(true);
         this.pulseSync(320);
     }

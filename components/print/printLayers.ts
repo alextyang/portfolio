@@ -22,7 +22,7 @@ type InkEntry = {
     content: string;
     activeState: string;
     initial: boolean;
-    printing: boolean;
+    printing: Set<string>;
     skipped: boolean;
     blankRetries: number;
     failed?: boolean;
@@ -254,7 +254,7 @@ export class PrintLayers {
         const ink = element.closest<HTMLElement>("[data-ink]");
         if (ink) {
             const entry = this.inkEntries.get(ink);
-            if (entry && !entry.states.has("rest") && !entry.printing) {
+            if (entry && !entry.states.has("rest") && !entry.printing.size) {
                 entry.skipped = false;
                 this.inkQueue.add(ink);
                 this.scheduleSlice();
@@ -275,10 +275,10 @@ export class PrintLayers {
         // until the new print swaps in (zero unprinted flash).
         if (entry.states.has("rest")) {
             entry.generation++;
-            entry.printing = false;
+            entry.printing.clear();
             entry.skipped = false;
             entry.content = "";
-            this.printInkElement(el, "rest", true);
+            this.printInkElement(el, this.resolveState(el), true);
             return;
         }
         this.resetInkEntry(el, entry, true);
@@ -297,11 +297,11 @@ export class PrintLayers {
                 this.wake();
                 continue;
             }
-            if (!entry.states.has("rest") && !entry.printing) {
+            if (!entry.states.has("rest") && !entry.printing.size) {
                 entry.skipped = false;
                 if (el.matches("[data-show='true']")) {
                     this.inkQueue.delete(el);
-                    this.printInkElement(el, "rest");
+                    this.printInkElement(el, this.resolveState(el));
                 } else {
                     this.inkQueue.add(el);
                 }
@@ -349,7 +349,7 @@ export class PrintLayers {
         entry.height = 0;
         entry.content = "";
         entry.activeState = "rest";
-        entry.printing = false;
+        entry.printing.clear();
         entry.skipped = false;
         entry.blankRetries = 0;
         entry.failed = false;
@@ -409,7 +409,7 @@ export class PrintLayers {
                     content: "",
                     activeState: "rest",
                     initial: inView,
-                    printing: false,
+                    printing: new Set(),
                     skipped: false,
                     blankRetries: 0,
                 };
@@ -424,7 +424,7 @@ export class PrintLayers {
                 entry.content !== elementSignature(el)) {
                 if (el.matches(".case-video-time-plain")) {
                     entry.generation++;
-                    entry.printing = false;
+                    entry.printing.clear();
                     entry.skipped = false;
                     entry.content = "";
                     this.printInkElement(el, "rest", true);
@@ -432,7 +432,7 @@ export class PrintLayers {
                     this.resetInkEntry(el, entry, true);
                     this.inkQueue.add(el);
                 }
-            } else if (!entry.states.has("rest") && !entry.printing && !entry.skipped && !this.inkQueue.has(el)) {
+            } else if (!entry.states.has("rest") && !entry.printing.size && !entry.skipped && !this.inkQueue.has(el)) {
                 this.inkQueue.add(el);
             }
         }
@@ -629,7 +629,7 @@ export class PrintLayers {
             if (nextInk && (!nextStill || nextInk.dist <= nextStill.dist)) {
                 ii++;
                 if (this.inkQueue.delete(nextInk.el)) {
-                    this.printInkElement(nextInk.el, this.inkEntries.get(nextInk.el)?.activeState || "rest");
+                    this.printInkElement(nextInk.el, this.resolveState(nextInk.el));
                     count++;
                 }
             } else if (nextStill) {
@@ -680,9 +680,9 @@ export class PrintLayers {
         this.notifyReady();
     }
 
-    private printInkElement(el: HTMLElement, state: string, replace = false) {
+    private printInkElement(el: HTMLElement, requestedState: string, replace = false) {
         const entry = this.inkEntries.get(el);
-        if (!entry || !el.isConnected || (!replace && state === "rest" && (entry.printing || entry.states.has("rest")))) {
+        if (!entry || !el.isConnected) {
             this.settleInitial(el);
             return;
         }
@@ -701,9 +701,19 @@ export class PrintLayers {
 
         let box: DOMRect;
         let printable: boolean;
+        let state: string;
+        let rootOpacity: string;
         try {
+            // Temporarily unmask the source DOM without CSS transitions so
+            // getComputedStyle reads final ink/underline/opacity synchronously,
+            // and never caches a hovered/focused capture under "rest".
+            el.dataset.inkSampling = "";
+            if (hadReady) delete el.dataset.inkReady;
+            if (hadState) delete el.dataset.inkState;
             box = el.getBoundingClientRect();
             printable = this.isPrintable(el, box);
+            state = this.resolveState(el);
+            rootOpacity = Number(getComputedStyle(el).opacity).toFixed(3);
         } catch {
             restore();
             this.settleInitial(el);
@@ -715,7 +725,28 @@ export class PrintLayers {
             this.settleInitial(el);
             return;
         }
-        entry.skipped = false;
+        if (!replace) {
+            if (entry.printing.has(state)) {
+                restore();
+                if (requestedState === "rest" && state !== "rest") entry.skipped = true;
+                this.settleInitial(el);
+                return;
+            }
+            const cached = entry.states.get(state);
+            if (cached) {
+                restore();
+                if (requestedState === "rest" && state !== "rest") entry.skipped = true;
+                if (!entry.states.has("rest") || entry.activeState !== state) {
+                    this.applyInkState(el, entry, state, cached.url);
+                }
+                this.settleInitial(el);
+                return;
+            }
+        }
+        entry.skipped = requestedState === "rest" && state !== "rest";
+        if (!entry.states.size || requestedState === entry.activeState) {
+            entry.activeState = state;
+        }
 
         // Wait for poster images to finish loading and decoding before printing.
         if (el.matches("[data-print-poster]")) {
@@ -732,7 +763,7 @@ export class PrintLayers {
                 if (!this.waitingImages.has(img)) {
                     this.waitingImages.add(img);
                     waitImage(img, () => {
-                        if (this.disposed || !el.isConnected || entry.states.has("rest") || entry.printing) return;
+                        if (this.disposed || !el.isConnected || entry.states.has("rest") || entry.printing.size) return;
                         entry.skipped = false;
                         this.inkQueue.add(el);
                         this.scheduleSlice();
@@ -753,22 +784,26 @@ export class PrintLayers {
             return;
         }
 
-        // Reuse one print for repeated carousel marquee edge labels and video Play/Pause toggles.
+        // Reuse one print for repeated carousel marquee edge labels and video Play/Pause toggles
+        // sharing the same interaction state and sampled root opacity.
         const isVideoToggleLabel = el.dataset.ink === "video-Play" || el.dataset.ink === "video-Pause" ||
             el.dataset.ink === "video-Play-pair" || el.dataset.ink === "video-Pause-pair";
-        const edgeKey = (edge || isVideoToggleLabel) ? `${el.dataset.ink}|${w}|${h}|${content}` : null;
+        const edgeKey = (edge || isVideoToggleLabel) ? `${el.dataset.ink}|${state}|${rootOpacity}|${w}|${h}|${content}` : null;
         if (edgeKey && this.edgeCache.has(edgeKey)) {
             const url = this.edgeCache.get(edgeKey)!;
             restore();
-            entry.width = box.width;
-            entry.height = box.height;
-            entry.content = content;
+            if (state === "rest" || !entry.width || !entry.height) {
+                entry.width = box.width;
+                entry.height = box.height;
+                entry.content = content;
+            }
+            const isInitialApply = !this.initialDone && entry.initial && !entry.states.size;
             entry.states.set(state, { url, shared: true });
             const apply = () => {
                 if (this.disposed || !el.isConnected) return;
-                this.applyInkState(el, entry, state, url);
+                if (entry.activeState === state) this.applyInkState(el, entry, state, url);
             };
-            if (!this.initialDone && entry.initial && state === "rest") {
+            if (isInitialApply) {
                 this.initialApply.push(apply);
                 this.settleInitial(el);
             } else {
@@ -777,7 +812,7 @@ export class PrintLayers {
             return;
         }
 
-        // Lock document-space origin from resting print so hover/active states
+        // Lock document-space origin from first capture so hover/focus/rest states
         // never shift or resample halftone screen phase or ink film mottle.
         if (!entry.origin || (state === "rest" && (Math.abs(box.width - entry.width) > 0.25 ||
             Math.abs(box.height - entry.height) > 0.25 || content !== entry.content))) {
@@ -795,11 +830,6 @@ export class PrintLayers {
         let loadingImage = false;
         let blankOutput = false;
         try {
-            // Temporarily unmask the source DOM without CSS transitions so
-            // getComputedStyle reads final ink/underline/opacity synchronously.
-            el.dataset.inkSampling = "";
-            if (hadReady) delete el.dataset.inkReady;
-            if (hadState) delete el.dataset.inkState;
             const capture = mirrorAtom(el, this.mirror, box, origin);
             if (this.mirror.loading && el.querySelector("img, iframe")) {
                 loadingImage = true;
@@ -830,7 +860,7 @@ export class PrintLayers {
             entry.skipped = true;
             void this.mirror.imagesReady().catch(() => {}).finally(() => {
                 if (this.disposed || !el.isConnected || entry.generation !== token) return;
-                if (state === "rest" && (entry.states.has("rest") || entry.printing)) return;
+                if (entry.states.has(state) || entry.printing.has(state)) return;
                 entry.skipped = false;
                 this.inkQueue.add(el);
                 this.scheduleSlice();
@@ -846,7 +876,7 @@ export class PrintLayers {
                 entry.skipped = true;
                 window.setTimeout(() => {
                     if (this.disposed || !el.isConnected || entry.generation !== token) return;
-                    if (state === "rest" && (entry.states.has("rest") || entry.printing)) return;
+                    if (entry.states.has(state) || entry.printing.has(state)) return;
                     entry.skipped = false;
                     this.inkQueue.add(el);
                     this.scheduleSlice();
@@ -869,8 +899,8 @@ export class PrintLayers {
             return;
         }
 
-        entry.printing = true;
-        if (state === "rest") {
+        entry.printing.add(state);
+        if (state === "rest" || !entry.width || !entry.height) {
             entry.width = box.width;
             entry.height = box.height;
             entry.content = content;
@@ -879,12 +909,12 @@ export class PrintLayers {
         encodeCanvas(inkCanvas, url => {
             if (!url || this.disposed || entry.generation !== token || !el.isConnected) {
                 if (url) revokeIfBlob(url);
-                if (entry.generation === token) entry.printing = false;
+                if (entry.generation === token) entry.printing.delete(state);
                 this.settleInitial(el);
                 return;
             }
             afterImageReady(url, () => {
-                if (entry.generation === token) entry.printing = false;
+                if (entry.generation === token) entry.printing.delete(state);
                 if (this.disposed || entry.generation !== token || !el.isConnected) {
                     revokeIfBlob(url);
                     this.settleInitial(el);
@@ -897,7 +927,7 @@ export class PrintLayers {
                     if (existing) {
                         revokeIfBlob(url);
                         entry.states.set(state, { url: existing, shared: true });
-                        if (entry.activeState === state || state === "rest") {
+                        if (entry.activeState === state) {
                             this.applyInkState(el, entry, state, existing);
                         }
                         this.settleInitial(el);
@@ -908,13 +938,14 @@ export class PrintLayers {
                     const prev = entry.states.get(state);
                     if (prev && prev.url !== url && !prev.shared) prevToRevoke = prev.url;
                 }
+                const isInitialApply = !this.initialDone && entry.initial && !entry.states.size;
                 entry.states.set(state, { url, shared });
                 const apply = () => {
                     if (this.disposed || entry.generation !== token || !el.isConnected) return;
                     if (entry.states.get(state)?.url !== url) return;
                     if (entry.activeState === state) this.applyInkState(el, entry, state, url);
                 };
-                if (!this.initialDone && entry.initial && state === "rest") {
+                if (isInitialApply) {
                     this.initialApply.push(apply);
                     this.settleInitial(el);
                 } else {
@@ -928,7 +959,7 @@ export class PrintLayers {
                 }
             }, () => {
                 if (entry.generation === token) {
-                    entry.printing = false;
+                    entry.printing.delete(state);
                     entry.failed = true;
                 }
                 revokeIfBlob(url);
@@ -943,7 +974,8 @@ export class PrintLayers {
         const owner = el.closest<HTMLElement>(INTERACTIVE_OWNER);
         if (owner) {
             if (owner.matches(":active")) return "active";
-            if (owner.matches(":focus-visible, :has(:focus-visible)")) return "focus";
+            if (owner.matches(":focus-visible, :has(:focus-visible)") ||
+                owner.closest(".mantine-SegmentedControl-control")?.matches(":has(input:focus-visible)")) return "focus";
             if (owner.matches(":hover")) return "hover";
         }
         const links = el.querySelectorAll<HTMLElement>("a, .cursor-pointer");
@@ -968,10 +1000,11 @@ export class PrintLayers {
         }
         for (const el of candidates) {
             const entry = this.inkEntries.get(el);
-            if (!entry || !entry.states.has("rest")) continue;
+            if (!entry || (!entry.states.size && !entry.printing.size)) continue;
             const nextState = this.resolveState(el);
             if (nextState === entry.activeState) continue;
             const cached = entry.states.get(nextState);
+            entry.skipped = false;
             if (cached) {
                 this.applyInkState(el, entry, nextState, cached.url);
             } else {
