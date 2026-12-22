@@ -510,7 +510,9 @@ export class PrintLayers {
             }
         }
 
-        if (!this.colour && document.querySelector(".case-body")) this.colour = new MediaColour(this.host);
+        if (!this.colour && document.querySelector(".case-body")) {
+            this.colour = new MediaColour(this.host, source => this.stills.get(source)?.canvas);
+        }
         this.colour?.index(this.bounds);
         this.extras.scan();
         this.rescan = false;
@@ -997,12 +999,21 @@ export class PrintLayers {
 
     private resetStillEntry(source: HTMLImageElement, entry: StillEntry, src: string, rect: DOMRect) {
         entry.generation++;
+        if (entry.canvas && entry.src === src && rect.width && rect.height) {
+            // Moved or resized: carry the old print along until its reprint
+            // replaces it, so neither the ink nor the colour over it blinks.
+            Object.assign(entry.canvas.style, {
+                left: rect.x + "px", top: rect.y + "px",
+                width: rect.width + "px", height: rect.height + "px",
+            });
+        } else {
+            entry.canvas?.remove();
+            entry.canvas = null;
+        }
         entry.src = src;
         entry.rect = rect;
         entry.printing = false;
         entry.done = false;
-        entry.canvas?.remove();
-        entry.canvas = null;
         if (entry.fittedUrl) {
             revokeIfBlob(entry.fittedUrl);
             entry.fittedUrl = undefined;
@@ -1159,7 +1170,8 @@ export class PrintLayers {
 
         const canvas = document.createElement("canvas");
         canvas.dataset.printStill = "";
-        if (document.documentElement.hasAttribute("data-vt-preparing")) canvas.dataset.inkInstant = "1";
+        // A reprint takes over from the same ink, so only a first print fades in.
+        if (entry.canvas || document.documentElement.hasAttribute("data-vt-preparing")) canvas.dataset.inkInstant = "1";
         const radius = getComputedStyle(source).borderTopLeftRadius;
         canvas.style.borderRadius = radius;
         canvas.style.clipPath = `inset(0 round ${radius})`;
@@ -1179,6 +1191,7 @@ export class PrintLayers {
         entry.done = true;
         this.host.append(canvas);
         this.clearProof(source);
+        this.colour?.update(source);
         this.notifyReady();
     }
 

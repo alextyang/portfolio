@@ -155,7 +155,7 @@
   `/case/emails`, and `/case/cache`.
   Case stills, carousel slides and videos show their colour originals at 80% (`--media-colour`)
   over the riso plate, so the print grain shows through; there is no colour fade. `MediaColour`
-  places the still colour planes, `.ink-colour` covers fitted carousel slides, and the colour video
+  places each still colour plane only once that still's print has mounted and finished fading in, `.ink-colour` covers fitted carousel slides, and the colour video
   sits over its plate video. Chart-like media opt out via `inkOnly` on `CaseImage`/`CaseVideo`
   (rendered as `data-ink-only` on the figure / colour wrapper, set on all six Cache Web Inspector
   network-timeline comparison recordings in `content/cache/figures.tsx`): both live and prebaked

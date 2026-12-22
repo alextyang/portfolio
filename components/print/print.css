@@ -4,8 +4,8 @@ html[data-print] {
   --print-paper: rgb(237, 238, 242);
   --media-paper: url("./paper-tile.webp");
   --proof: rgb(45 56 138);
-  /* Case media show in colour from the start; the rest is the pre-printed
-     riso plate showing through, a light print over the colour. */
+  /* Case media show in colour as soon as they are printed; the rest is the
+     riso print showing through, a light print over the colour. */
   --media-colour: .8;
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px repeat scroll;
 }
@@ -300,6 +300,12 @@ html[data-print]:not([data-bake-ink]) [data-case-page] .case-video-colour[data-i
     width: var(--media-measure);
     margin-inline: calc((100% - var(--media-measure)) / 2);
   }
+}
+
+/* The server sends the original as the source. Until hydration swaps in the
+   blank spacer, keep its pixels out of the box; the keyline stays. */
+html[data-print] .case-image img[data-print-figure]:not([src^="data:"]) {
+  object-position: -200vw 0;
 }
 
 .case-image img[data-figure-proof] {

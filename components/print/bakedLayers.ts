@@ -12,6 +12,8 @@ export class BakedLayers {
     private readonly bounds = new WeakMap<Element, DOMRect>();
     private readonly stills = new Set<HTMLImageElement>();
     private readonly dirty = new Set<HTMLImageElement>();
+    // No usable plate: the monochrome proof is the final print.
+    private readonly proofed = new WeakSet<HTMLImageElement>();
     private rescan = true;
     private colour?: MediaColour;
     private readonly native: NativeMedia;
@@ -91,7 +93,10 @@ export class BakedLayers {
                 this.active.delete(source);
             }
         }
-        if (!this.colour && document.querySelector(".case-body")) this.colour = new MediaColour(this.host);
+        if (!this.colour && document.querySelector(".case-body")) {
+            this.colour = new MediaColour(this.host, source =>
+                this.native.stillFrame(source) ?? (this.proofed.has(source) ? source : null));
+        }
         this.native.index(this.bounds);
         this.colour?.index(this.bounds);
         this.rescan = false;
@@ -116,12 +121,11 @@ export class BakedLayers {
         if (source.closest(".case-carousel-slide")) return;
         if (!rect || rect.bottom < scrollY - innerHeight || rect.top > scrollY + 2 * innerHeight) return;
         const state = this.mirror.resting(source, rect);
-        if (state === "ready") {
-            this.clearProof(source);
-            return;
-        }
-        if (state === "pending" && this.native.hasStill(source)) return;
-        this.setProof(source);
+        if (state === false) this.proofed.add(source);
+        else this.proofed.delete(source);
+        if (state === "ready") this.clearProof(source);
+        else if (state === false || !this.native.hasStill(source)) this.setProof(source);
+        this.colour?.update(source);
     }
 
     render() {

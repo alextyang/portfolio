@@ -1,7 +1,7 @@
 import { positionRect } from "./videoPlane";
 
-// Case stills show in colour from the start, with no fade: the decoded,
-// unfiltered original over its pre-printed riso plate. print.css sets the
+// Case stills show in colour once their ink is down, with no colour fade: the
+// decoded, unfiltered original over its settled riso print. print.css sets the
 // plane's opacity (--media-colour), so a light share of the plate's print
 // shows through. The wrapper isolates its group and multiplies the paper
 // tile over the original, so white shows exactly the print's white.
@@ -31,11 +31,20 @@ function placeImage(surface: HTMLElement, source: HTMLImageElement) {
     surface.style.setProperty("--paper-y", -y + "px");
 }
 
+type Plane = {
+    src: string;
+    surface: HTMLElement;
+    decoded: boolean;
+    ink?: HTMLElement; // the printed layer this plane last saw
+    inked: boolean; // that layer has finished fading in
+};
+
 export class MediaColour {
     private sources: { source: HTMLImageElement; top: number; bottom: number }[] = [];
-    private readonly planes = new Map<HTMLImageElement, { src: string; surface: HTMLElement }>();
+    private readonly planes = new Map<HTMLImageElement, Plane>();
 
-    constructor(private host: HTMLElement) {}
+    // `printed` returns the source's mounted print, or nothing while it has none.
+    constructor(private host: HTMLElement, private printed: (source: HTMLImageElement) => HTMLElement | null | undefined) {}
 
     // Rebuild on layout only. Inactive slides have no box; a zoomed figure
     // shows its own native-size original instead.
@@ -54,9 +63,36 @@ export class MediaColour {
                 this.planes.delete(source);
             } else {
                 placeImage(plane.surface, source);
+                this.update(source);
             }
         }
         this.scroll();
+    }
+
+    // Call whenever a source's print mounts, changes or goes. The original and
+    // the print load in either order; colour waits for both, and for the ink's
+    // own fade, so it never shows over bare paper.
+    update(source: HTMLImageElement) {
+        const plane = this.planes.get(source);
+        if (!plane) return;
+        const ink = this.printed(source) ?? undefined;
+        if (plane.ink !== ink) {
+            plane.ink = ink;
+            const fades = ink?.getAnimations() ?? [];
+            plane.inked = !!ink && !fades.length;
+            // A cancelled fade (view transition, reduced motion) also ends it.
+            if (fades.length) void Promise.allSettled(fades.map(fade => fade.finished)).then(() => {
+                if (this.planes.get(source) !== plane || plane.ink !== ink) return;
+                plane.inked = true;
+                this.update(source);
+            });
+        }
+        if (!plane.decoded || !plane.inked) {
+            plane.surface.remove();
+        } else if (!plane.surface.isConnected && source.isConnected) {
+            placeImage(plane.surface, source);
+            this.host.append(plane.surface);
+        }
     }
 
     // Decode originals one screen ahead; keep them once shown.
@@ -68,13 +104,14 @@ export class MediaColour {
             image.crossOrigin = "anonymous";
             image.src = src;
             const surface = wrap(image);
-            this.planes.set(source, { src, surface });
+            const plane: Plane = { src, surface, decoded: false, inked: false };
+            this.planes.set(source, plane);
             void image.decode().then(() => {
-                if (this.planes.get(source)?.surface !== surface || !source.isConnected) return;
-                placeImage(surface, source);
-                this.host.append(surface);
+                if (this.planes.get(source) !== plane) return;
+                plane.decoded = true;
+                this.update(source);
             }, () => {
-                if (this.planes.get(source)?.surface === surface) this.planes.delete(source);
+                if (this.planes.get(source) === plane) this.planes.delete(source);
             });
         }
     };

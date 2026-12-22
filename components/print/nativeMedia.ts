@@ -32,6 +32,7 @@ export class NativeMedia {
     constructor(private host: HTMLElement, private wake: () => void, private preprinted: boolean) {}
 
     hasStill(source: HTMLImageElement) { return this.stills.has(source); }
+    stillFrame(source: HTMLImageElement) { return this.stills.get(source)?.frame; }
 
     private frame(src: string) {
         const frame = document.createElement("div");
