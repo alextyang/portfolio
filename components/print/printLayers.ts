@@ -1002,9 +1002,11 @@ export class PrintLayers {
         if (entry.canvas && entry.src === src && rect.width && rect.height) {
             // Moved or resized: carry the old print along until its reprint
             // replaces it, so neither the ink nor the colour over it blinks.
+            const radius = getComputedStyle(source).borderTopLeftRadius;
             Object.assign(entry.canvas.style, {
                 left: rect.x + "px", top: rect.y + "px",
                 width: rect.width + "px", height: rect.height + "px",
+                borderRadius: radius, clipPath: `inset(0 round ${radius})`,
             });
         } else {
             entry.canvas?.remove();
@@ -1023,7 +1025,7 @@ export class PrintLayers {
                 delete frame.dataset.fitted;
             }
         }
-        if (!entry.carousel && rect.width && rect.height) this.setProof(source);
+        if (!entry.canvas && !entry.carousel && rect.width && rect.height) this.setProof(source);
     }
 
     private dropStillEntry(source: HTMLImageElement, entry: StillEntry) {

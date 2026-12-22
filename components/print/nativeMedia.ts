@@ -37,6 +37,7 @@ export class NativeMedia {
     private frame(src: string) {
         const frame = document.createElement("div");
         frame.dataset.printPlate = src;
+        if (document.documentElement.hasAttribute("data-vt-preparing")) frame.dataset.inkInstant = "1";
         this.host.append(frame);
         return frame;
     }

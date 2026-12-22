@@ -1,7 +1,14 @@
-import { matchesImage } from "./nativeStates";
+import { imageURL, matchesImage } from "./nativeStates";
 import risoSizes from "./risoSizes.json";
 
 const plates: Record<string, { tone: string; widths: number[] }> = risoSizes;
+
+async function decodes(value: string) {
+    const image = new Image();
+    image.src = imageURL(value) ?? "";
+    try { await image.decode(); } catch { return false; }
+    return true;
+}
 
 // The original screenshot is always a usable native-size fallback. Upgrade
 // only after the generated URL, tone selector and intrinsic size all match;
@@ -38,17 +45,23 @@ export function preparePlates(source: HTMLImageElement) {
         delete frame.dataset.fitted;
         const [h, url] = style.getPropertyValue("--slide-" + w).trim().split(/\s+/);
         const valid = enabled && Math.abs(Number(h) - 2 * (rect.height - 2 * border)) <= 1;
-        void (valid ? matchesImage(url, w, Number(h)) : Promise.resolve(false)).then(ok => {
-            if (disposed || raster !== w) return;
-            if (ok) {
-                frame.style.setProperty("--fitted", url);
-                frame.dataset.fitted = "baked";
-                return;
-            }
+        // data-fitted also reveals the colour, so set it only once that print has
+        // decoded: the exact slide, else a covering riso, else the inked original.
+        void (async () => {
+            const stale = () => disposed || raster !== w;
+            const show = (value: string, kind: string) => {
+                frame.style.setProperty("--fitted", value);
+                frame.dataset.fitted = kind;
+            };
+            const exact = valid && await matchesImage(url, w, Number(h));
+            if (stale()) return;
+            if (exact) return show(url, "baked");
             const riso = fallbackRiso(w);
-            frame.style.setProperty("--fitted", riso ?? proof);
-            frame.dataset.fitted = riso ? "riso" : "proof";
-        });
+            const printed = !!riso && await decodes(riso);
+            if (stale()) return;
+            if (riso && printed) return show(riso, "riso");
+            if (await decodes(proof) && !stale()) show(proof, "proof");
+        })();
     }
     // Warm all slide surfaces together, one screen ahead.
     const observer = new IntersectionObserver(records => {

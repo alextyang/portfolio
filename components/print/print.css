@@ -570,7 +570,7 @@ html[data-print] .case-image[aria-pressed="true"] .ink-window::after {
 .case-image[data-fitted="riso"] .ink-window::before {
   filter: url(#case-print-ink);
 }
-.case-image[data-ink-only][data-fitted="proof"] .ink-window::before,
+.case-image[data-fitted="proof"] .ink-window::before,
 html[data-print] .case-image[data-ink-only][aria-pressed="true"] .ink-inspector {
   filter: grayscale(1) url(#case-print-ink);
 }
@@ -764,6 +764,7 @@ html[data-vt-preparing] [data-page-print-overlay] [data-print-live],
 html[data-vt-preparing] [data-print-glass],
 html[data-vt-preparing] [data-home-page] > .fixed > div,
 [data-ink-instant]::before,
+[data-print-plate][data-ink-instant],
 [data-print-still][data-ink-instant],
 [data-print-live][data-ink-instant] {
   animation: none !important;

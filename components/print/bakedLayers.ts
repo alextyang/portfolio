@@ -111,6 +111,7 @@ export class BakedLayers {
     }
 
     private clearProof(source: HTMLImageElement) {
+        this.proofed.delete(source);
         if (!source.hasAttribute("data-figure-proof")) return;
         source.removeAttribute("data-figure-proof");
         source.style.removeProperty("--figure-proof");
