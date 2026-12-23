@@ -30,17 +30,59 @@ html[data-print] {
   --hover-bg-color: rgb(232, 232, 232);
 }
 
-/* Plain mode restores the pre-print dashed, 30%-opacity Center Centre divider
+/* Plain mode restores the pre-print dashed, 30%-opacity section dividers
    while print mode keeps the full-ink solid 1px rule for halftone continuity. */
-html:not([data-print]) [data-ink="centre"] .border-black {
+html:not([data-print]) [data-ink="centre"] .border-black,
+html:not([data-print]) [data-ink="experiments"] .border-black {
   border-top-style: dashed;
   opacity: 0.3;
 }
 
-/* Plain mode softens the three homepage poster titles and raises their
+html[data-print]:not([data-bake-ink]) [data-ink="experiments"] .border-black {
+  border-color: var(--proof);
+}
+
+/* Plain mode softens the homepage poster titles and raises their
    subtitles from 60% to 85% opacity; print mode stays untouched. */
-html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"]) > h3 {
+html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"], [data-ink="campfire-caption"], [data-ink="emotion-caption"]) > h3 {
   --weight-heading: 450;
+}
+
+/* Experiments keep a single print-safe transparent <img> for SSR/pre-hydration and
+   all html[data-print] modes without duplicate images. Plain-mode pre-GL/non-GL
+   fallback shows the light idle poster and crossfades to the dark reveal on hover/focus. */
+html:not([data-print]) [data-exp-poster] img {
+  opacity: 0;
+}
+
+html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::before,
+html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::before {
+  background-image: var(--exp-idle-bg);
+}
+
+html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::after {
+  background-image: var(--exp-reveal-bg);
+  opacity: 0;
+  transition: opacity 300ms ease-out;
+}
+
+html:not([data-print]) a:is(:hover, :focus-visible) > [data-exp-poster]:not([data-exp-glyph-ready])::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::after {
+    transition: none;
+  }
 }
 
 html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"]) > p {

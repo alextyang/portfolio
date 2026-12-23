@@ -22,6 +22,8 @@ const fragmentShader = /* glsl */ `
     varying vec2 vUv;
 
     uniform sampler2D uImage;
+    uniform sampler2D uRevealImage;
+    uniform float uHasRevealImage;
     uniform sampler2D uFont;
 
     uniform vec2  uResolution;
@@ -274,7 +276,10 @@ const fragmentShader = /* glsl */ `
         vec4 cell4 = renderGlyph(pix, uFineCell,       tStep);
 
         // Original image at full resolution (keying uses un-remapped source color)
-        vec3 imgCol = texture2D(uImage, vUv).rgb;
+        vec3 baseImgCol = texture2D(uImage, vUv).rgb;
+        vec3 imgCol = (uHasRevealImage > 0.5 && cellPhase4 > 0.0)
+            ? texture2D(uRevealImage, vUv).rgb
+            : baseImgCol;
         vec3 imgHsv = rgb2hsv(imgCol);
         float lowSat  = 1.0 - smoothstep(0.03, 0.18, imgHsv.y);
         float highVal = smoothstep(0.86, 0.99, imgHsv.z);
@@ -303,6 +308,8 @@ const fragmentShader = /* glsl */ `
 
 type HoverNoiseShaderUniforms = {
     uImage: { value: THREE.Texture };
+    uRevealImage: { value: THREE.Texture };
+    uHasRevealImage: { value: number };
     uFont: { value: THREE.Texture };
     uResolution: { value: THREE.Vector2 };
     uFontGrid: { value: THREE.Vector2 };
@@ -402,6 +409,8 @@ export type GlyphImageHoverNoiseMeshProps = {
     printTexture?: number;
     printTextureScale?: [number, number];
     textureSource?: GlyphTextureSource | null;
+    revealTextureSource?: GlyphTextureSource | null;
+    revealImageUrl?: string | null;
     sample?: number;
     jitter?: number;
     padding?: number;
@@ -431,6 +440,8 @@ export function GlyphImageHoverNoiseMesh({
     printTexture = 0,
     printTextureScale,
     textureSource = null,
+    revealTextureSource = null,
+    revealImageUrl = null,
     sample = 1,
     jitter = 1,
     padding = 0.005,
@@ -462,6 +473,8 @@ export function GlyphImageHoverNoiseMesh({
 
     const [uniforms] = useState<HoverNoiseShaderUniforms>(() => ({
         uImage: { value: configuredImageTex },
+        uRevealImage: { value: configuredImageTex },
+        uHasRevealImage: { value: 0.0 },
         uFont: { value: atlas.texture },
         uResolution: { value: new THREE.Vector2(resolutionWidth, resolutionHeight) },
         uFontGrid: { value: new THREE.Vector2(atlas.cols, atlas.rows) },
@@ -488,6 +501,42 @@ export function GlyphImageHoverNoiseMesh({
 
     useEffect(() => () => { configuredImageTex.dispose(); }, [configuredImageTex]);
 
+    const [staticRevealEntry, setStaticRevealEntry] = useState<{ url: string; tex: THREE.Texture } | null>(null);
+    const staticRevealTex = staticRevealEntry && staticRevealEntry.url === revealImageUrl ? staticRevealEntry.tex : null;
+
+    useEffect(() => {
+        if (!revealImageUrl) return;
+        let cancelled = false;
+        let loadedTex: THREE.Texture | null = null;
+        const loader = new THREE.TextureLoader();
+        loader.load(
+            revealImageUrl,
+            (tex) => {
+                if (cancelled) {
+                    tex.dispose();
+                    return;
+                }
+                tex.colorSpace = THREE.SRGBColorSpace;
+                tex.minFilter = THREE.LinearFilter;
+                tex.magFilter = THREE.LinearFilter;
+                tex.wrapS = THREE.ClampToEdgeWrapping;
+                tex.wrapT = THREE.ClampToEdgeWrapping;
+                tex.needsUpdate = true;
+                loadedTex = tex;
+                setStaticRevealEntry({ url: revealImageUrl, tex });
+                invalidate();
+            },
+            undefined,
+            () => {
+                if (!cancelled) setStaticRevealEntry(null);
+            },
+        );
+        return () => {
+            cancelled = true;
+            if (loadedTex) loadedTex.dispose();
+        };
+    }, [revealImageUrl, invalidate]);
+
     useEffect(() => {
         if (!textureSource) return;
         const tex = textureSource.getTexture();
@@ -496,12 +545,22 @@ export function GlyphImageHoverNoiseMesh({
         return textureSource.subscribeWake(invalidate);
     }, [textureSource, invalidate]);
 
+    useEffect(() => {
+        if (!revealTextureSource) return;
+        const tex = revealTextureSource.getTexture();
+        if (tex) tex.needsUpdate = true;
+        invalidate();
+        return revealTextureSource.subscribeWake(invalidate);
+    }, [revealTextureSource, invalidate]);
+
     const [posX, posY, posZ] = position;
     useEffect(() => {
         invalidate();
     }, [
         configuredImageTex,
         textureSource,
+        revealTextureSource,
+        staticRevealTex,
         width,
         height,
         resolutionWidth,
@@ -536,11 +595,17 @@ export function GlyphImageHoverNoiseMesh({
 
         const now = performance.now();
         textureSource?.onFrameConsumed?.(now);
+        revealTextureSource?.onFrameConsumed?.(now);
         const liveTex = textureSource?.getTexture() ?? null;
         const activeTex = liveTex ?? configuredImageTex;
         const activeTexVersion = liveTex ? (textureSource?.getVersion() ?? 0) : 0;
+        const liveRevealTex = revealTextureSource?.getTexture() ?? null;
+        const activeRevealTex = liveRevealTex ?? staticRevealTex ?? activeTex;
+        const activeRevealTexVersion = liveRevealTex ? (revealTextureSource?.getVersion() ?? 0) : 0;
 
         u.uImage.value = activeTex;
+        u.uRevealImage.value = activeRevealTex;
+        u.uHasRevealImage.value = liveRevealTex || staticRevealTex ? 1.0 : 0.0;
         u.uFont.value = atlas.texture;
         u.uResolution.value.set(resolutionWidth, resolutionHeight);
         u.uFontGrid.value.set(atlas.cols, atlas.rows);
@@ -587,7 +652,7 @@ export function GlyphImageHoverNoiseMesh({
         const hoverScale = showGlyphOnHover ? 1.8 : 2.4;
         u.uHoverProgress.value = hoverScale * (0.4 * progress + 0.6 * progress * progress * progress);
 
-        const signature = `${activeTex.uuid}|${activeTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
+        const signature = `${activeTex.uuid}|${activeTexVersion}|${activeRevealTex.uuid}|${activeRevealTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
         if (signature !== lastSignatureRef.current) {
             lastSignatureRef.current = signature;
             onFrameDirty?.();
