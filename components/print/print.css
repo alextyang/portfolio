@@ -287,7 +287,8 @@ html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink
   mix-blend-mode: screen;
   opacity: 0.28;
 }
-html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only])::after {
+html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only])::after,
+html[data-print-gl="hardware"] [data-case-page] .case-video-colour:not([data-ink-only]):not(:has(> video[data-video-ink]))::after {
   content: "";
   position: absolute;
   inset: 0;

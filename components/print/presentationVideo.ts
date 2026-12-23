@@ -15,29 +15,36 @@ export function presentationVideo(original: HTMLVideoElement, url: string,
     video.tabIndex = -1;
     video.loop = source.loop;
     video.src = url;
-    let failed = false, started = false, lastSeek = -Infinity;
+    let failed = false, started = false, lastSeek = -Infinity, pendingSeek = false;
     const fail = () => {
         failed = true;
         video.pause();
         present(false);
     };
     const align = (event: Event) => {
-        if (failed || video.readyState < 1 || !source.readyState || !original.readyState) return;
+        if (failed) return;
+        const fromSource = event.target === source;
+        if (fromSource && (event.type === "seeking" || event.type === "seeked")) {
+            pendingSeek = true;
+        }
+        if (video.readyState < 1 || !source.readyState || !original.readyState) return;
         if (!valid(video)) return fail();
         if (source.paused || source.seeking) video.pause();
         if (source.seeking || video.seeking) return;
         const target = Number.isFinite(video.duration) ? Math.min(source.currentTime, video.duration) : source.currentTime;
         const drift = target - video.currentTime;
         const loopWrap = Number.isFinite(video.duration) && video.duration > 0 && Math.abs(drift) > video.duration * 0.5;
-        const sourceSeeked = (event.target === source || event.target === original) && event.type === "seeked";
+        const sourceSeeked = pendingSeek || (fromSource && event.type === "seeked");
         const jump = !started || source.paused || sourceSeeked || loopWrap ||
             (Math.abs(drift) > 1 && performance.now() - lastSeek > 4000);
         started = true;
         if (jump && Math.abs(drift) > 0.02) {
+            pendingSeek = false;
             lastSeek = performance.now();
             video.currentTime = target;
-        } else if (video.readyState >= 2) {
-            present(true);
+        } else {
+            if (sourceSeeked) pendingSeek = false;
+            if (video.readyState >= 2) present(true);
         }
         const correction = Math.abs(drift) < 0.03 || jump ? 0 : Math.max(-0.25, Math.min(0.25, drift));
         const rate = source.playbackRate * (1 + correction);

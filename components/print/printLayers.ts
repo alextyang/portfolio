@@ -634,7 +634,16 @@ export class PrintLayers {
                     this.videos.set(el, new VideoPlane(el, this.wake));
                 }
                 if (el.matches(".case-video video")) {
-                    if (rect.width && rect.height) activeCaseBounds.set(el, rect);
+                    if (rect.width && rect.height) {
+                        activeCaseBounds.set(el, rect);
+                        const wrapper = el.closest<HTMLElement>(".case-video-colour");
+                        if (wrapper) {
+                            const px = -rect.x + "px";
+                            const py = -rect.y + "px";
+                            if (wrapper.style.getPropertyValue("--paper-x") !== px) wrapper.style.setProperty("--paper-x", px);
+                            if (wrapper.style.getPropertyValue("--paper-y") !== py) wrapper.style.setProperty("--paper-y", py);
+                        }
+                    }
                 } else {
                     activeHome.add(el);
                 }
@@ -1617,6 +1626,9 @@ export class PrintLayers {
             current.canvas.height === Math.round(snapped.height * RASTER)) {
             return { action: "keep", canvas: current.canvas, placeSig };
         }
+        // Never stamp a new poster with source.currentTime while seeking; the
+        // buffered texture can still hold the previous frame until seeked fires.
+        if (source.seeking) return { action: "drop" };
         const layer = plane.draw(stats, true, view);
         if (!layer) return { action: "drop" };
         const canvas = document.createElement("canvas");
@@ -1743,13 +1755,19 @@ export class PrintLayers {
             if (source.paused && !isHome) {
                 const res = this.drawPosterDetached(source, video, stats, view, bounds);
                 if (res.action === "drop") {
-                    const keepLive = !!bounds && bounds.width > 0 && bounds.height > 0 &&
+                    const inViewTransient = !!bounds && bounds.width > 0 && bounds.height > 0 &&
                         bounds.bottom > view.scrollY && bounds.top < view.scrollY + view.innerHeight &&
                         bounds.right > view.scrollX && bounds.left < view.scrollX + view.innerWidth &&
-                        !!source.currentSrc && (source.seeking || source.readyState < 2) &&
-                        this.liveCanvasByVideo.has(source);
+                        !!source.currentSrc && (source.seeking || source.readyState < 2);
+                    const prevPoster = this.posters.get(source);
+                    const keepLive = inViewTransient && this.liveCanvasByVideo.has(source);
+                    const keepPoster = !keepLive && inViewTransient && !!prevPoster && prevPoster.src === source.currentSrc;
                     if (keepLive) {
                         playingCaseVideos.add(source);
+                        toMarkInk.push(source);
+                    } else if (keepPoster) {
+                        dropCaseSources.push(source);
+                        nextPosters.add(source);
                         toMarkInk.push(source);
                     } else {
                         dropCaseSources.push(source);
@@ -1789,9 +1807,15 @@ export class PrintLayers {
                         bounds.bottom > view.scrollY && bounds.top < view.scrollY + view.innerHeight &&
                         bounds.right > view.scrollX && bounds.left < view.scrollX + view.innerWidth &&
                         !!source.currentSrc && (source.seeking || source.readyState < 2);
-                    if (inView && (this.liveCanvasByVideo.has(source) || this.posters.has(source))) {
-                        if (this.liveCanvasByVideo.has(source)) playingCaseVideos.add(source);
-                        else nextPosters.add(source);
+                    const prevPoster = this.posters.get(source);
+                    const keepLive = inView && this.liveCanvasByVideo.has(source);
+                    const keepPoster = !keepLive && inView && !!prevPoster && prevPoster.src === source.currentSrc;
+                    if (keepLive) {
+                        playingCaseVideos.add(source);
+                        toMarkInk.push(source);
+                    } else if (keepPoster) {
+                        dropCaseSources.push(source);
+                        nextPosters.add(source);
                         toMarkInk.push(source);
                     } else {
                         if (this.posters.has(source)) dropPosterSources.push(source);
@@ -2043,6 +2067,10 @@ export class PrintLayers {
         for (const source of Array.from(this.liveCanvasByVideo.keys())) this.dropLiveCaseCanvas(source);
         for (const source of this.liveVideos) source.removeAttribute("data-video-ink");
         this.liveVideos.clear();
+        for (const wrapper of document.querySelectorAll<HTMLElement>(".case-video-colour")) {
+            wrapper.style.removeProperty("--paper-x");
+            wrapper.style.removeProperty("--paper-y");
+        }
         for (const source of Array.from(this.posters.keys())) this.dropPoster(source);
         for (const plane of this.videos.values()) plane.dispose();
         this.videos.clear();
