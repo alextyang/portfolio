@@ -128,12 +128,16 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
                 if (!next.has(key)) next.set(key, current.get(key)!);
             }
             const query = next.toString();
-            const dest = link.pathname + (query ? "?" + query : "") + link.hash;
+            const targetKey = link.pathname + (query ? "?" + query : "");
+            const dest = targetKey + link.hash;
             const pathChanged = link.pathname !== location.pathname;
             if (!pathChanged && !carry.length) return;
             event.preventDefault();
             if (pathChanged) {
-                navigateWithTransition(link.pathname, () => router.push(dest, { scroll: false }), { hash: link.hash });
+                navigateWithTransition(link.pathname, () => router.push(dest, { scroll: false }), {
+                    hash: link.hash,
+                    targetKey,
+                });
             } else {
                 router.push(dest);
             }
@@ -151,8 +155,8 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
         const handleNavigate = (event: NavEventLike) => {
             if (event.navigationType !== "traverse" || !event.destination?.url) return;
             const dest = new URL(event.destination.url);
-            if (dest.origin !== location.origin || dest.pathname === location.pathname) return;
-            handlePopStateTransition(location.pathname, dest.pathname, dest.pathname + dest.search);
+            if (dest.origin !== location.origin) return;
+            handlePopStateTransition(lastCommittedPath.current, dest.pathname, dest.pathname + dest.search);
         };
         document.addEventListener("click", handleInternalLink, true);
         window.addEventListener("popstate", handlePopState, true);

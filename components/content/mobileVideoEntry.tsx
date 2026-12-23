@@ -30,7 +30,7 @@ export default function MobileVideoEntry({ enabled }: { enabled: boolean }) {
             }
         };
         enterVideo();
-        if (isManagedFreshNavigation()) {
+        if (isManagedFreshNavigation(window.location.pathname)) {
             markFreshMobileVideoScroll();
             return;
         }

@@ -105,10 +105,16 @@
   bounds (no unconditional video or frame-chain hold; `data-vt-preparing`, `data-ink-instant`,
   synchronous `toDataURL` encoding during snapshot preparation, `ImmediateResizeObserver` + R3F
   `advance()` pump for plain glyph readiness, and `loading="eager"` on `CasePoster`). Managed
-  internal pushes pass `{ scroll: false }` and align ordinary top, hash, and mobile print video
-  entry scroll deterministically before snapshot capture. On mobile (`<640px`), toggling print
-  preserves the footer switch's viewport Y across `MobileVideoEntry` mount/unmount (including
-  non-VT and reduced-motion paths).
+  internal pushes pass `{ scroll: false }`, guard against skipped/superseded callbacks and
+  wrong-route commits, keep scroll ownership until the matching route commit (aligning top, hash,
+  or fresh mobile print video entry before snapshot capture), and apply a brief plain-mode opacity
+  settle on non-VT/late swaps. Mobile print direct loads reserve the full pre-hydration spacer
+  height with a static offset on `#page-content-container` (`print.css`) and suppress animated
+  `top`/`height` transitions on `[data-print-glass]`; automatic `disablePrintMode` fallback
+  re-anchors scroll to `#landing-header-container` (clamped at 0). Plain homepage posters show a
+  dotted CSS mask preview (`data-glyph-preview`) until glyph readiness (unsupported/failed GL stays
+  full-strength). On mobile (`<640px`), toggling print preserves the footer switch's viewport Y
+  across `MobileVideoEntry` mount/unmount (including non-VT and reduced-motion paths).
   `livePrint.worker.ts`, `printedIntro.ts`, `posterScene.tsx`, `printImage.tsx`,
   and `printPlate.ts` were removed.
   See [docs/reports/2026-12-19-live-shader.md](docs/reports/2026-12-19-live-shader.md) for

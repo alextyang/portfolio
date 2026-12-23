@@ -10,8 +10,18 @@ const ROUTE_WAIT_MS = 700;
 const ENGINE_WAIT_MS = 900;
 const ROUTE_READY_WAIT_MS = 650;
 const MODE_READY_WAIT_MS = 900;
-const GLYPH_WAIT_MS = 450;
+const GLYPH_WAIT_MS = 150;
 const TRAVERSE_COALESCE_MS = 350;
+const PLAIN_REVEAL_MS = 150;
+
+type PendingFreshNav = {
+    targetPath: string;
+    targetKey: string;
+    hash: string;
+    pushed: boolean;
+    handledByMobileEntry: boolean;
+    consumed: boolean;
+};
 
 let registeredEngine: PrintEngineHandle | null = null;
 const engineWaiters = new Set<(engine: PrintEngineHandle) => void>();
@@ -25,7 +35,7 @@ let activeTransition: ViewTransition | null = null;
 let activeNavTargetPath: string | null = null;
 let transitionGen = 0;
 let suppressMobileVideoEntryCount = 0;
-let pendingFreshScroll: { hash: string; handledByMobileEntry: boolean; active: boolean } | null = null;
+let pendingFreshNav: PendingFreshNav | null = null;
 let lastTraverse: { key: string; fromPath: string; at: number } | null = null;
 
 export function registerPrintEngine(engine: PrintEngineHandle | null) {
@@ -44,9 +54,75 @@ export function preloadPrintEngine() {
     enginePreloader?.();
 }
 
+function prefersReducedMotion(): boolean {
+    return typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function pulsePlainIncomingReveal() {
+    if (typeof document === "undefined" || prefersReducedMotion()) return;
+    const root = document.documentElement;
+    if (root.hasAttribute("data-print") || root.hasAttribute("data-vt-preparing")) return;
+    const target = document.querySelector<HTMLElement>("[data-case-page], #page-content-container");
+    if (!target || typeof target.animate !== "function") return;
+    target.animate(
+        [{ opacity: 0.92 }, { opacity: 1 }],
+        { duration: PLAIN_REVEAL_MS, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+    );
+}
+
+function applyFreshScroll(nav: PendingFreshNav) {
+    const rawHash = nav.hash.startsWith("#") ? nav.hash.slice(1) : nav.hash;
+    if (rawHash) {
+        let decoded = rawHash;
+        try {
+            decoded = decodeURIComponent(rawHash);
+        } catch {
+            // Keep raw hash if malformed.
+        }
+        const target = document.getElementById(decoded) ?? document.getElementsByName(decoded)[0];
+        if (target) {
+            target.scrollIntoView({ behavior: "instant" });
+            return;
+        }
+    }
+
+    if (nav.handledByMobileEntry) {
+        const spacer = document.querySelector<HTMLElement>("[data-video-entry][data-entered]");
+        if (spacer) {
+            const expectedTop = Math.max(0, spacer.offsetHeight - 28);
+            if (Math.abs(window.scrollY - expectedTop) > 1) {
+                window.scrollTo({ top: expectedTop, left: 0, behavior: "instant" });
+            }
+            return;
+        }
+    }
+
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+}
+
 export function notifyRouteCommitted(pathname: string) {
+    const prevPath = lastCommittedPath;
+    const isRouteSwap = commitEpoch > 0 && prevPath !== pathname;
     commitEpoch++;
     lastCommittedPath = pathname;
+
+    const nav = pendingFreshNav;
+    if (nav && nav.pushed && !nav.consumed && nav.targetPath === pathname) {
+        // Defer one microtask so sibling useLayoutEffects (e.g. MobileVideoEntry)
+        // finish before we finalize scroll, ahead of waitForPrintReady() snapshots.
+        queueMicrotask(() => {
+            if (pendingFreshNav !== nav || nav.consumed) return;
+            nav.consumed = true;
+            pendingFreshNav = null;
+            applyFreshScroll(nav);
+            pulsePlainIncomingReveal();
+        });
+    } else if (!nav && isRouteSwap && typeof document !== "undefined" && !document.documentElement.hasAttribute("data-vt-preparing")) {
+        queueMicrotask(() => pulsePlainIncomingReveal());
+    }
+
     if (!routeWaiters.size) return;
     const waiters = Array.from(routeWaiters);
     routeWaiters = new Set();
@@ -67,20 +143,15 @@ export function pushSuppressMobileVideoEntry(): () => void {
     };
 }
 
-export function isManagedFreshNavigation(): boolean {
-    return !!pendingFreshScroll?.active;
+export function isManagedFreshNavigation(pathname?: string): boolean {
+    if (!pendingFreshNav?.pushed || pendingFreshNav.consumed) return false;
+    return !pathname || pendingFreshNav.targetPath === pathname;
 }
 
 export function markFreshMobileVideoScroll() {
-    if (pendingFreshScroll?.active) {
-        pendingFreshScroll.handledByMobileEntry = true;
+    if (pendingFreshNav?.pushed && !pendingFreshNav.consumed) {
+        pendingFreshNav.handledByMobileEntry = true;
     }
-}
-
-function prefersReducedMotion(): boolean {
-    return typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function isPrinterIconVisible(): boolean {
@@ -113,6 +184,7 @@ function waitForEngine(signal: AbortSignal): Promise<PrintEngineHandle | null> {
     if (signal.aborted) return Promise.resolve(null);
     return new Promise((resolve) => {
         let settled = false;
+        let timer = 0;
         const finish = (engine: PrintEngineHandle | null) => {
             if (settled) return;
             settled = true;
@@ -123,23 +195,41 @@ function waitForEngine(signal: AbortSignal): Promise<PrintEngineHandle | null> {
         };
         const onEngine = (engine: PrintEngineHandle) => finish(engine);
         const onAbort = () => finish(null);
-        const timer = window.setTimeout(() => finish(null), ENGINE_WAIT_MS);
+        timer = window.setTimeout(() => finish(null), ENGINE_WAIT_MS);
         engineWaiters.add(onEngine);
         signal.addEventListener("abort", onAbort, { once: true });
     });
 }
 
+function areVisiblePostersReady(host: HTMLElement): boolean {
+    if (host.dataset.glyphReady === "1") return true;
+    if (!host.querySelector("[data-glyph-canvas]")) return true;
+    const posters = host.querySelectorAll<HTMLElement>("[data-glyph-poster]");
+    for (const poster of posters) {
+        const rect = poster.getBoundingClientRect();
+        if (
+            rect.width <= 0 ||
+            rect.height <= 0 ||
+            rect.bottom <= 0 ||
+            rect.top >= window.innerHeight ||
+            rect.right <= 0 ||
+            rect.left >= window.innerWidth
+        ) {
+            continue;
+        }
+        const img = poster.querySelector("img");
+        if (img && !img.classList.contains("opacity-0")) return false;
+    }
+    return true;
+}
+
 function waitForGlyphReady(signal: AbortSignal): Promise<void> {
     if (signal.aborted) return Promise.resolve();
-    const isReady = () => {
-        const host = document.querySelector<HTMLElement>("[data-glyph-host]");
-        if (!host) return true;
-        if (host.dataset.glyphReady === "1") return true;
-        return !host.querySelector("[data-glyph-canvas]");
-    };
-    if (isReady()) return Promise.resolve();
+    const host = document.querySelector<HTMLElement>("[data-glyph-host]");
+    if (!host || areVisiblePostersReady(host)) return Promise.resolve();
     return new Promise((resolve) => {
         let settled = false;
+        let timer = 0;
         const finish = () => {
             if (settled) return;
             settled = true;
@@ -149,19 +239,15 @@ function waitForGlyphReady(signal: AbortSignal): Promise<void> {
             resolve();
         };
         const observer = new MutationObserver(() => {
-            if (isReady()) finish();
+            if (!host.isConnected || areVisiblePostersReady(host)) finish();
         });
-        const host = document.querySelector("[data-glyph-host]");
-        if (!host) {
-            finish();
-            return;
-        }
         observer.observe(host, {
             attributes: true,
             childList: true,
-            attributeFilter: ["data-glyph-ready"],
+            subtree: true,
+            attributeFilter: ["data-glyph-ready", "class"],
         });
-        const timer = window.setTimeout(finish, GLYPH_WAIT_MS);
+        timer = window.setTimeout(finish, GLYPH_WAIT_MS);
         signal.addEventListener("abort", finish, { once: true });
     });
 }
@@ -188,16 +274,16 @@ export async function waitForPrintReady(
 
 function waitForRouteCommit(
     targetPath: string,
-    fromPath: string,
     beforeEpoch: number,
     signal: AbortSignal,
 ): Promise<boolean> {
     if (signal.aborted) return Promise.resolve(false);
-    if (commitEpoch !== beforeEpoch && (lastCommittedPath === targetPath || lastCommittedPath !== fromPath)) {
+    if (commitEpoch !== beforeEpoch && lastCommittedPath === targetPath) {
         return Promise.resolve(true);
     }
     return new Promise((resolve) => {
         let settled = false;
+        let timer = 0;
         const finish = (committed: boolean) => {
             if (settled) return;
             settled = true;
@@ -207,47 +293,13 @@ function waitForRouteCommit(
             resolve(committed);
         };
         const onCommit = (committed: string) => {
-            if (committed === targetPath || committed !== fromPath) finish(true);
+            if (committed === targetPath) finish(true);
         };
         const onAbort = () => finish(false);
-        const timer = window.setTimeout(() => finish(false), ROUTE_WAIT_MS);
+        timer = window.setTimeout(() => finish(false), ROUTE_WAIT_MS);
         routeWaiters.add(onCommit);
         signal.addEventListener("abort", onAbort, { once: true });
     });
-}
-
-function applyPendingFreshScroll() {
-    const pending = pendingFreshScroll;
-    pendingFreshScroll = null;
-    if (!pending?.active) return;
-
-    const rawHash = pending.hash.startsWith("#") ? pending.hash.slice(1) : pending.hash;
-    if (rawHash) {
-        let decoded = rawHash;
-        try {
-            decoded = decodeURIComponent(rawHash);
-        } catch {
-            // Keep raw hash if malformed.
-        }
-        const target = document.getElementById(decoded) ?? document.getElementsByName(decoded)[0];
-        if (target) {
-            target.scrollIntoView({ behavior: "instant" });
-            return;
-        }
-    }
-
-    if (pending.handledByMobileEntry) {
-        const spacer = document.querySelector<HTMLElement>("[data-video-entry][data-entered]");
-        if (spacer) {
-            const expectedTop = Math.max(0, spacer.offsetHeight - 28);
-            if (Math.abs(window.scrollY - expectedTop) > 1) {
-                window.scrollTo({ top: expectedTop, left: 0, behavior: "instant" });
-            }
-            return;
-        }
-    }
-
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
 }
 
 function cancelActiveTransition() {
@@ -255,7 +307,7 @@ function cancelActiveTransition() {
     activeController?.abort();
     activeController = null;
     activeNavTargetPath = null;
-    pendingFreshScroll = null;
+    lastTraverse = null;
     if (activeTransition) {
         try {
             activeTransition.skipTransition();
@@ -273,7 +325,7 @@ function cancelActiveTransition() {
 }
 
 export async function runSmoothTransition(
-    prepare: (signal: AbortSignal, skip: () => void) => Promise<void> | void,
+    prepare: (signal: AbortSignal, skip: () => void, isCurrent: () => boolean) => Promise<void> | void,
     options?: { kind?: TransitionKind; includePrinter?: boolean },
 ): Promise<void> {
     if (typeof document === "undefined") return;
@@ -290,8 +342,8 @@ export async function runSmoothTransition(
         activeTransition = null;
     }
 
+    const isCurrent = () => myGen === transitionGen && !controller.signal.aborted;
     const kind = options?.kind ?? "route";
-    if (kind !== "route") pendingFreshScroll = null;
     const root = document.documentElement;
     const skipNoop = () => {};
     if (prefersReducedMotion() || typeof document.startViewTransition !== "function") {
@@ -299,7 +351,7 @@ export async function runSmoothTransition(
         delete root.dataset.vtKind;
         delete root.dataset.vtPrinter;
         try {
-            await prepare(controller.signal, skipNoop);
+            if (isCurrent()) await prepare(controller.signal, skipNoop, isCurrent);
         } finally {
             if (myGen === transitionGen && activeController === controller) {
                 activeController = null;
@@ -329,8 +381,9 @@ export async function runSmoothTransition(
     try {
         vt = document.startViewTransition(async () => {
             callbackInvoked = true;
+            if (!isCurrent()) return;
             try {
-                await prepare(controller.signal, skip);
+                await prepare(controller.signal, skip, isCurrent);
             } catch {
                 // Keep transition cleanup guaranteed even if a prepare step fails.
             }
@@ -341,9 +394,9 @@ export async function runSmoothTransition(
         await vt.finished.catch(() => {});
     } catch {
         // Never rerun prepare/push if the callback already ran or was superseded.
-        if (!callbackInvoked && !controller.signal.aborted && myGen === transitionGen) {
+        if (!callbackInvoked && isCurrent()) {
             try {
-                await prepare(controller.signal, skipNoop);
+                await prepare(controller.signal, skipNoop, isCurrent);
             } catch {
                 // Keep transition cleanup guaranteed.
             }
@@ -363,33 +416,53 @@ export async function runSmoothTransition(
 export function navigateWithTransition(
     targetPath: string,
     push: () => void,
-    options?: { hash?: string },
+    options?: { hash?: string; targetKey?: string },
 ) {
-    const fromPath = location.pathname;
+    const hash = options?.hash ?? "";
+    const targetKey = options?.targetKey ?? targetPath;
+
+    // Coalesce repeated clicks for the exact same already-pushed pending route
+    // so Next never receives a duplicate history push.
+    if (
+        pendingFreshNav &&
+        pendingFreshNav.pushed &&
+        !pendingFreshNav.consumed &&
+        pendingFreshNav.targetKey === targetKey
+    ) {
+        pendingFreshNav.hash = hash;
+        return;
+    }
+
     const beforeEpoch = commitEpoch;
     lastTraverse = null;
-    const myScroll = { hash: options?.hash ?? "", handledByMobileEntry: false, active: true };
-    pendingFreshScroll = myScroll;
     activeNavTargetPath = targetPath;
-    void runSmoothTransition(async (signal, skip) => {
-        const committed = waitForRouteCommit(targetPath, fromPath, beforeEpoch, signal);
+    void runSmoothTransition(async (signal, skip, isCurrent) => {
+        // Guard against skipped/superseded callbacks running before push.
+        if (!isCurrent() || signal.aborted) return;
+        pendingFreshNav = {
+            targetPath,
+            targetKey,
+            hash,
+            pushed: true,
+            handledByMobileEntry: false,
+            consumed: false,
+        };
+        const committed = waitForRouteCommit(targetPath, beforeEpoch, signal);
         push();
         const didCommit = await committed;
-        if (signal.aborted) return;
+        if (!isCurrent() || signal.aborted) return;
         if (!didCommit) {
-            // Release native snapshot capture while retaining the old route; Next finishes naturally.
-            if (pendingFreshScroll === myScroll) pendingFreshScroll = null;
+            // Release native snapshot capture while retaining the old route;
+            // pendingFreshNav stays armed for the late matching notifyRouteCommitted.
+            lastTraverse = null;
             skip();
             return;
         }
-        // Let sibling useLayoutEffects (e.g. MobileVideoEntry) finish before aligning scroll.
+        // Let notifyRouteCommitted's microtask finalize scroll before printing readiness.
         await Promise.resolve();
-        if (signal.aborted) return;
-        applyPendingFreshScroll();
+        if (!isCurrent() || signal.aborted) return;
         await waitForPrintReady(document.documentElement.hasAttribute("data-print"), signal, ROUTE_READY_WAIT_MS);
-    }, { kind: "route" }).finally(() => {
-        if (pendingFreshScroll === myScroll) pendingFreshScroll = null;
-    });
+    }, { kind: "route" });
 }
 
 export function handlePopStateTransition(
@@ -403,6 +476,9 @@ export function handlePopStateTransition(
         if (activeNavTargetPath !== null && activeNavTargetPath !== targetPath) {
             cancelActiveTransition();
         }
+        if (pendingFreshNav && pendingFreshNav.targetPath !== targetPath) {
+            pendingFreshNav = null;
+        }
         return;
     }
     const now = performance.now();
@@ -415,18 +491,20 @@ export function handlePopStateTransition(
         return;
     }
     lastTraverse = { key: targetKey, fromPath, at: now };
-    pendingFreshScroll = null;
+    pendingFreshNav = null;
     const beforeEpoch = commitEpoch;
     activeNavTargetPath = targetPath;
-    void runSmoothTransition(async (signal, skip) => {
-        const didCommit = await waitForRouteCommit(targetPath, fromPath, beforeEpoch, signal);
-        if (signal.aborted) return;
+    void runSmoothTransition(async (signal, skip, isCurrent) => {
+        if (!isCurrent() || signal.aborted) return;
+        const didCommit = await waitForRouteCommit(targetPath, beforeEpoch, signal);
+        if (!isCurrent() || signal.aborted) return;
         if (!didCommit) {
+            lastTraverse = null;
             skip();
             return;
         }
         await Promise.resolve();
-        if (signal.aborted) return;
+        if (!isCurrent() || signal.aborted) return;
         await waitForPrintReady(document.documentElement.hasAttribute("data-print"), signal, ROUTE_READY_WAIT_MS);
     }, { kind: "route" });
 }

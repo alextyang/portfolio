@@ -138,9 +138,35 @@ export function setPrintMode(enabled: boolean, options?: { renderer?: Renderer; 
 
 // Turn print off after a runtime failure (no hardware GL, context loss, or
 // sustained slow frames) and expose the reason for the footer switch note.
+// When an automatic fallback collapses the mobile print video spacer, re-anchor
+// visible content around the surviving header (clamped at 0) without moving a new route.
 export function disablePrintMode(reason: string) {
+    const hadVideoEntry = typeof document !== "undefined" && !!document.querySelector("[data-video-entry]");
+    const originPath = typeof location !== "undefined" ? location.pathname : "";
+    const anchor = hadVideoEntry ? document.getElementById("landing-header-container") : null;
+    const beforeTop = anchor ? anchor.getBoundingClientRect().top : null;
+
     setPrintDisableReason(reason);
     setPrintMode(false);
+
+    if (!hadVideoEntry || !anchor || beforeTop === null) return;
+    const reanchor = () => {
+        if (location.pathname !== originPath || !anchor.isConnected) return;
+        const afterTop = anchor.getBoundingClientRect().top;
+        const delta = afterTop - beforeTop;
+        if (Math.abs(delta) > 0.5) {
+            window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior: "instant" });
+        }
+    };
+    reanchor();
+    queueMicrotask(() => {
+        if (location.pathname !== originPath || !anchor.isConnected) return;
+        if (document.querySelector("[data-video-entry]")) {
+            window.setTimeout(reanchor, 0);
+            return;
+        }
+        reanchor();
+    });
 }
 
 export function persistPrintMode(enabled: boolean) {

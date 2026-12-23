@@ -433,6 +433,9 @@ export function PosterGlyphCanvasHost({ children }: PropsWithChildren) {
         renderer === "off" &&
         webglSupported &&
         !webglFailed;
+    const glyphPreviewActive =
+        process.env.NEXT_PUBLIC_BAKE_PRINT !== "1" &&
+        (renderer === null || shouldMountCanvas);
 
     const handlePosterReady = useCallback((id: string) => {
         setReadyIds((current) => {
@@ -534,6 +537,7 @@ export function PosterGlyphCanvasHost({ children }: PropsWithChildren) {
                 ref={hostRef}
                 data-glyph-host={shouldMountCanvas ? "" : undefined}
                 data-glyph-ready={allPostersReady ? "1" : undefined}
+                data-glyph-preview={glyphPreviewActive ? "" : undefined}
                 className="relative"
             >
                 {shouldMountCanvas && (

@@ -946,6 +946,17 @@ html[data-print] .case-caption {
   transition: opacity 90ms ease-out;
 }
 
+/* Lightweight dotted tone preview for plain-mode fallback posters while
+   glyph WebGL initializes; never overrides opacity-0, unsupported GL,
+   print, or bake states. */
+html:not([data-print]):not([data-bake-ink]) [data-home-page] [data-glyph-preview] [data-print-poster] img:not(.opacity-0) {
+  opacity: 0.78;
+  -webkit-mask-image: radial-gradient(circle closest-side, #000 0%, #000 45%, transparent 83%);
+  mask-image: radial-gradient(circle closest-side, #000 0%, #000 45%, transparent 83%);
+  -webkit-mask-size: 4px 4px;
+  mask-size: 4px 4px;
+}
+
 .printer-switch:not(:disabled):active {
   opacity: 0.78;
 }

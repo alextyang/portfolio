@@ -101,15 +101,16 @@ body:has([data-home-page]) [data-page-print-overlay] {
 body:has([data-home-page]) [data-page-print-overlay][data-video-ready] { opacity: 1 }
 body:has([data-home-page]) [data-page-print-overlay] [data-print-live] { animation: none }
 #page-content-container { z-index: 1 }
-/* Match the mobile print video header offset before hydration mounts
-   MobileVideoEntry (28px video strip + 64px panel top padding = 92px),
-   avoiding a layout shift when printMode hydrates on 390px viewports. */
+/* Match the full mobile print video spacer height and visible header offset
+   before hydration mounts MobileVideoEntry (28px video strip + 64px panel top
+   padding = 92px; static translate reverts as soon as [data-video-entry] exists). */
 @media (max-width: 639.98px) {
   html[data-print]:not([data-bake-ink]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) {
-    padding-top: 28px;
+    padding-top: calc(100svh - 56px);
   }
   html[data-print]:not([data-bake-ink]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) > #page-content-container {
     padding-top: 4rem;
+    translate: 0 calc(84px - 100svh);
   }
 }
 
