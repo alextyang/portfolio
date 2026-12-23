@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import LandingHeader, { type SubPage } from "@/components/content/landingHeader";
 import { CasePoster } from "@/components/content/casePoster";
+import { GenreProjectPoster } from "@/components/content/genreProjectPoster";
 import { PosterGlyphCanvasHost } from "@/components/content/posterGlyphCanvasHost";
 import BackgroundVideoLoop from "@/components/media/bgVideoLoop";
 import PrintedHomeVideo from "@/components/media/printedHomeVideo";
@@ -105,6 +106,7 @@ export default function HomePageClient({
 
                 <main className="relative w-full mt-5 px-4 md:px-0">
                     <PosterGlyphCanvasHost>
+                        <GenreProjectPoster />
                         <p data-ink="centre" className="sans small mt-20! mb-0! flex items-center"><span className="min-w-0 opacity-60">Developer @ Center Centre&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t border-black" /></p>
                         <p data-ink="work">
                             I made the systems behind the business easier for the team to use and adapt as its needs changed.

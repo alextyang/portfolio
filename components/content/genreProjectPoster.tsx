@@ -1,0 +1,140 @@
+"use client";
+
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
+import genrePoster from "./genre-poster.png";
+import { usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
+
+const POSTER_ID = "genre-project";
+const GENRE_PROJECT_URL = "https://genre.alex.garden/";
+
+export function GenreProjectPoster() {
+    const [isPointerHovered, setIsPointerHovered] = useState(false);
+    const [isViewportCentered, setIsViewportCentered] = useState(false);
+    const posterGlyphRegistry = usePosterGlyphRegistry();
+    const glyphActive = !!posterGlyphRegistry?.active;
+    const glyphReady = usePosterGlyphReady(POSTER_ID) && glyphActive;
+    const isHovered = glyphActive && (isPointerHovered || isViewportCentered);
+    const glyphAnchorRef = useRef<HTMLDivElement>(null);
+    const posterRef = useRef<HTMLAnchorElement>(null);
+    const latestIsHoveredRef = useRef(isHovered);
+
+    useEffect(() => {
+        latestIsHoveredRef.current = isHovered;
+    }, [isHovered]);
+
+    useEffect(() => {
+        if (!posterGlyphRegistry?.active) return;
+
+        posterGlyphRegistry.registerPoster(POSTER_ID, {
+            anchorRef: glyphAnchorRef,
+            imageUrl: genrePoster.src,
+            width: 1200,
+            height: 630,
+            dpr: 3,
+            cellSize: 16,
+            hoveredCellSize: 6,
+            showGlyphOnHover: false,
+            keyWhiteToAlpha: false,
+            pauseNoiseAnimation: false,
+            isHovered: latestIsHoveredRef.current,
+        });
+
+        return () => {
+            posterGlyphRegistry.unregisterPoster(POSTER_ID);
+        };
+    }, [posterGlyphRegistry?.active, posterGlyphRegistry]);
+
+    useEffect(() => {
+        if (!posterGlyphRegistry?.active) return;
+
+        posterGlyphRegistry.updatePosterState(POSTER_ID, {
+            isHovered,
+            keyWhiteToAlpha: false,
+            pauseNoiseAnimation: false,
+        });
+    }, [isHovered, posterGlyphRegistry?.active, posterGlyphRegistry]);
+
+    useEffect(() => {
+        if (!glyphActive) return;
+        const poster = posterRef.current;
+        const mediaQuery = window.matchMedia("(max-width: 639px)");
+
+        if (!poster) return;
+
+        let frameId = 0;
+
+        const updateViewportCenteredState = () => {
+            frameId = 0;
+
+            if (!mediaQuery.matches) {
+                setIsViewportCentered(false);
+                return;
+            }
+
+            const rect = poster.getBoundingClientRect();
+            const viewportCenter = window.innerHeight / 2;
+            const posterCenter = rect.top + rect.height / 2;
+            const activeDistance = Math.min(window.innerHeight * 0.32, 260);
+
+            setIsViewportCentered(Math.abs(posterCenter - viewportCenter) <= activeDistance);
+        };
+
+        const scheduleUpdate = () => {
+            if (frameId !== 0) return;
+            frameId = window.requestAnimationFrame(updateViewportCenteredState);
+        };
+
+        updateViewportCenteredState();
+        window.addEventListener("scroll", scheduleUpdate, { passive: true });
+        window.addEventListener("resize", scheduleUpdate);
+        mediaQuery.addEventListener("change", scheduleUpdate);
+
+        return () => {
+            if (frameId !== 0) {
+                window.cancelAnimationFrame(frameId);
+            }
+
+            window.removeEventListener("scroll", scheduleUpdate);
+            window.removeEventListener("resize", scheduleUpdate);
+            mediaQuery.removeEventListener("change", scheduleUpdate);
+        };
+    }, [glyphActive]);
+
+    return (
+        <a
+            ref={posterRef}
+            data-ink-action=""
+            data-print-src={genrePoster.src}
+            href={GENRE_PROJECT_URL}
+            className="group block w-full mt-10 sm:mt-12 relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-4.5 sm:after:-bottom-3.5 after:bg-transparent after:border-[length:var(--case-line-width)] after:border-transparent [html[data-print]_&]:after:border-0 after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out cursor-pointer hover:after:border-(--case-rule-color) [html[data-print]_&]:hover:after:bg-(--hover-bg-color) hover:after:scale-100"
+            onMouseEnter={() => setIsPointerHovered(true)}
+            onMouseLeave={() => setIsPointerHovered(false)}
+        >
+            <div
+                data-ink="genre-poster"
+                data-print-poster
+                data-glyph-poster={glyphActive ? POSTER_ID : undefined}
+                className="relative z-[2] w-full aspect-[1200/630] mb-3 [html[data-print]_&]:mb-4"
+            >
+                <div ref={glyphAnchorRef} className="absolute inset-0">
+                    <Image
+                        src={genrePoster}
+                        alt=""
+                        width={1200}
+                        height={630}
+                        unoptimized
+                        loading="eager"
+                        className={`block h-full w-full ${glyphReady ? "opacity-0" : ""}`}
+                    />
+                </div>
+            </div>
+            <div data-ink="genre-caption" className="relative z-[2]">
+                <h3 className="mt-0! [html[data-print]_&]:mt-8!">The Genre Project</h3>
+                <p className="opacity-60 sans small mt-1! mb-1!">
+                    Explore how music genres connect across scenes and places.
+                </p>
+            </div>
+        </a>
+    );
+}
