@@ -274,6 +274,7 @@ export function createGenreGlobeController(): GenreGlobeController | null {
             lastAdvanceMs = null;
             return;
         }
+        if (decodeInFlight) return;
         const elapsed = performance.now() - lastDecodeStartMs;
         const delay = Number.isFinite(elapsed) ? Math.max(0, Math.min(FRAME_INTERVAL_MS, FRAME_INTERVAL_MS - elapsed)) : 0;
         timerId = window.setTimeout(() => {
@@ -282,12 +283,14 @@ export function createGenreGlobeController(): GenreGlobeController | null {
                 lastAdvanceMs = null;
                 return;
             }
+            if (decodeInFlight) return;
             notifyWake();
         }, delay);
     };
 
     const startDecode = (targetLon: number, startedAtMs: number) => {
         if (disposed || decodeInFlight) return;
+        clearTimer();
 
         const svg = buildGenreGlobeSvg(targetLon);
         const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
@@ -354,7 +357,7 @@ export function createGenreGlobeController(): GenreGlobeController | null {
             return;
         }
         if (timerId === 0) {
-            lastAdvanceMs = null;
+            if (!decodeInFlight) lastAdvanceMs = null;
             scheduleNext();
         }
     };
@@ -438,7 +441,7 @@ export function createGenreGlobeController(): GenreGlobeController | null {
         }
 
         intersectionObserver = new IntersectionObserver((entries) => {
-            const entry = entries[0];
+            const entry = entries[entries.length - 1];
             if (!entry) return;
             isElementVisible = entry.isIntersecting;
             syncSpinState();

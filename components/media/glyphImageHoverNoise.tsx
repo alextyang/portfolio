@@ -108,7 +108,12 @@ const fragmentShader = /* glsl */ `
         float e = sobelEdge(sampleUV);
         gray = mix(gray, clamp(gray - uEdgeStrength * e, 0.0, 1.0), uEdgeMix);
 
+        vec3 hsv = rgb2hsv(col);
         float idx = clamp(floor((1.0 - gray) * (uCharCount - 1.0) + 0.5), 0.0, uCharCount - 1.0);
+        // Keep saturated fills legible at the fine glyph endpoint for uShowGlyphOnHover only.
+        if (uShowGlyphOnHover > 0.5 && hsv.y > 0.35 && hsv.z > 0.1) {
+            idx = max(idx, 10.0); // 'G' in RAMP
+        }
 
         vec2 local = fract(pix / cellSz);
         vec2 inner = (local - 0.5) / (1.0 - 2.0 * uPadding) + 0.5;
@@ -122,7 +127,6 @@ const fragmentShader = /* glsl */ `
         float a = texture2D(uFont, atlasUV).a * inside;
 
         // Color pipeline
-        vec3 hsv = rgb2hsv(col);
         float k = smoothstep(0.08, 0.35, hsv.y) * smoothstep(0.05, 0.20, hsv.z);
         float sBoost = clamp(hsv.y * 2.0, 0.0, 1.0);
         hsv.y = mix(hsv.y, mix(sBoost, 1.0, 0.35), k);
