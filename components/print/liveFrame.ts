@@ -13,6 +13,7 @@ export type Frame<T = Source> = {
     layers: Input<T>[];
     glass?: Frost;
     video?: Omit<MediaBox, "baked">;
+    colourMix?: number;
     figures?: MediaBox[];
     atom?: boolean;
     pool?: boolean;
@@ -85,7 +86,7 @@ export class LiveFrame {
     }
 
     draw(frame: Frame<Source | ImageBitmap>, target: HTMLCanvasElement | null) {
-        const { layers, rect, dpr, glass, video, figures, atom, pool, hole, mirrorKey, backdropKey } = frame;
+        const { layers, rect, dpr, glass, video, colourMix, figures, atom, pool, hole, mirrorKey, backdropKey } = frame;
         const gpu = this.gpu;
         const inputs: Layer[] = layers.map(({ source, slot, uploadKey, ...layer }, index) => {
             const texture = this.textureFor(source, index, slot);
@@ -105,6 +106,6 @@ export class LiveFrame {
             }
             inputs.push({ ...area, texture }, { ...area, texture: this.white, opacity: area.opacity * .8 });
         }
-        gpu.draw(inputs, rect, dpr, target, { video, figures, atom, pool, hole, mirrorKey });
+        gpu.draw(inputs, rect, dpr, target, { video, colourMix, figures, atom, pool, hole, mirrorKey });
     }
 }

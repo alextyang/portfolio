@@ -10,6 +10,18 @@ import type { Printer } from "./livePrinter";
 import risoSizes from "./risoSizes.json";
 import { positionRect, VideoPlane, type Position, type ViewportSnapshot } from "./videoPlane";
 
+function snapRegion(rect: DOMRect, d: number) {
+    const x = Math.floor(rect.x * d), y = Math.floor(rect.y * d);
+    const right = Math.ceil(rect.right * d), bottom = Math.ceil(rect.bottom * d);
+    return new DOMRect(x / d, y / d, (right - x) / d, (bottom - y) / d);
+}
+
+function mediaColourMix(source: HTMLVideoElement): number {
+    if (source.closest("[data-ink-only]")) return 0;
+    const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--media-colour"));
+    return Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0.8;
+}
+
 function snapBufferSize(canvas: HTMLCanvasElement, rect: DOMRect, dpr: number) {
     const w = Math.round(rect.width * dpr);
     const h = Math.round(rect.height * dpr);
@@ -648,7 +660,16 @@ export class PrintLayers {
                     this.videos.set(el, new VideoPlane(el, this.wake));
                 }
                 if (el.matches(".case-video video")) {
-                    if (rect.width && rect.height) activeCaseBounds.set(el, rect);
+                    if (rect.width && rect.height) {
+                        activeCaseBounds.set(el, rect);
+                        const wrapper = el.closest<HTMLElement>(".case-video-colour");
+                        if (wrapper) {
+                            const px = -rect.x + "px";
+                            const py = -rect.y + "px";
+                            if (wrapper.style.getPropertyValue("--paper-x") !== px) wrapper.style.setProperty("--paper-x", px);
+                            if (wrapper.style.getPropertyValue("--paper-y") !== py) wrapper.style.setProperty("--paper-y", py);
+                        }
+                    }
                 } else {
                     activeHome.add(el);
                 }
@@ -1697,25 +1718,32 @@ export class PrintLayers {
             rect.right <= view.scrollX || rect.left >= view.scrollX + view.innerWidth) {
             return { action: "drop" };
         }
-        const placeSig = `${rect.x},${rect.y},${rect.width},${rect.height}`;
+        const snapped = snapRegion(rect, RASTER);
+        const placeSig = `${snapped.x},${snapped.y},${snapped.width},${snapped.height}`;
+        const colourMix = mediaColourMix(source);
         const current = this.posters.get(source);
         if (current && current.src === source.currentSrc &&
+            current.placeSig === placeSig &&
             (!source.paused || source.seeking || current.time === source.currentTime) &&
-            current.canvas.width === Math.round(rect.width * RASTER) &&
-            current.canvas.height === Math.round(rect.height * RASTER)) {
+            current.canvas.width === Math.round(snapped.width * RASTER) &&
+            current.canvas.height === Math.round(snapped.height * RASTER)) {
             return { action: "keep", canvas: current.canvas, placeSig };
         }
+        // Never stamp a new poster with source.currentTime while seeking; the
+        // buffered texture can still hold the previous frame until seeked fires.
+        if (source.seeking) return { action: "drop" };
         const layer = plane.draw(stats, true, view);
         if (!layer) return { action: "drop" };
         const canvas = document.createElement("canvas");
         canvas.dataset.printLive = "poster";
+        canvas.dataset.inkInstant = "1";
         const r = layer.radius ?? 0;
         canvas.style.borderRadius = r ? r + "px" : "";
         canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
-        place(canvas, rect, RASTER);
+        place(canvas, snapped, RASTER);
         const ok = this.gpu.draw({
-            layers: [{ ...layer, rect }], rect, dpr: RASTER,
-            video: { rect, radius: layer.radius ?? 0 },
+            layers: [{ ...layer, rect }], rect: snapped, dpr: RASTER,
+            video: { rect, radius: layer.radius ?? 0 }, colourMix,
         }, canvas);
         plane.suspend();
         if (!ok || this.disposed) {
@@ -1800,9 +1828,7 @@ export class PrintLayers {
             const rect = new DOMRect(box.x + view.scrollX, box.y + view.scrollY, box.width, box.height);
             inputs.push({ ...layer, rect, z });
             const fixed = mode !== "document";
-            const x = Math.floor(rect.x * d), y = Math.floor(rect.y * d);
-            const right = Math.ceil(rect.right * d), bottom = Math.ceil(rect.bottom * d);
-            const region = new DOMRect(x / d, y / d, (right - x) / d, (bottom - y) / d);
+            const region = snapRegion(rect, d);
             if (regions.some(({ rect: a }) => a.x === region.x && a.y === region.y &&
                 a.width === region.width && a.height === region.height)) return;
             if (video && mode === "fixed" && box.left <= 0 && box.top <= 0 &&
@@ -1830,19 +1856,38 @@ export class PrintLayers {
                 continue;
             }
             if (source.paused && !isHome) {
-                dropCaseSources.push(source);
                 const res = this.drawPosterDetached(source, video, stats, view, bounds);
                 if (res.action === "drop") {
-                    dropPosterSources.push(source);
-                    toClearInk.push(source);
-                    toReleaseVideo.push(video.decoderElement ?? source);
+                    const inViewTransient = !!bounds && bounds.width > 0 && bounds.height > 0 &&
+                        bounds.bottom > view.scrollY && bounds.top < view.scrollY + view.innerHeight &&
+                        bounds.right > view.scrollX && bounds.left < view.scrollX + view.innerWidth &&
+                        !!source.currentSrc && (source.seeking || source.readyState < 2);
+                    const prevPoster = this.posters.get(source);
+                    const keepLive = inViewTransient && this.liveCanvasByVideo.has(source);
+                    const keepPoster = !keepLive && inViewTransient && !!prevPoster && prevPoster.src === source.currentSrc;
+                    if (keepLive) {
+                        playingCaseVideos.add(source);
+                        toMarkInk.push(source);
+                    } else if (keepPoster) {
+                        dropCaseSources.push(source);
+                        nextPosters.add(source);
+                        toMarkInk.push(source);
+                    } else {
+                        dropCaseSources.push(source);
+                        dropPosterSources.push(source);
+                        toClearInk.push(source);
+                        toReleaseVideo.push(video.decoderElement ?? source);
+                    }
                 } else if (res.action === "keep" && res.canvas && res.placeSig && bounds) {
+                    dropCaseSources.push(source);
                     nextPosters.add(source);
+                    toMarkInk.push(source);
                     const current = this.posters.get(source);
                     if (current && current.placeSig !== res.placeSig) {
-                        posterKeepPlaces.push({ source, canvas: res.canvas, rect: bounds, placeSig: res.placeSig });
+                        posterKeepPlaces.push({ source, canvas: res.canvas, rect: snapRegion(bounds, RASTER), placeSig: res.placeSig });
                     }
                 } else if (res.action === "replace" && res.canvas && res.placeSig) {
+                    dropCaseSources.push(source);
                     if (res.oldCanvas) toRemove.push(res.oldCanvas);
                     nextPosters.add(source);
                     toAppend.push(res.canvas);
@@ -1858,16 +1903,33 @@ export class PrintLayers {
                 }
                 continue;
             }
-            if (this.posters.has(source)) dropPosterSources.push(source);
             const layer = video.draw(stats, false, view);
             if (!layer) {
                 if (!isHome) {
-                    dropCaseSources.push(source);
-                    toClearInk.push(source);
-                    toReleaseVideo.push(video.decoderElement ?? source);
+                    const inView = !!bounds && bounds.width > 0 && bounds.height > 0 &&
+                        bounds.bottom > view.scrollY && bounds.top < view.scrollY + view.innerHeight &&
+                        bounds.right > view.scrollX && bounds.left < view.scrollX + view.innerWidth &&
+                        !!source.currentSrc && (source.seeking || source.readyState < 2);
+                    const prevPoster = this.posters.get(source);
+                    const keepLive = inView && this.liveCanvasByVideo.has(source);
+                    const keepPoster = !keepLive && inView && !!prevPoster && prevPoster.src === source.currentSrc;
+                    if (keepLive) {
+                        playingCaseVideos.add(source);
+                        toMarkInk.push(source);
+                    } else if (keepPoster) {
+                        dropCaseSources.push(source);
+                        nextPosters.add(source);
+                        toMarkInk.push(source);
+                    } else {
+                        if (this.posters.has(source)) dropPosterSources.push(source);
+                        dropCaseSources.push(source);
+                        toClearInk.push(source);
+                        toReleaseVideo.push(video.decoderElement ?? source);
+                    }
                 }
                 continue;
             }
+            if (this.posters.has(source)) dropPosterSources.push(source);
             add(layer, video.z, isHome ? "fixed" : "document", source);
         }
 
@@ -1892,6 +1954,7 @@ export class PrintLayers {
 
             if (!fixed && source && video) {
                 const layer = regionInputs[0];
+                const colourMix = mediaColourMix(source);
                 const fastAlpha = regionInputs.length === 1 &&
                     (layer.opacity ?? 1) >= 1 &&
                     (!layer.crop || (layer.crop[0] === 0 && layer.crop[1] === 0 && layer.crop[2] === 1 && layer.crop[3] === 1)) &&
@@ -1899,7 +1962,7 @@ export class PrintLayers {
                     Math.abs(layer.rect.width - video.rect.width) < 0.5 && Math.abs(layer.rect.height - video.rect.height) < 0.5;
                 const uploadKey = layer?.uploadKey;
                 const drawKey = uploadKey !== undefined && regionInputs.length === 1
-                    ? `${uploadKey}|${rect.x},${rect.y},${rect.width},${rect.height}|${layer.opacity ?? 1}|${video.radius}|${layer.crop?.join(",") ?? ""}`
+                    ? `${uploadKey}|${rect.x},${rect.y},${rect.width},${rect.height}|${layer.opacity ?? 1}|${video.radius}|${colourMix}|${layer.crop?.join(",") ?? ""}`
                     : "";
                 let existing = this.liveCanvasByVideo.get(source);
                 if (existing && existing.fastAlpha !== fastAlpha) {
@@ -1916,7 +1979,7 @@ export class PrintLayers {
                 const r = video.radius;
                 if (isNew) {
                     canvas.dataset.printLive = "";
-                    if (preparing) canvas.dataset.inkInstant = "1";
+                    canvas.dataset.inkInstant = "1";
                     place(canvas, rect, d, false);
                     canvas.style.borderRadius = r ? `${r}px` : "";
                     canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
@@ -1924,7 +1987,7 @@ export class PrintLayers {
                     // Resize the backing store before gpu.draw so Pass 3's place() never wipes fresh pixels.
                     snapBufferSize(canvas, rect, d);
                 }
-                const ok = this.gpu.draw({ layers: regionInputs, rect, dpr: d, video }, canvas);
+                const ok = this.gpu.draw({ layers: regionInputs, rect, dpr: d, video, colourMix }, canvas);
                 allOk = allOk && ok;
                 if (ok) {
                     if (isNew) toAppend.push(canvas);
@@ -2114,6 +2177,10 @@ export class PrintLayers {
         for (const source of Array.from(this.liveCanvasByVideo.keys())) this.dropLiveCaseCanvas(source);
         for (const source of this.liveVideos) source.removeAttribute("data-video-ink");
         this.liveVideos.clear();
+        for (const wrapper of document.querySelectorAll<HTMLElement>(".case-video-colour")) {
+            wrapper.style.removeProperty("--paper-x");
+            wrapper.style.removeProperty("--paper-y");
+        }
         for (const source of Array.from(this.posters.keys())) this.dropPoster(source);
         for (const plane of this.videos.values()) plane.dispose();
         this.videos.clear();

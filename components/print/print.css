@@ -227,6 +227,10 @@ html[data-print]:not([data-bake-ink]) [data-print-foreground] main {
   animation: ink-fade 240ms ease-out;
 }
 
+[data-print-plate]:has(video) {
+  animation: none;
+}
+
 [data-print-plate] > img,
 [data-print-plate] > div {
   max-width: none;
@@ -268,10 +272,14 @@ html[data-print]:not([data-bake-ink]) [data-print-foreground] main {
 
 /* The case page follows the overlay in document order. Keep it out of a
    stacking context so the colour wrapper alone paints above the print.
-   Multiply by the document-locked paper tile inside the isolated wrapper
-   so white matches both the exact colour and grain of the page across browsers.
-   Ink-only recordings (e.g. network timelines) stay beneath the print overlay
-   with no colour pass over them. */
+   Both renderers keep exactly one visible instant per video frame:
+   - Hardware live mode draws both colour (--media-colour) and riso blue ink
+     on static paper inside the single overlay canvas from one video sample,
+     and hides the native <video> once data-video-ink is active.
+   - Software/baked mode keeps a single colour <video> with static blue ink
+     and document-locked paper overlays (no second plate <video> blended behind
+     it). Ink-only recordings keep a single prebaked plate <video> and hide
+     their source once data-video-ink is active. */
 html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only]) {
   position: relative;
   z-index: 2147483647;
@@ -280,11 +288,25 @@ html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only]) {
   clip-path: inset(0 round calc(var(--case-radius) - var(--case-line-width) - var(--video-inset)));
   overflow: hidden;
 }
-/* Over a validated riso recording, let a light share of its print through. */
-html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only]):has(> video[data-video-ink]) {
-  opacity: var(--media-colour);
+html[data-print-gl="hardware"] [data-case-page] .case-video-colour:has(> video[data-video-ink]) {
+  opacity: 0;
 }
-html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only])::after {
+html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only]) > video {
+  position: relative;
+  z-index: 0;
+}
+html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: url("./ink-film.webp") var(--paper-x, 0px) var(--paper-y, 0px) / 256px 256px repeat;
+  mix-blend-mode: screen;
+  opacity: 0.28;
+}
+html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only])::after,
+html[data-print-gl="hardware"] [data-case-page] .case-video-colour:not([data-ink-only]):not(:has(> video[data-video-ink]))::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -293,13 +315,15 @@ html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only])::af
   background: var(--print-paper) var(--media-paper) var(--paper-x, 0px) var(--paper-y, 0px) / 256px 256px;
   mix-blend-mode: multiply;
 }
-/* Keep non-ink-only case videos monochrome ink proof until their riso print
-   is mounted (data-video-ink), then reveal the intended 80% colour blend. */
-html[data-print]:not([data-bake-ink]) [data-case-page] .case-video-colour:not([data-ink-only]):not(:has(> video[data-video-ink])) > video {
+/* In hardware mode (before data-video-ink mounts), keep non-ink-only case
+   videos monochrome ink proof so raw colour never leaks while loading. */
+html[data-print]:not([data-bake-ink], [data-print-gl="software"]) [data-case-page] .case-video-colour:not([data-ink-only]):not(:has(> video[data-video-ink])) > video {
   filter: grayscale(1) url(#case-print-ink);
 }
 /* While an ink-only recording's pre-printed or live-shaded plate is loading
-   (or in proof mode), keep the underlying source monochrome ink on paper. */
+   (or in proof mode), keep the underlying source monochrome ink on paper;
+   once its single plate is mounted (data-video-ink), hide the source so two
+   frames can never peek or blend together. */
 html[data-print]:not([data-bake-ink]) [data-case-page] .case-video-colour[data-ink-only] {
   border-radius: calc(var(--case-radius) - var(--case-line-width) - var(--video-inset));
   clip-path: inset(0 round calc(var(--case-radius) - var(--case-line-width) - var(--video-inset)));
@@ -308,6 +332,9 @@ html[data-print]:not([data-bake-ink]) [data-case-page] .case-video-colour[data-i
 }
 html[data-print]:not([data-bake-ink]) [data-case-page] .case-video-colour[data-ink-only] > video {
   filter: grayscale(1) url(#case-print-ink);
+}
+html[data-print-gl="software"]:not([data-bake-ink]) [data-case-page] .case-video-colour[data-ink-only]:has(> video[data-video-ink]) {
+  opacity: 0;
 }
 
 /* The two phone figure tracks with staged AVC use full-width stacked

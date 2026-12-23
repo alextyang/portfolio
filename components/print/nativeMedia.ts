@@ -104,6 +104,22 @@ export class NativeMedia {
 
     movie(source: HTMLVideoElement, box?: DOMRect) {
         if (!this.preprinted || !box || !source.matches(".case-video video")) return false;
+        const inkOnly = !!source.closest("[data-ink-only]");
+        const wrapper = source.closest<HTMLElement>(".case-video-colour");
+        if (wrapper) {
+            const px = -box.x + "px";
+            const py = -box.y + "px";
+            if (wrapper.style.getPropertyValue("--paper-x") !== px) wrapper.style.setProperty("--paper-x", px);
+            if (wrapper.style.getPropertyValue("--paper-y") !== py) wrapper.style.setProperty("--paper-y", py);
+        }
+        // In software/baked mode, only ink-only recordings mount a prebaked
+        // plate <video>. Colour case videos keep a single native <video> with
+        // static CSS blue-ink and paper layers so two decoders can never ghost.
+        if (!inkOnly) {
+            const existing = this.motion.get(source);
+            if (existing) this.stop(source, existing);
+            return false;
+        }
         const src = source.getAttribute("src") ?? "";
         const map = files[src];
         const targetW = Math.round(box.width * 2);
@@ -158,5 +174,9 @@ export class NativeMedia {
     dispose() {
         for (const { frame } of this.stills.values()) frame.remove();
         for (const [source, item] of this.motion) this.stop(source, item);
+        for (const wrapper of document.querySelectorAll<HTMLElement>(".case-video-colour")) {
+            wrapper.style.removeProperty("--paper-x");
+            wrapper.style.removeProperty("--paper-y");
+        }
     }
 }
