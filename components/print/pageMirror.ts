@@ -64,7 +64,7 @@ export function usesCssOpacity(element: Element): boolean {
         (element instanceof HTMLElement && element.style.opacity !== "");
 }
 
-function textInk(color: string, opacity: number, linearOpacity = false) {
+function textInk(color: string, opacity: number) {
     let rgba = textColors.get(color);
     if (!rgba) {
         // Canvas resolves computed CSS colours (including oklch) to sRGB.
@@ -79,15 +79,14 @@ function textInk(color: string, opacity: number, linearOpacity = false) {
     const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
     // Light lettering must still knock out the ink of its background.
     if (luminance >= 0.5) return { color, alpha: opacity };
-    const ink = Math.min(1, Math.max(0, (linearOpacity ? 1 : opacity) * alpha * (1 - luminance)));
+    const ink = Math.min(1, Math.max(0, opacity * alpha * (1 - luminance)));
     const boosted = 1 - Math.pow(1 - ink, textInkExponent);
     // Keep the colour's hue: increase coverage first, then darken its RGB
     // channels together when the requested ink exceeds its opaque density.
     const scale = luminance > 0 ? Math.min(1, (1 - boosted) / luminance) : 1;
-    const baseAlpha = boosted === 0 ? 0 : boosted / (1 - luminance * scale);
     return {
         color: `rgb(${r * scale * 255} ${g * scale * 255} ${b * scale * 255})`,
-        alpha: linearOpacity ? baseAlpha * opacity : baseAlpha,
+        alpha: boosted === 0 ? 0 : boosted / (1 - luminance * scale),
     };
 }
 
@@ -532,7 +531,7 @@ export class PageMirror {
             }
         }
         if (underline) {
-            const ink = textInk(underline.textDecorationColor, opacity, this.liveRiso);
+            const ink = textInk(underline.textDecorationColor, opacity);
             ctx.globalAlpha = ink.alpha;
             ctx.fillStyle = ink.color;
             const offset = number(underline.textUnderlineOffset) || number(style.fontSize) * 0.12;
@@ -541,7 +540,7 @@ export class PageMirror {
                 ctx.fillRect(line.left, baseline + offset, line.width, Math.max(1, number(underline.textDecorationThickness)));
             }
         }
-        const ink = textInk(style.color, opacity, this.liveRiso);
+        const ink = textInk(style.color, opacity);
         ctx.globalAlpha = ink.alpha;
         ctx.fillStyle = ink.color;
         // In vertical writing modes the browser sets Latin words sideways, tops facing right.

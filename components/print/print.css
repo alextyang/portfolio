@@ -411,6 +411,48 @@ html[data-print-gl="hardware"] [data-ink-sampling-tone] * {
 html[data-print-gl="hardware"] [data-ink-ready="live"]:not(.ink-word, [data-print-poster], .mantine-Tooltip-tooltip, [style*="opacity:"], [data-ink-sampling]) {
   opacity: 1 !important;
 }
+/* Already-baked root-opacity atoms (-author, -details, -return, -footer,
+   video-Pause*) were captured at full opacity before CSS faded them. Render
+   them at full opacity through crisp 4x4 ordered-dither alpha masks sized to
+   the 0.5px print cell so muted levels stay legible, transparent, and
+   distinct without rebaking remote assets. Descendant-opacity blocks
+   (centre, resume, contact) and colour-alpha captions already carry distinct
+   baked ink patterns. */
+html[data-print-gl="software"] [data-ink-ready="baked"]:is([data-ink$="-author"], [data-ink$="-details"], [data-ink$="-return"], [data-ink$="-footer"]),
+html[data-print-gl="software"] .case-video-toggle [data-ink-ready="baked"][data-ink^="video-Pause"] {
+  opacity: 1;
+}
+html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-footer"]::before,
+html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-footer"]::after {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+}
+html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-author"]::before,
+html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-author"]::after,
+html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) [data-ink-ready="baked"][data-ink$="-footer"]::before,
+html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) [data-ink-ready="baked"][data-ink$="-footer"]::after {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h2v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h2v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+}
+html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-details"]::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+}
+html[data-print-gl="software"] .case-video-toggle [data-ink-ready="baked"][data-ink^="video-Pause"]::before,
+html[data-print-gl="software"] .case-video-toggle [data-ink-ready="baked"][data-ink^="video-Pause"]::after {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h3v1H1z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h3v1H1z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+}
+html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-return"]::before,
+html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-return"]::after {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v3H0zM1 3h3v1H1z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v3H0zM1 3h3v1H1z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+}
+html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) :is([data-ink-ready="baked"][data-ink$="-return"], [data-ink-ready="baked"][data-ink^="video-Pause"])::before,
+html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) :is([data-ink-ready="baked"][data-ink$="-return"], [data-ink-ready="baked"][data-ink^="video-Pause"])::after {
+  -webkit-mask: none;
+  mask: none;
+}
 [data-ink-ready], [data-ink-ready] * {
   color: transparent !important;
   background-color: transparent !important;
