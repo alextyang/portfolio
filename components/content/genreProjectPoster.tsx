@@ -119,7 +119,7 @@ export function GenreProjectPoster() {
             data-ink-action=""
             data-print-src={genrePoster.src}
             href={GENRE_PROJECT_URL}
-            className="group block w-full mt-10 sm:mt-12 relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-4.5 sm:after:-bottom-3.5 after:bg-transparent after:border-[length:var(--case-line-width)] after:border-transparent [html[data-print]_&]:after:border-0 after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out cursor-pointer hover:after:border-(--case-rule-color) [html[data-print]_&]:hover:after:bg-(--hover-bg-color) hover:after:scale-100"
+            className="group block w-full relative after:content-[''] after:absolute after:-top-3 after:-left-3 after:-right-3 after:-bottom-3 sm:after:-top-4.5 sm:after:-left-4.5 sm:after:-right-4.5 sm:after:-bottom-3.5 after:bg-transparent after:border-[length:var(--case-line-width)] after:border-transparent [html[data-print]_&]:after:border-0 after:z-0 after:rounded-lg after:scale-98 after:transition-all after:duration-300 after:ease-out cursor-pointer hover:after:border-(--case-rule-color) [html[data-print]_&]:hover:after:bg-(--hover-bg-color) hover:after:scale-100"
             onMouseEnter={() => setIsPointerHovered(true)}
             onMouseLeave={() => setIsPointerHovered(false)}
         >
