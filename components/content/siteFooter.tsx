@@ -13,9 +13,9 @@ import printerOn3x from "./footer/printer-on-3x.webp";
 const ANIMATION_MS = 900;
 const NOTE_ID = "print-mode-note";
 
-let hardwareProbe: Promise<boolean> | null = null;
+let hardwareProbe: Promise<boolean | null> | null = null;
 
-function checkHardwareWebGL(): Promise<boolean> {
+function checkHardwareWebGL(): Promise<boolean | null> {
     if (!hardwareProbe) {
         hardwareProbe = import("../print/printGL")
             .then(({ probe }) => {
@@ -27,9 +27,9 @@ function checkHardwareWebGL(): Promise<boolean> {
                 return false;
             })
             .catch(() => {
-                // Allow a later retry after a transient chunk fetch failure.
+                // Transient import error: allow a later retry and avoid reporting unsupported hardware.
                 hardwareProbe = null;
-                return false;
+                return null;
             });
     }
     return hardwareProbe;
@@ -48,14 +48,20 @@ export function SiteFooter() {
     const [pendingOn, setPendingOn] = useState<boolean | null>(null);
     const [anim, setAnim] = useState<"to-on" | "to-off" | null>(null);
 
-    const unsupported = hardwareSupported === false || disableReason !== null;
-    const effectiveOn = !unsupported && pendingOn !== null ? pendingOn : printMode;
-    const effectiveAnim = !unsupported ? anim : null;
+    const hardwareUnavailable = hardwareSupported === false || disableReason !== null;
+    const turningOff = pendingOn === false || anim === "to-off";
+    // Keep the switch enabled to turn off active software/baked/proof print or
+    // finish an in-flight off sweep even when hardware GL is unavailable.
+    const unsupported = hardwareUnavailable && printMode !== true && !turningOff;
+    const abortPendingOn = hardwareUnavailable && pendingOn === true;
+    const effectiveOn = !abortPendingOn && pendingOn !== null ? pendingOn : printMode;
+    const effectiveAnim = !abortPendingOn ? anim : null;
 
     const ensureHardwareCheck = useCallback(async () => {
         if (hardwareSupported !== null) return hardwareSupported;
         const ok = await checkHardwareWebGL();
-        if (mountedRef.current) setHardwareSupported(ok);
+        // Only cache definitive hardware probe outcomes; keep transient null retryable.
+        if (ok !== null && mountedRef.current) setHardwareSupported(ok);
         return ok;
     }, [hardwareSupported]);
 
@@ -72,13 +78,13 @@ export function SiteFooter() {
     }, []);
 
     useEffect(() => {
-        if (!unsupported) return;
+        if (!abortPendingOn) return;
         if (timerRef.current !== null) {
             window.clearTimeout(timerRef.current);
             timerRef.current = null;
         }
         togglingRef.current = false;
-    }, [unsupported]);
+    }, [abortPendingOn]);
 
     // Only probe WebGL when the footer approaches the viewport (or on first interaction).
     useEffect(() => {
@@ -104,7 +110,7 @@ export function SiteFooter() {
 
         if (nextOn) {
             const ok = await ensureHardwareCheck();
-            if (!ok || !mountedRef.current || getPrintDisableReason() !== null ||
+            if (ok !== true || !mountedRef.current || getPrintDisableReason() !== null ||
                 document.documentElement.hasAttribute("data-print")) {
                 togglingRef.current = false;
                 return;

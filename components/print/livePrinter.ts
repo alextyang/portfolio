@@ -14,6 +14,7 @@ export type Printer = {
 // atom baking). Closing the abort signal releases GL resources immediately.
 export async function openPrinter(_canvas: HTMLCanvasElement, signal: AbortSignal,
     completed: Completion, demote: (why: string) => void): Promise<Printer | undefined> {
+    if (signal.aborted) return;
     const baking = process.env.NEXT_PUBLIC_BAKE_PRINT === "1";
     // Allocate a fresh detached canvas so StrictMode/remount cleanup losing an
     // earlier context never permanently poisons the overlay's DOM <canvas>.

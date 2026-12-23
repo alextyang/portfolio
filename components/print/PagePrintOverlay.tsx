@@ -62,20 +62,29 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
         const target = canvas.current;
         if (!enabled || !target) return;
         let disposed = false;
-        void (early ?? load()).then(({ startPrint }) => {
-            if (disposed) return;
-            const started = startPrint(target);
-            if (disposed) {
-                started.dispose();
-            } else {
-                engine.current = started;
-                registerPrintEngine(started);
+        const loadEngine = (early ?? load()).catch(error => {
+            early = null;
+            if (!disposed) {
+                console.warn("Live print engine failed to load; keeping monochrome proof active for retry.", error);
             }
-        }).catch(error => {
-            if (disposed) return;
-            console.warn("Live print unavailable; turning print mode off.", error);
-            if (document.documentElement.dataset.printGl === "hardware") {
-                disablePrintMode("Print mode needs hardware graphics");
+            return null;
+        });
+        void loadEngine.then(mod => {
+            if (!mod || disposed) return;
+            try {
+                const started = mod.startPrint(target);
+                if (disposed) {
+                    started.dispose();
+                } else {
+                    engine.current = started;
+                    registerPrintEngine(started);
+                }
+            } catch (error) {
+                if (disposed) return;
+                console.warn("Live print unavailable; turning print mode off.", error);
+                if (document.documentElement.dataset.printGl === "hardware") {
+                    disablePrintMode("Print mode needs hardware graphics");
+                }
             }
         });
         return () => {
