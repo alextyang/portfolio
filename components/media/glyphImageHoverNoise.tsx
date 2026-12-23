@@ -42,6 +42,9 @@ const fragmentShader = /* glsl */ `
     uniform float uShowGlyphOnHover; // 1.0 = stop at fine glyphs, no phase 4 raw mix
     uniform float uStagger;          // 0..1, how spread-out the per-cell stagger is
     uniform float uKeyWhiteToAlpha;  // 1.0 = key out white/near-white backgrounds
+    uniform float uRevealDarkPalette; // 1.0 = remap Genre Project revealed layer to dark palette
+    uniform float uPrintTexture;     // 0..1, subtle static print grain anchored to poster pixels
+    uniform vec2  uPrintTextureScale; // logical poster coordinates for static print texture
 
     float hash12(vec2 p) {
         float h = dot(p, vec2(127.1, 311.7));
@@ -50,6 +53,91 @@ const fragmentShader = /* glsl */ `
 
     vec2 hash22(vec2 p) {
         return vec2(hash12(p), hash12(p + 19.19));
+    }
+
+    float valueNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+            mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
+            mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
+            u.y
+        );
+    }
+
+    vec3 linearToSrgb(vec3 c) {
+        vec3 clamped = max(c, vec3(0.0));
+        vec3 lo = clamped * 12.92;
+        vec3 hi = 1.055 * pow(max(clamped, vec3(0.00001)), vec3(1.0 / 2.4)) - 0.055;
+        return mix(lo, hi, step(vec3(0.0031308), clamped));
+    }
+
+    vec3 srgbToLinear(vec3 c) {
+        vec3 clamped = max(c, vec3(0.0));
+        vec3 lo = clamped / 12.92;
+        vec3 hi = pow((clamped + 0.055) / 1.055, vec3(2.4));
+        return mix(lo, hi, step(vec3(0.04045), clamped));
+    }
+
+    // Remap the light Genre Project poster's white ground and dark strokes to the
+    // original 54ce2cd dark palette (#0a0a0a ground, #f2f1ec globe/grid/spokes)
+    // while keeping all seven colored pills and their anti-aliased edges smooth.
+    void remapGenreRay(vec3 v, vec3 targetSrgb, vec3 darkBg, inout float bestRes, inout vec3 bestOut) {
+        vec3 d = vec3(1.0) - targetSrgb;
+        float a = clamp(dot(v, d) / dot(d, d), 0.0, 1.0);
+        float res = length(v - d * a);
+        if (res < bestRes) {
+            bestRes = res;
+            bestOut = mix(darkBg, targetSrgb, a);
+        }
+    }
+
+    vec3 remapGenreDark(vec3 linearRgb) {
+        const vec3 lightLine = vec3(21.0, 21.0, 20.0) / 255.0;   // #151514
+        const vec3 darkBg    = vec3(10.0, 10.0, 10.0) / 255.0;   // #0a0a0a
+        const vec3 darkLine  = vec3(242.0, 241.0, 236.0) / 255.0; // #f2f1ec
+
+        vec3 cSrgb = clamp(linearToSrgb(linearRgb), 0.0, 1.0);
+        vec3 v = vec3(1.0) - cSrgb;
+
+        vec3 dN = vec3(1.0) - lightLine;
+        float aN = clamp(dot(v, dN) / dot(dN, dN), 0.0, 1.0);
+        float bestRes = length(v - dN * aN);
+        vec3 bestOut = mix(darkBg, darkLine, aN);
+
+        remapGenreRay(v, vec3(35.0, 151.0, 170.0) / 255.0, darkBg, bestRes, bestOut);  // #2397aa
+        remapGenreRay(v, vec3(170.0, 122.0, 60.0) / 255.0, darkBg, bestRes, bestOut);  // #aa7a3c
+        remapGenreRay(v, vec3(107.0, 99.0, 189.0) / 255.0, darkBg, bestRes, bestOut);  // #6b63bd
+        remapGenreRay(v, vec3(208.0, 93.0, 176.0) / 255.0, darkBg, bestRes, bestOut);  // #d05db0
+        remapGenreRay(v, vec3(216.0, 135.0, 45.0) / 255.0, darkBg, bestRes, bestOut);  // #d8872d
+        remapGenreRay(v, vec3(77.0, 156.0, 74.0) / 255.0, darkBg, bestRes, bestOut);   // #4d9c4a
+        remapGenreRay(v, vec3(196.0, 78.0, 53.0) / 255.0, darkBg, bestRes, bestOut);   // #c44e35
+
+        vec3 remapped = mix(bestOut, cSrgb, smoothstep(0.08, 0.14, bestRes));
+        return srgbToLinear(remapped);
+    }
+
+    vec3 applyPrintTexture(vec3 linearRgb, vec2 uv, float mask) {
+        if (uPrintTexture <= 0.0 || mask <= 0.001) return linearRgb;
+
+        vec2 p = uv * uPrintTextureScale;
+        vec2 gCell = floor(p);
+        float fineGrain = hash12(gCell) + hash12(gCell + vec2(31.7, 17.3)) - 1.0;
+        float mottle = (valueNoise(p * 0.055 + vec2(7.0, 3.0)) - 0.5) * 0.7
+                     + (valueNoise(p * 0.22 + vec2(19.0, 11.0)) - 0.5) * 0.3;
+
+        // Faint angled fine screen (matches the repo's plate screen angle).
+        const float cosA = 0.95319067;
+        const float sinA = 0.30236989;
+        vec2 sp = vec2(cosA * p.x + sinA * p.y, -sinA * p.x + cosA * p.y) / 4.8;
+        float screen = 0.5 * (cos(6.28318530718 * sp.x) + cos(6.28318530718 * sp.y));
+
+        vec3 srgb = clamp(linearToSrgb(linearRgb), 0.0, 1.0);
+        float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
+        float midWeight = 0.55 + 0.45 * (1.0 - abs(luma * 2.0 - 1.0));
+        float delta = (fineGrain * 0.030 + mottle * 0.022 + screen * 0.011 * midWeight) * uPrintTexture * mask;
+        return srgbToLinear(clamp(srgb + delta, 0.0, 1.0));
     }
 
     float lumaAt(vec2 uv) {
@@ -183,13 +271,14 @@ const fragmentShader = /* glsl */ `
         vec4 cell3 = renderGlyph(pix, uMediumFineCell, tStep);
         vec4 cell4 = renderGlyph(pix, uFineCell,       tStep);
 
-        // Original image at full resolution
+        // Original image at full resolution (keying uses un-remapped source color)
         vec3 imgCol = texture2D(uImage, vUv).rgb;
         vec3 imgHsv = rgb2hsv(imgCol);
         float lowSat  = 1.0 - smoothstep(0.03, 0.18, imgHsv.y);
         float highVal = smoothstep(0.86, 0.99, imgHsv.z);
         float imgAlpha = 1.0 - lowSat * highVal * uKeyWhiteToAlpha;
-        vec4 img = vec4(imgCol, imgAlpha);
+        vec3 finalImgCol = uRevealDarkPalette > 0.5 ? remapGenreDark(imgCol) : imgCol;
+        vec4 img = vec4(finalImgCol, imgAlpha);
 
         // Premultiplied alpha blends through all four phases
         vec4 pm1   = vec4(cell1.rgb * cell1.a, cell1.a);
@@ -204,6 +293,7 @@ const fragmentShader = /* glsl */ `
         vec4 outPM   = mix(step3PM, imgPM, cellPhase4);
 
         vec3 outRgb = outPM.a > 1e-5 ? outPM.rgb / outPM.a : vec3(0.0);
+        outRgb = applyPrintTexture(outRgb, vUv, outPM.a);
         gl_FragColor = vec4(outRgb, outPM.a);
         #include <colorspace_fragment>
     }
@@ -230,6 +320,9 @@ type HoverNoiseShaderUniforms = {
     uShowGlyphOnHover: { value: number };
     uStagger: { value: number };
     uKeyWhiteToAlpha: { value: number };
+    uRevealDarkPalette: { value: number };
+    uPrintTexture: { value: number };
+    uPrintTextureScale: { value: THREE.Vector2 };
 };
 
 export type GlyphTextureSource = {
@@ -303,6 +396,9 @@ export type GlyphImageHoverNoiseMeshProps = {
     isHovered?: boolean;
     showGlyphOnHover?: boolean;
     keyWhiteToAlpha?: boolean;
+    revealDarkPalette?: boolean;
+    printTexture?: number;
+    printTextureScale?: [number, number];
     textureSource?: GlyphTextureSource | null;
     sample?: number;
     jitter?: number;
@@ -329,6 +425,9 @@ export function GlyphImageHoverNoiseMesh({
     isHovered = false,
     showGlyphOnHover = false,
     keyWhiteToAlpha = false,
+    revealDarkPalette = false,
+    printTexture = 0,
+    printTextureScale,
     textureSource = null,
     sample = 1,
     jitter = 1,
@@ -356,6 +455,9 @@ export function GlyphImageHoverNoiseMesh({
         return tex;
     }, [imageTex]);
 
+    const printScaleX = printTextureScale?.[0] ?? resolutionWidth;
+    const printScaleY = printTextureScale?.[1] ?? resolutionHeight;
+
     const [uniforms] = useState<HoverNoiseShaderUniforms>(() => ({
         uImage: { value: configuredImageTex },
         uFont: { value: atlas.texture },
@@ -377,6 +479,9 @@ export function GlyphImageHoverNoiseMesh({
         uShowGlyphOnHover: { value: showGlyphOnHover ? 1.0 : 0.0 },
         uStagger: { value: stagger },
         uKeyWhiteToAlpha: { value: keyWhiteToAlpha ? 1.0 : 0.0 },
+        uRevealDarkPalette: { value: revealDarkPalette ? 1.0 : 0.0 },
+        uPrintTexture: { value: printTexture },
+        uPrintTextureScale: { value: new THREE.Vector2(printScaleX, printScaleY) },
     }));
 
     useEffect(() => () => { configuredImageTex.dispose(); }, [configuredImageTex]);
@@ -411,6 +516,10 @@ export function GlyphImageHoverNoiseMesh({
         isHovered,
         showGlyphOnHover,
         keyWhiteToAlpha,
+        revealDarkPalette,
+        printTexture,
+        printScaleX,
+        printScaleY,
         sample,
         jitter,
         padding,
@@ -446,6 +555,9 @@ export function GlyphImageHoverNoiseMesh({
         u.uShowGlyphOnHover.value = showGlyphOnHover ? 1.0 : 0.0;
         u.uStagger.value = stagger;
         u.uKeyWhiteToAlpha.value = keyWhiteToAlpha ? 1.0 : 0.0;
+        u.uRevealDarkPalette.value = revealDarkPalette ? 1.0 : 0.0;
+        u.uPrintTexture.value = printTexture;
+        u.uPrintTextureScale.value.set(printScaleX, printScaleY);
 
         const image = activeTex.image as { width?: number; height?: number } | undefined;
         const imgW = image?.width ?? 1;
@@ -473,7 +585,7 @@ export function GlyphImageHoverNoiseMesh({
         const hoverScale = showGlyphOnHover ? 1.8 : 2.4;
         u.uHoverProgress.value = hoverScale * (0.4 * progress + 0.6 * progress * progress * progress);
 
-        const signature = `${activeTex.uuid}|${activeTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${progress}|${u.uTime.value}`;
+        const signature = `${activeTex.uuid}|${activeTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
         if (signature !== lastSignatureRef.current) {
             lastSignatureRef.current = signature;
             onFrameDirty?.();

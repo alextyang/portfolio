@@ -335,6 +335,11 @@ function RegisteredPosterGlyph({
 
     if (!layout) return null;
 
+    const isGenreProject = id === "genre-project";
+    const printTextureScale: [number, number] = isGenreProject
+        ? [poster.width, poster.height]
+        : [poster.width * 2, poster.height * 2];
+
     return (
         <GlyphImageHoverNoiseMesh
             imageUrl={poster.imageUrl}
@@ -347,6 +352,9 @@ function RegisteredPosterGlyph({
             showGlyphOnHover={poster.showGlyphOnHover}
             isHovered={poster.isHovered}
             keyWhiteToAlpha={poster.keyWhiteToAlpha}
+            revealDarkPalette={isGenreProject}
+            printTexture={1}
+            printTextureScale={printTextureScale}
             textureSource={poster.textureSource}
             onFrameDirty={handleDirty}
             position={[
