@@ -2,6 +2,7 @@ import { timed } from "./printTiming";
 import { addLiningDigits } from "./liningDigits";
 import { disablePrintMode } from "./printMode";
 import type { Printer } from "./livePrinter";
+import { RASTER } from "./printBands";
 import { PrintLayers } from "./printLayers";
 import { BakedLayers } from "./bakedLayers";
 
@@ -126,9 +127,11 @@ export function startPrint(canvas: HTMLCanvasElement) {
                         liveLayers.onScreenReady(notifyReady);
                         if (stats) liveLayers.onMetricsChange(updateStats);
                     } else if (widthChanged) {
+                        gpu.trimViewport(Math.round(width * RASTER), Math.round(height * RASTER));
                         liveLayers.invalidateAllInk();
                         liveLayers.layout();
                     } else {
+                        gpu.trimViewport(Math.round(width * RASTER), Math.round(height * RASTER));
                         liveLayers.layout();
                     }
                 }

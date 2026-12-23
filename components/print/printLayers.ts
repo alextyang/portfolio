@@ -368,6 +368,7 @@ export class PrintLayers {
         const nodes = root.matches("[data-ink]") ? [root as HTMLElement] : [];
         for (const child of root.querySelectorAll<HTMLElement>("[data-ink]")) nodes.push(child);
         for (const el of nodes) {
+            if (el.closest(".case-carousel-slide.is-inactive, .ink-parked")) continue;
             const entry = this.inkEntries.get(el);
             if (!entry) {
                 this.rescan = true;

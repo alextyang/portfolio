@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 // Only the leader autoplays. A user gesture must start both decoders in the
 // same call stack (in particular when Safari has denied muted autoplay).
-function play(leader: HTMLVideoElement, follower: HTMLVideoElement | null) {
+function play(leader: HTMLVideoElement, follower: HTMLVideoElement | null, onDenied?: () => void) {
     const videos = follower ? [leader, follower] : [leader];
     for (const video of videos) {
         if (!video.paused) continue;
-        void video.play().catch(() => {
+        void video.play().catch((error: unknown) => {
+            if (error instanceof DOMException && error.name === "NotAllowedError") {
+                onDenied?.();
+            }
             // An interrupted play can reject after a subsequent successful play.
             if (video.paused) videos.forEach(item => item.pause());
         });
@@ -18,6 +21,8 @@ function play(leader: HTMLVideoElement, follower: HTMLVideoElement | null) {
 export function useVideoSync() {
     const leader = useRef<HTMLVideoElement>(null);
     const follower = useRef<HTMLVideoElement>(null);
+    const userPaused = useRef(false);
+    const autoplayDenied = useRef(false);
 
     useEffect(() => {
         const first = leader.current, second = follower.current;
@@ -34,12 +39,12 @@ export function useVideoSync() {
         const start = () => {
             if (first.paused) return;
             align();
-            play(first, second);
+            play(first, second, () => { autoplayDenied.current = true; });
         };
         const pause = () => {
             if (!first.paused) return;
             second.pause();
-            second.currentTime = first.currentTime;
+            if (second.readyState) second.currentTime = first.currentTime;
         };
         const interrupted = () => {
             if (second.paused) first.pause();
@@ -67,14 +72,39 @@ export function useVideoSync() {
     function toggle() {
         const first = leader.current;
         if (!first) return;
-        if (first.paused) play(first, follower.current);
-        else first.pause();
+        if (first.paused) {
+            userPaused.current = false;
+            autoplayDenied.current = false;
+            play(first, follower.current);
+        } else {
+            userPaused.current = true;
+            first.pause();
+        }
     }
 
     function restart() {
+        userPaused.current = false;
+        autoplayDenied.current = false;
         seek(0);
         if (leader.current) play(leader.current, follower.current);
     }
 
-    return { leader, follower, toggle, seek, restart };
+    const resumeAuto = useCallback(() => {
+        const first = leader.current;
+        if (!first || userPaused.current || autoplayDenied.current) return;
+        first.preload = "auto";
+        if (follower.current) follower.current.preload = "auto";
+        if (first.paused) {
+            play(first, follower.current, () => { autoplayDenied.current = true; });
+        }
+    }, []);
+
+    const pauseAuto = useCallback(() => {
+        const first = leader.current;
+        const second = follower.current;
+        if (first && !first.paused) first.pause();
+        if (second && !second.paused) second.pause();
+    }, []);
+
+    return { leader, follower, toggle, seek, restart, resumeAuto, pauseAuto };
 }

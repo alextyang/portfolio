@@ -49,7 +49,7 @@ const blurFragment = /* glsl */ `
         gl_FragColor = sum;
     }
 `;
-const print = "#define PAGE_PRINT\nuniform bool uAtom;\nuniform bool uForeground;\nuniform vec3 uPaperSrgb;\nuniform lowp sampler2D uMask;\n" + printFragment.replace("#include <colorspace_fragment>", `
+const print = "#define PAGE_PRINT\nuniform bool uAtom;\nuniform bool uForeground;\nuniform highp vec3 uPaperSrgb;\nuniform lowp sampler2D uMask;\n" + printFragment.replace("#include <colorspace_fragment>", `
     // Same reconstructed dots, film and pinholes, without paper. Space 64
     // palette entries by optical opacity: 16 turned the smooth film mottle
     // of solid ink into hard-edged darker patches; 64 matches continuous
@@ -149,7 +149,10 @@ export function probe(canvas: HTMLCanvasElement | OffscreenCanvas) {
     return null;
 }
 
-type Target = { mirror: WebGLTexture; plate: WebGLTexture; gw: number; gh: number; mirrorKey?: string };
+type Target = { mirror: WebGLTexture; plate: WebGLTexture; gw: number; gh: number; bytes: number; mirrorKey?: string };
+
+const MAX_TARGET_POOL_BYTES = 32 * 1024 * 1024;
+const LARGE_ATOM_PIXELS = 1024 * 1024;
 
 export class PrintGL {
     private readonly passes;
@@ -158,6 +161,7 @@ export class PrintGL {
     private readonly fbo;
     private readonly textures = new Set<WebGLTexture>();
     private readonly targets = new Map<string, Target>();
+    private targetBytes = 0;
     private readonly atomTarget: Target;
     private coverage?: { texture: WebGLTexture; image: HTMLImageElement };
     private blurTargets?: { a: WebGLTexture; b: WebGLTexture; width: number; height: number; key?: string };
@@ -176,7 +180,7 @@ export class PrintGL {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         this.fbo = gl.createFramebuffer();
-        this.atomTarget = { mirror: this.texture(), plate: this.texture(gl.NEAREST), gw: 0, gh: 0 };
+        this.atomTarget = { mirror: this.texture(), plate: this.texture(gl.NEAREST), gw: 0, gh: 0, bytes: 0 };
         if (atlas) {
             gl.activeTexture(gl.TEXTURE1);
             this.texture(gl.NEAREST);
@@ -260,6 +264,7 @@ export class PrintGL {
                 this.allocate(t.plate, gw, gh);
                 t.gw = gw;
                 t.gh = gh;
+                t.bytes = gw * gh * 8;
                 t.mirrorKey = undefined;
             }
             return t;
@@ -271,10 +276,12 @@ export class PrintGL {
             this.targets.set(key, existing);
             return existing;
         }
-        if (this.targets.size >= 4) {
+        const bytes = gw * gh * 8;
+        while (this.targets.size > 0 && (this.targets.size >= 4 || this.targetBytes + bytes > MAX_TARGET_POOL_BYTES)) {
             const oldestKey = this.targets.keys().next().value!;
             const oldest = this.targets.get(oldestKey)!;
             this.targets.delete(oldestKey);
+            this.targetBytes -= oldest.bytes;
             this.release(oldest.mirror);
             this.release(oldest.plate);
         }
@@ -282,8 +289,9 @@ export class PrintGL {
         const plate = this.texture(this.gl.NEAREST);
         this.allocate(mirror, gw, gh);
         this.allocate(plate, gw, gh);
-        const created: Target = { mirror, plate, gw, gh };
+        const created: Target = { mirror, plate, gw, gh, bytes };
         this.targets.set(key, created);
+        this.targetBytes += bytes;
         return created;
     }
 
@@ -585,6 +593,43 @@ export class PrintGL {
         return uploaded;
     }
 
+    // Reclaim stale full-viewport targets and oversized drawing/scratch buffers
+    // on viewport resize (never per individual atom draw).
+    trimViewport(vw: number, vh: number) {
+        const { gl } = this;
+        const targetW = Math.max(1, vw) + 12;
+        const targetH = Math.max(1, vh) + 12;
+        for (const [key, t] of Array.from(this.targets.entries())) {
+            const exact = t.gw === targetW && t.gh === targetH;
+            if (!exact && (t.gw > targetW || t.gh > targetH || t.bytes > 8 * 1024 * 1024)) {
+                this.targets.delete(key);
+                this.targetBytes -= t.bytes;
+                this.release(t.mirror);
+                this.release(t.plate);
+            }
+        }
+        if (this.blurTargets && (this.blurTargets.width > Math.ceil(vw / 2) || this.blurTargets.height > Math.ceil(vh / 2))) {
+            this.release(this.blurTargets.a);
+            this.release(this.blurTargets.b);
+            this.blurTargets = undefined;
+        }
+        if (this.atomTarget.gw > targetW || this.atomTarget.gh > targetH ||
+            this.atomTarget.gw * this.atomTarget.gh > LARGE_ATOM_PIXELS) {
+            this.allocate(this.atomTarget.mirror, 1, 1);
+            this.allocate(this.atomTarget.plate, 1, 1);
+            this.atomTarget.gw = 1;
+            this.atomTarget.gh = 1;
+            this.atomTarget.bytes = 8;
+            this.atomTarget.mirrorKey = undefined;
+        }
+        const safeW = Math.max(1, vw);
+        const safeH = Math.max(1, vh);
+        if (gl.canvas.width * gl.canvas.height > safeW * safeH * 1.25) {
+            gl.canvas.width = safeW;
+            gl.canvas.height = safeH;
+        }
+    }
+
     // Release page-scoped pools and oversized scratch targets on navigation.
     trim() {
         const { gl } = this;
@@ -593,6 +638,7 @@ export class PrintGL {
             this.release(t.plate);
         }
         this.targets.clear();
+        this.targetBytes = 0;
         if (this.coverage) {
             this.release(this.coverage.texture);
             this.coverage = undefined;
@@ -602,11 +648,12 @@ export class PrintGL {
             this.release(this.blurTargets.b);
             this.blurTargets = undefined;
         }
-        if (this.atomTarget.gw * this.atomTarget.gh > 1024 * 1024) {
+        if (this.atomTarget.gw * this.atomTarget.gh > LARGE_ATOM_PIXELS) {
             this.allocate(this.atomTarget.mirror, 1, 1);
             this.allocate(this.atomTarget.plate, 1, 1);
             this.atomTarget.gw = 1;
             this.atomTarget.gh = 1;
+            this.atomTarget.bytes = 8;
         }
         this.atomTarget.mirrorKey = undefined;
         gl.canvas.width = 1;
@@ -618,6 +665,7 @@ export class PrintGL {
         this.gl.deleteFramebuffer(this.fbo);
         this.gl.deleteBuffer(this.quad);
         this.targets.clear();
+        this.targetBytes = 0;
         this.coverage = undefined;
         this.blurTargets = undefined;
         for (const texture of this.textures) this.release(texture);

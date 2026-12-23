@@ -8,6 +8,7 @@ export type Printer = {
     renderer: string;
     draw(frame: Frame, target: HTMLCanvasElement): boolean;
     releaseVideo(video: HTMLVideoElement): void;
+    trimViewport(vw: number, vh: number): void;
     trim(): void;
     bake?: PrintGL;
 };
@@ -61,6 +62,10 @@ export async function openPrinter(canvas: HTMLCanvasElement, signal: AbortSignal
         releaseVideo(video) {
             if (signal.aborted || gl.isContextLost()) return;
             printer.releaseVideo(video);
+        },
+        trimViewport(vw, vh) {
+            if (signal.aborted || gl.isContextLost()) return;
+            printer.trimViewport(vw, vh);
         },
         trim() {
             if (signal.aborted || gl.isContextLost()) return;

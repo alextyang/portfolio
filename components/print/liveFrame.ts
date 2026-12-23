@@ -61,6 +61,10 @@ export class LiveFrame {
         this.gpu.release(tex);
     }
 
+    trimViewport(vw: number, vh: number) {
+        this.gpu.trimViewport(vw, vh);
+    }
+
     trim() {
         for (const tex of this.slotTextures.values()) {
             this.texKeys.delete(tex);
