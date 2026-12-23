@@ -22,7 +22,10 @@ function hashSeed(text: string) {
 function PrintedClock({ value, seed }: { value: string; seed: number }) {
     return (
         <span className="case-video-time" aria-label={value}>
-            <span className="case-video-time-plain">{value}</span>
+            <span className="case-video-time-plain">
+                {value}
+                <canvas className="case-video-time-live" width={0} height={0} aria-hidden="true" />
+            </span>
             <span className="case-video-time-ink" aria-hidden="true">
                 {Array.from(value, (ch, idx) => {
                     const g = CLOCK_GLYPHS.indexOf(ch);
