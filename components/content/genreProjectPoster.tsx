@@ -34,7 +34,7 @@ export function GenreProjectPoster() {
             dpr: 3,
             cellSize: 16,
             hoveredCellSize: 6,
-            showGlyphOnHover: true,
+            showGlyphOnHover: false,
             keyWhiteToAlpha: false,
             pauseNoiseAnimation: false,
             isHovered: latestIsHoveredRef.current,
