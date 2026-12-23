@@ -408,6 +408,7 @@ export type GlyphImageHoverNoiseMeshProps = {
     printTextureScale?: [number, number];
     textureSource?: GlyphTextureSource | null;
     revealTextureSource?: GlyphTextureSource | null;
+    revealImageUrl?: string | null;
     sample?: number;
     jitter?: number;
     padding?: number;
@@ -438,6 +439,7 @@ export function GlyphImageHoverNoiseMesh({
     printTextureScale,
     textureSource = null,
     revealTextureSource = null,
+    revealImageUrl = null,
     sample = 1,
     jitter = 1,
     padding = 0.005,
@@ -497,6 +499,42 @@ export function GlyphImageHoverNoiseMesh({
 
     useEffect(() => () => { configuredImageTex.dispose(); }, [configuredImageTex]);
 
+    const [staticRevealEntry, setStaticRevealEntry] = useState<{ url: string; tex: THREE.Texture } | null>(null);
+    const staticRevealTex = staticRevealEntry && staticRevealEntry.url === revealImageUrl ? staticRevealEntry.tex : null;
+
+    useEffect(() => {
+        if (!revealImageUrl) return;
+        let cancelled = false;
+        let loadedTex: THREE.Texture | null = null;
+        const loader = new THREE.TextureLoader();
+        loader.load(
+            revealImageUrl,
+            (tex) => {
+                if (cancelled) {
+                    tex.dispose();
+                    return;
+                }
+                tex.colorSpace = THREE.SRGBColorSpace;
+                tex.minFilter = THREE.LinearFilter;
+                tex.magFilter = THREE.LinearFilter;
+                tex.wrapS = THREE.ClampToEdgeWrapping;
+                tex.wrapT = THREE.ClampToEdgeWrapping;
+                tex.needsUpdate = true;
+                loadedTex = tex;
+                setStaticRevealEntry({ url: revealImageUrl, tex });
+                invalidate();
+            },
+            undefined,
+            () => {
+                if (!cancelled) setStaticRevealEntry(null);
+            },
+        );
+        return () => {
+            cancelled = true;
+            if (loadedTex) loadedTex.dispose();
+        };
+    }, [revealImageUrl, invalidate]);
+
     useEffect(() => {
         if (!textureSource) return;
         const tex = textureSource.getTexture();
@@ -520,6 +558,7 @@ export function GlyphImageHoverNoiseMesh({
         configuredImageTex,
         textureSource,
         revealTextureSource,
+        staticRevealTex,
         width,
         height,
         resolutionWidth,
@@ -559,12 +598,12 @@ export function GlyphImageHoverNoiseMesh({
         const activeTex = liveTex ?? configuredImageTex;
         const activeTexVersion = liveTex ? (textureSource?.getVersion() ?? 0) : 0;
         const liveRevealTex = revealTextureSource?.getTexture() ?? null;
-        const activeRevealTex = liveRevealTex ?? activeTex;
+        const activeRevealTex = liveRevealTex ?? staticRevealTex ?? activeTex;
         const activeRevealTexVersion = liveRevealTex ? (revealTextureSource?.getVersion() ?? 0) : 0;
 
         u.uImage.value = activeTex;
         u.uRevealImage.value = activeRevealTex;
-        u.uHasRevealImage.value = liveRevealTex ? 1.0 : 0.0;
+        u.uHasRevealImage.value = liveRevealTex || staticRevealTex ? 1.0 : 0.0;
         u.uFont.value = atlas.texture;
         u.uResolution.value.set(resolutionWidth, resolutionHeight);
         u.uFontGrid.value.set(atlas.cols, atlas.rows);

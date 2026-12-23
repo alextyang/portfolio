@@ -48,6 +48,43 @@ html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-in
   --weight-heading: 450;
 }
 
+/* Experiments keep a single print-safe transparent <img> for SSR/pre-hydration and
+   all html[data-print] modes without duplicate images. Plain-mode pre-GL/non-GL
+   fallback shows the light idle poster and crossfades to the dark reveal on hover/focus. */
+html:not([data-print]) [data-exp-poster] img {
+  opacity: 0;
+}
+
+html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::before,
+html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::before {
+  background-image: var(--exp-idle-bg);
+}
+
+html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::after {
+  background-image: var(--exp-reveal-bg);
+  opacity: 0;
+  transition: opacity 300ms ease-out;
+}
+
+html:not([data-print]) a:is(:hover, :focus-visible) > [data-exp-poster]:not([data-exp-glyph-ready])::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-print]) [data-exp-poster]:not([data-exp-glyph-ready])::after {
+    transition: none;
+  }
+}
+
 html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"]) > p {
   opacity: 0.85;
 }

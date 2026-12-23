@@ -1,13 +1,14 @@
 "use client";
 
 import Image, { type StaticImageData } from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import campfireDarkPoster from "./campfire-dark-poster.png";
 import campfirePoster from "./campfire-poster.png";
 import campfirePrintPoster from "./campfire-print-poster.png";
+import emotionGlyphPoster from "./emotion-glyph-poster.png";
 import emotionPoster from "./emotion-poster.png";
 import emotionPrintPoster from "./emotion-print-poster.png";
-import { usePagePrintMode } from "../print/printMode";
-import { type PosterGlyphTextureSource, usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
+import { usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
 
 type ExperimentKind = "campfire" | "emotion";
 
@@ -15,7 +16,8 @@ type ExperimentItem = {
     id: ExperimentKind;
     title: string;
     href: string;
-    poster: StaticImageData;
+    glyphPoster: StaticImageData;
+    darkPoster: StaticImageData;
     printPoster: StaticImageData;
 };
 
@@ -24,25 +26,26 @@ const EXPERIMENTS: readonly ExperimentItem[] = [
         id: "campfire",
         title: "Internet Campfire",
         href: "https://reddit.alex.garden/",
-        poster: campfirePoster,
+        glyphPoster: campfirePoster,
+        darkPoster: campfireDarkPoster,
         printPoster: campfirePrintPoster,
     },
     {
         id: "emotion",
         title: "Generative Abstract Emotive Orb",
         href: "https://emotion.alex.garden/",
-        poster: emotionPoster,
+        glyphPoster: emotionGlyphPoster,
+        darkPoster: emotionPoster,
         printPoster: emotionPrintPoster,
     },
 ];
 
-function ExperimentPoster({ item }: { item: ExperimentItem }) {
+function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearViewport: boolean }) {
     const [isPointerHovered, setIsPointerHovered] = useState(false);
     const [isFocusHovered, setIsFocusHovered] = useState(false);
     const [isViewportCentered, setIsViewportCentered] = useState(false);
+    const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
     const posterGlyphRegistry = usePosterGlyphRegistry();
-    const printMode = usePagePrintMode();
-    const displayPoster = printMode === true ? item.printPoster : item.poster;
     const glyphActive = !!posterGlyphRegistry?.active;
     const glyphReady = usePosterGlyphReady(item.id) && glyphActive;
     const isHovered = glyphActive && (isPointerHovered || isFocusHovered || isViewportCentered);
@@ -55,11 +58,20 @@ function ExperimentPoster({ item }: { item: ExperimentItem }) {
     }, [isHovered]);
 
     useEffect(() => {
+        const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+        const sync = () => setPrefersReducedMotion(mq.matches);
+        sync();
+        mq.addEventListener("change", sync);
+        return () => mq.removeEventListener("change", sync);
+    }, []);
+
+    useEffect(() => {
         if (!posterGlyphRegistry?.active) return;
 
         posterGlyphRegistry.registerPoster(item.id, {
             anchorRef: glyphAnchorRef,
-            imageUrl: item.poster.src,
+            imageUrl: item.glyphPoster.src,
+            revealImageUrl: item.darkPoster.src,
             width: 300,
             height: 300,
             dpr: 3,
@@ -76,19 +88,28 @@ function ExperimentPoster({ item }: { item: ExperimentItem }) {
         return () => {
             posterGlyphRegistry.unregisterPoster(item.id);
         };
-    }, [item.id, item.poster.src, posterGlyphRegistry?.active, posterGlyphRegistry]);
+    }, [item.id, item.glyphPoster.src, item.darkPoster.src, posterGlyphRegistry?.active, posterGlyphRegistry]);
 
     useEffect(() => {
-        if (!posterGlyphRegistry?.active) return;
+        if (!posterGlyphRegistry?.active || !nearViewport || prefersReducedMotion) return;
 
         let cancelled = false;
+        let disposed = false;
         let disposeController: (() => void) | null = null;
+
+        const fallbackToStatic = () => {
+            if (cancelled || disposed) return;
+            posterGlyphRegistry.updatePosterState(item.id, {
+                textureSource: null,
+                revealTextureSource: null,
+            });
+        };
 
         if (item.id === "campfire") {
             import("./campfireShader")
                 .then(({ createCampfireController }) => {
-                    if (cancelled) return;
-                    const created = createCampfireController();
+                    if (cancelled || disposed) return;
+                    const created = createCampfireController({ onContextLost: fallbackToStatic });
                     if (!created) return;
                     created.attachElement(posterRef.current);
                     posterGlyphRegistry.updatePosterState(item.id, {
@@ -96,6 +117,8 @@ function ExperimentPoster({ item }: { item: ExperimentItem }) {
                         revealTextureSource: created.darkSource,
                     });
                     disposeController = () => {
+                        if (disposed) return;
+                        disposed = true;
                         posterGlyphRegistry.updatePosterState(item.id, {
                             textureSource: null,
                             revealTextureSource: null,
@@ -104,20 +127,22 @@ function ExperimentPoster({ item }: { item: ExperimentItem }) {
                     };
                 })
                 .catch(() => {
-                    // Keep static shader-rendered campfire-poster.png fallback.
+                    // Keep static shader-rendered campfire light/dark PNG fallback.
                 });
         } else {
             import("./emotionShader")
                 .then(({ createEmotionController }) => {
-                    if (cancelled) return;
-                    const created = createEmotionController();
+                    if (cancelled || disposed) return;
+                    const created = createEmotionController({ onContextLost: fallbackToStatic });
                     if (!created) return;
                     created.attachElement(posterRef.current);
                     posterGlyphRegistry.updatePosterState(item.id, {
-                        textureSource: created.source,
-                        revealTextureSource: null,
+                        textureSource: created.glyphSource,
+                        revealTextureSource: created.darkSource,
                     });
                     disposeController = () => {
+                        if (disposed) return;
+                        disposed = true;
                         posterGlyphRegistry.updatePosterState(item.id, {
                             textureSource: null,
                             revealTextureSource: null,
@@ -126,7 +151,7 @@ function ExperimentPoster({ item }: { item: ExperimentItem }) {
                     };
                 })
                 .catch(() => {
-                    // Keep static shader-rendered emotion-poster.png fallback.
+                    // Keep static shader-rendered emotion glyph/dark PNG fallback.
                 });
         }
 
@@ -137,7 +162,7 @@ function ExperimentPoster({ item }: { item: ExperimentItem }) {
                 disposeController = null;
             }
         };
-    }, [item.id, posterGlyphRegistry?.active, posterGlyphRegistry]);
+    }, [item.id, nearViewport, prefersReducedMotion, posterGlyphRegistry?.active, posterGlyphRegistry]);
 
     useEffect(() => {
         if (!posterGlyphRegistry?.active) return;
@@ -208,11 +233,16 @@ function ExperimentPoster({ item }: { item: ExperimentItem }) {
         };
     }, [glyphActive]);
 
+    const fallbackVars = {
+        "--exp-idle-bg": `url("${item.glyphPoster.src}")`,
+        "--exp-reveal-bg": `url("${item.darkPoster.src}")`,
+    } as CSSProperties;
+
     return (
         <a
             ref={posterRef}
             data-ink-action=""
-            data-print-src={displayPoster.src}
+            data-print-src={item.printPoster.src}
             href={item.href}
             target="_blank"
             rel="noopener noreferrer"
@@ -229,12 +259,16 @@ function ExperimentPoster({ item }: { item: ExperimentItem }) {
             <div
                 data-ink={`${item.id}-poster`}
                 data-print-poster
+                data-exp-poster={item.id}
+                data-exp-glyph-ready={glyphReady ? "1" : undefined}
                 data-glyph-poster={glyphActive ? item.id : undefined}
+                style={fallbackVars}
                 className="relative z-[2] w-full aspect-square mb-3 [html[data-print]_&]:mb-4"
             >
                 <div ref={glyphAnchorRef} className="absolute inset-0">
+                    {/* Single transparent print-safe image from SSR onward; plain-mode fallback uses CSS layers. */}
                     <Image
-                        src={displayPoster}
+                        src={item.printPoster}
                         alt=""
                         width={600}
                         height={600}
@@ -252,16 +286,35 @@ function ExperimentPoster({ item }: { item: ExperimentItem }) {
 }
 
 export function ExperimentsSection() {
+    const gridRef = useRef<HTMLDivElement>(null);
+    const [nearViewport, setNearViewport] = useState(
+        () => typeof window !== "undefined" && typeof IntersectionObserver === "undefined",
+    );
+
+    useEffect(() => {
+        const el = gridRef.current;
+        if (!el || nearViewport || typeof IntersectionObserver === "undefined") return;
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    setNearViewport(true);
+                    observer.disconnect();
+                }
+            },
+            { rootMargin: "300px 0px" },
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [nearViewport]);
+
     return (
         <>
             <p data-ink="experiments" className="sans small mt-16! sm:mt-20! mb-0! flex items-center"><span className="min-w-0 opacity-60">Experiments&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t border-black" /></p>
-            <div className="flex flex-col sm:flex-row items-start gap-10 sm:gap-8 mt-8 sm:-mx-[2px]">
+            <div ref={gridRef} className="flex flex-col sm:flex-row items-start gap-10 sm:gap-8 mt-8 sm:-mx-[2px]">
                 {EXPERIMENTS.map((item) => (
-                    <ExperimentPoster key={item.id} item={item} />
+                    <ExperimentPoster key={item.id} item={item} nearViewport={nearViewport} />
                 ))}
             </div>
         </>
     );
 }
-
-export type { PosterGlyphTextureSource };

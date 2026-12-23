@@ -36,6 +36,7 @@ export type PosterGlyphDescriptor = {
     isHovered: boolean;
     textureSource?: PosterGlyphTextureSource | null;
     revealTextureSource?: PosterGlyphTextureSource | null;
+    revealImageUrl?: string | null;
 };
 
 type PosterGlyphDescriptorUpdate = Partial<Omit<PosterGlyphDescriptor, "anchorRef">> & {
@@ -358,6 +359,7 @@ function RegisteredPosterGlyph({
             printTextureScale={printTextureScale}
             textureSource={poster.textureSource}
             revealTextureSource={poster.revealTextureSource}
+            revealImageUrl={poster.revealImageUrl}
             onFrameDirty={handleDirty}
             position={[
                 layout.left + layout.width / 2 - size.width / 2,
@@ -603,5 +605,6 @@ function posterDescriptorsMatch(currentDescriptor: PosterGlyphDescriptor, nextDe
         && currentDescriptor.showGlyphOnHover === nextDescriptor.showGlyphOnHover
         && currentDescriptor.textureSource === nextDescriptor.textureSource
         && currentDescriptor.revealTextureSource === nextDescriptor.revealTextureSource
+        && currentDescriptor.revealImageUrl === nextDescriptor.revealImageUrl
         && currentDescriptor.width === nextDescriptor.width;
 }

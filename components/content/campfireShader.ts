@@ -13,6 +13,28 @@ const SOURCE_OFFSET_Y = 25.5;
 const SOURCE_SCALE = 1.12;
 const TARGET_FPS = 16;
 const FRAME_INTERVAL_MS = 1000 / TARGET_FPS;
+const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|software|subzero/i;
+
+// Exact 32x32 single-channel bytes from randomredd.it/fires/blue-noise.png.
+const GRAIN_B64 =
+    "1ETDWevVOPjCQtmM5x6kKv4LpnM0Ano6EovM8rua+18McveHE063awKkdBK/addThGbaUPS+0FXc" +
+    "tkl9KnQZqVO2HzyvliKA51ot/EOWCOm6MpgUiGEilW4xnQbmRo7efuWU02bjwzaPy66FXLI5chrN" +
+    "RrDlPaX5Dupg1Ktmxy1CAVwqewhU9A9MH+IPz/aJp135KWsJvEuExCCJOg/sobr/nsbxQKVsudt3" +
+    "nTVnIEvbA3vAnNh24DioT736elYfZINMGrGI1iiXPGLzu3+ZwTOT4hxPjSwVZ/AAbiuylNE3E9Vu" +
+    "LlsM/X4ZyQFJ2A3xcFWvQOxfsM2ZgNCg3UkL8KnjkLzpnMRNtOpXj7AvXqQj1BF1xQT4NVMaP18c" +
+    "x4hxJlxGBjx3H2gwn3Ek+3fhQ72D/58piG+k3730kuY4U72WyfaKq+/Si+EK10KcF8WNBWMzTt26" +
+    "QQ2FK3IJe577AzV8G2kpWA1EqVK5g9BmUCnyrM+TFlvu0mKzSNS3IWfP7U2z3sWVtPl8IewzBbPm" +
+    "o3hXDehuqiiYGP2lMVrcQ6oSYpsKRHA0Fchql1v4gDcZyj67fzvOTnm+WByO7g54i+LRLv5/zuRZ" +
+    "oDnYG8NKmmrcjif6GorzAuQ5fslsosMnc5K7XheoIon0CK2JbSev9QBMpmHGoy5qkdeuBks0+VY5" +
+    "AUmH6UBouE154j7O6xOEXrbkdQpV0rdHHmDz2ZMVrcyi8ijBnNsRyCtgFp9WvjvVHTCYQd5/EOqn" +
+    "eSu4ZYLoT2rWdQtUMITrl7T+ezCUaZ/8gr/uI55kNstRnQ5EwR6VEDaqjeNsqUIBckXaDufFCEVa" +
+    "EmuxTvyOBe6F0/0vdO25YfxHxBb3XdjAIKeGTChzzKjWjDXKG2++PyNsV6jaPYPLBCp2tCSBM5BZ" +
+    "zWT4tY3pJT71AoXgq1TcpbwHiheyIk+g6pJQ0KLyFOU3Bp06Xwt8Up7BXD0mlRN660XPXZvxetNj" +
+    "POAJaEeub7h+2x3wmrzfbRftds36YzKSJPdxBcc3EbocrX0ty4cn9U3CcEjSFC6ySIqhCkez31Wi" +
+    "vzHmWpZw+oxY8ZrnA1ijD48vqnlbk/8e1TK/cYwA0RiCS4sjrt1KLMYQP2PA2Tpn0/sH6EHGgWSr" +
+    "VuUh8z53YNq3ZfU9CaNp2Xi4HZF177AhUoe5Jd0EO+8WhmKbyK/+OAzReMmGwBuUUv+mSiwUgsqg" +
+    "Nm2XVKd0kbVGwi8QUSaYphVRIF72Q+MHNIDI3plAXeEY8MIR98os1wfgc+2PfORF75HftS19rcxt" +
+    "7AxltvYAdrE/YYZIHWhQgaFBrNYDa7GBMaEEb5sZV5AlrFEyfcdKkM4l4bWZ6Kz9JmUYWTvEJA==";
 
 const VERTEX_SHADER = /* glsl */ `
   attribute vec2 aPosition;
@@ -126,20 +148,25 @@ const FRAGMENT_SHADER = /* glsl */ `
       sin(pixelScreen.y * .021176470588 + uTime * .35) + .45 * sin(pixelScreen.y * .050588235294 - uTime * .22),
       sin(pixelScreen.x * .017647058824 - uTime * .28) + .35 * sin(pixelScreen.x * .043529411765 + uTime * .19)
     ) * (15.3 * (uCellSize / 1.7));
-    vec2 haloPoint = point + warp + vec2(0.0, uImageSize.y * .14);
+    vec2 haloPoint = point + warp + vec2(0.0, uImageSize.y * .08);
     vec2 spread = uResolution * vec2(.44, .42);
     float wide = exp(-dot(haloPoint / spread, haloPoint / spread) * 1.45);
     vec2 closeSpread = vec2(110.5, 76.5) * (uCellSize / 1.7);
     float close = exp(-dot(haloPoint / closeSpread, haloPoint / closeSpread) * 1.2);
-    float edgePad = uResolution.x * (uLightMode > 0.5 ? 0.16 : 0.10);
+    float edgePad = uResolution.x * (uLightMode > 0.5 ? 0.16 : 0.06);
     float edgeDist = min(min(doc.x, uResolution.x - doc.x), min(doc.y, uResolution.y - doc.y));
     float fade = smoothstep(0.0, edgePad, edgeDist);
     float haloFlicker = mix(.90, flicker, .35);
-    float glowLevel = clamp((wide * .078 + close * .024) * haloFlicker * fade * 6.7, 0.0, 1.0);
+    float glowBoost = uLightMode > 0.5 ? 6.7 : 8.2;
+    float glowLevel = clamp((wide * .088 + close * .034) * haloFlicker * fade * glowBoost, 0.0, 1.0);
     vec2 haloCell = floor((point + warp) / uCellSize);
     float peakFalloff = wide * wide * wide * wide;
-    float haloOpacity = .48 + .24 * (vGlowOpacity - .50) * peakFalloff;
-    vec3 glow = paint(step(ordered(haloCell), glowLevel)) * haloOpacity;
+    float darkHaloIdx = 1.0 + step(0.55, glowLevel) * step(ordered(haloCell + vec2(5.0, 9.0)), clamp((glowLevel - 0.35) * 1.2, 0.0, 1.0));
+    float haloIdx = uLightMode > 0.5 ? 1.0 : darkHaloIdx;
+    float haloOpacity = uLightMode > 0.5
+      ? (.48 + .24 * (vGlowOpacity - .50) * peakFalloff)
+      : (.76 + .20 * (vGlowOpacity - .50) * peakFalloff);
+    vec3 glow = paint(step(ordered(haloCell), glowLevel) * haloIdx) * haloOpacity;
 
     vec3 ink = vec3(0.0);
     if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
@@ -155,20 +182,23 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-// Deterministic 32x32 well-dispersed noise texture matching Campfire's nearest-neighbor grain sampler.
-function buildGrainBytes(size = 32): Uint8Array {
-    const out = new Uint8Array(size * size);
-    const a1 = 0.7548776662466927;
-    const a2 = 0.5698402909980532;
-    for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-            const v = (0.5 + a1 * (x * 7 + y) + a2 * (y * 11 + x * 3)) % 1;
-            const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
-            const j = h - Math.floor(h);
-            out[y * size + x] = Math.round(((v * 0.7 + j * 0.3)) * 255);
-        }
-    }
+function decodeGrainBytes(): Uint8Array {
+    const bin = atob(GRAIN_B64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
+}
+
+function isSoftwareRenderer(gl: WebGLRenderingContext): boolean {
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? "") : String(gl.getParameter(gl.RENDERER) ?? "");
+    return SOFTWARE_RENDERER_RE.test(renderer);
+}
+
+function releaseContext(gl: WebGLRenderingContext, canvas: HTMLCanvasElement) {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    canvas.width = 0;
+    canvas.height = 0;
 }
 
 function compileShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
@@ -184,7 +214,6 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
 }
 
 function createSquareLayout(size: number) {
-    // Fit the campfire prominently inside the square with room above for the rising sparks and amber halo.
     const contentWidth = size * SOURCE_SCALE * 1.18;
     const contentHeight = contentWidth / SOURCE_ASPECT;
     const imageHeight = size * (1 / (16 / 9));
@@ -192,15 +221,7 @@ function createSquareLayout(size: number) {
     const contentY = -SOURCE_OFFSET_Y * offsetScale * 0.35 + contentHeight * (SOURCE_SCALE - 1) * 0.5;
     const fireY = size * 0.56;
     const cellSize = size * (1.7 / LOGICAL_SIZE);
-    return {
-        imageWidth: size,
-        imageHeight,
-        contentWidth,
-        contentHeight,
-        contentY,
-        fireY,
-        cellSize,
-    };
+    return { imageWidth: size, imageHeight, contentWidth, contentHeight, contentY, fireY, cellSize };
 }
 
 export type CampfireController = {
@@ -210,7 +231,7 @@ export type CampfireController = {
     dispose: () => void;
 };
 
-export function createCampfireController(): CampfireController | null {
+export function createCampfireController(options?: { onContextLost?: () => void }): CampfireController | null {
     if (typeof document === "undefined" || typeof window === "undefined") return null;
 
     const glCanvas = document.createElement("canvas");
@@ -223,33 +244,39 @@ export function createCampfireController(): CampfireController | null {
         stencil: false,
         powerPreference: "low-power",
         preserveDrawingBuffer: false,
+        failIfMajorPerformanceCaveat: true,
     });
     if (!gl) return null;
+    if (gl.isContextLost() || isSoftwareRenderer(gl)) {
+        releaseContext(gl, glCanvas);
+        return null;
+    }
 
     const lightCanvas = document.createElement("canvas");
     lightCanvas.width = CANVAS_SIZE;
     lightCanvas.height = CANVAS_SIZE;
     const lightCtx = lightCanvas.getContext("2d");
-
     const darkCanvas = document.createElement("canvas");
     darkCanvas.width = CANVAS_SIZE;
     darkCanvas.height = CANVAS_SIZE;
     const darkCtx = darkCanvas.getContext("2d");
-
-    if (!lightCtx || !darkCtx) return null;
-
-    const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-    const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
-    if (!vs || !fs) {
-        if (vs) gl.deleteShader(vs);
-        if (fs) gl.deleteShader(fs);
+    if (!lightCtx || !darkCtx) {
+        releaseContext(gl, glCanvas);
+        lightCanvas.width = 0;
+        lightCanvas.height = 0;
+        darkCanvas.width = 0;
+        darkCanvas.height = 0;
         return null;
     }
 
-    const program = gl.createProgram();
-    if (!program) {
-        gl.deleteShader(vs);
-        gl.deleteShader(fs);
+    const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    const program = vs && fs ? gl.createProgram() : null;
+    if (!vs || !fs || !program) {
+        if (vs) gl.deleteShader(vs);
+        if (fs) gl.deleteShader(fs);
+        if (program) gl.deleteProgram(program);
+        releaseContext(gl, glCanvas);
         return null;
     }
     gl.attachShader(program, vs);
@@ -259,10 +286,22 @@ export function createCampfireController(): CampfireController | null {
     gl.deleteShader(fs);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
         gl.deleteProgram(program);
+        releaseContext(gl, glCanvas);
         return null;
     }
 
     const quadBuffer = gl.createBuffer();
+    const videoTex = gl.createTexture();
+    const grainTex = gl.createTexture();
+    if (!quadBuffer || !videoTex || !grainTex) {
+        if (quadBuffer) gl.deleteBuffer(quadBuffer);
+        if (videoTex) gl.deleteTexture(videoTex);
+        if (grainTex) gl.deleteTexture(grainTex);
+        gl.deleteProgram(program);
+        releaseContext(gl, glCanvas);
+        return null;
+    }
+
     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
@@ -280,7 +319,6 @@ export function createCampfireController(): CampfireController | null {
     const uBlackPoint = gl.getUniformLocation(program, "uBlackPoint");
     const uEdgeFade = gl.getUniformLocation(program, "uEdgeFade");
 
-    const videoTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, videoTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -289,14 +327,13 @@ export function createCampfireController(): CampfireController | null {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
 
-    const grainTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, grainTex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 32, 32, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, buildGrainBytes(32));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 32, 32, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, decodeGrainBytes());
 
     const layout = createSquareLayout(CANVAS_SIZE);
 
@@ -314,6 +351,7 @@ export function createCampfireController(): CampfireController | null {
     const lightTex = makeCanvasTexture(lightCanvas);
     const darkTex = makeCanvasTexture(darkCanvas);
 
+    // Mount under document.body (outside [data-home-page]) so print media queries never pick it up.
     const video = document.createElement("video");
     video.src = VIDEO_SRC;
     video.muted = true;
@@ -321,29 +359,32 @@ export function createCampfireController(): CampfireController | null {
     video.loop = true;
     video.playsInline = true;
     video.preload = "auto";
+    video.dataset.experimentVideo = "campfire";
     video.setAttribute("muted", "");
     video.setAttribute("playsinline", "");
     video.setAttribute("webkit-playsinline", "");
     video.setAttribute("aria-hidden", "true");
-    video.className = "pointer-events-none absolute h-px w-px overflow-hidden opacity-0";
+    video.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
+    document.body.appendChild(video);
 
     const wakeListeners = new Set<() => void>();
     const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let reducedMotion = reducedMotionQuery.matches;
-    let isElementVisible = true;
+    let isElementVisible = false;
     let isDocumentVisible = !document.hidden;
     let disposed = false;
-    let contextLost = false;
+    let lost = false;
+    let autoplayBlocked = false;
     let hasFirstFrame = false;
     let version = 0;
     let timerId = 0;
     let lastDrawMs = Number.NEGATIVE_INFINITY;
+    let glowElapsedSec = 0;
+    let lastGlowTickMs: number | null = null;
     let intersectionObserver: IntersectionObserver | null = null;
-    let attachedHost: Element | null = null;
 
     const hasRVFC = typeof video.requestVideoFrameCallback === "function";
     let rvfcHandle = 0;
-    let presentedTime = 0;
 
     const notifyWake = () => {
         for (const wake of wakeListeners) wake();
@@ -356,11 +397,14 @@ export function createCampfireController(): CampfireController | null {
         }
     };
 
+    const canPlayVideo = () =>
+        !disposed && !lost && isElementVisible && isDocumentVisible && !reducedMotion && wakeListeners.size > 0;
+
     const canAnimate = () =>
-        !disposed && !contextLost && isElementVisible && isDocumentVisible && !reducedMotion && wakeListeners.size > 0;
+        canPlayVideo() && !video.paused && !autoplayBlocked;
 
     const renderFrame = (timeSec: number) => {
-        if (disposed || contextLost || video.readyState < 2) return false;
+        if (disposed || lost || video.readyState < 2) return false;
         gl.viewport(0, 0, CANVAS_SIZE, CANVAS_SIZE);
         gl.useProgram(program);
 
@@ -375,7 +419,6 @@ export function createCampfireController(): CampfireController | null {
 
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, grainTex);
-
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
         gl.enableVertexAttribArray(aPosition);
         gl.vertexAttribPointer(aPosition, 2, gl.FLOAT, false, 0, 0);
@@ -392,12 +435,10 @@ export function createCampfireController(): CampfireController | null {
         gl.uniform1f(uBlackPoint, SOURCE_BLACK_POINT);
         gl.uniform1f(uEdgeFade, SOURCE_EDGE_FADE);
 
-        // Pass 1: authentic dark glowing fire (revealed on hover).
         gl.uniform1f(uLightMode, 0.0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         darkCtx.drawImage(glCanvas, 0, 0);
 
-        // Pass 2: authentic light mode fire (shown behind glyphs at rest).
         gl.uniform1f(uLightMode, 1.0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         lightCtx.drawImage(glCanvas, 0, 0);
@@ -412,58 +453,81 @@ export function createCampfireController(): CampfireController | null {
 
     const scheduleNext = () => {
         clearTimer();
-        if (!canAnimate()) return;
+        if (!canAnimate()) {
+            lastGlowTickMs = null;
+            return;
+        }
         const elapsed = performance.now() - lastDrawMs;
         const delay = Number.isFinite(elapsed) ? Math.max(16, Math.min(FRAME_INTERVAL_MS, FRAME_INTERVAL_MS - elapsed)) : 16;
         timerId = window.setTimeout(() => {
             timerId = 0;
-            if (!canAnimate()) return;
+            if (!canAnimate()) {
+                lastGlowTickMs = null;
+                return;
+            }
             notifyWake();
         }, delay);
     };
 
-    const syncPlayback = () => {
-        if (disposed) return;
-        const shouldPlay = !contextLost && isElementVisible && isDocumentVisible && !reducedMotion;
-        if (shouldPlay) {
-            if (video.paused) {
-                void video.play().catch(() => {
-                    // Autoplay may wait until readyState advances or gesture; frame 0 still renders.
-                });
-            }
-            if (timerId === 0) scheduleNext();
-        } else {
+    const syncPlayback = (fromGesture = false) => {
+        if (disposed || lost) return;
+        if (!canPlayVideo()) {
             clearTimer();
+            lastGlowTickMs = null;
             if (!video.paused) video.pause();
+            return;
+        }
+        if (autoplayBlocked && !fromGesture) {
+            clearTimer();
+            lastGlowTickMs = null;
+            return;
+        }
+        if (video.paused) {
+            void video.play().then(() => {
+                if (disposed || lost) return;
+                autoplayBlocked = false;
+                if (canAnimate() && timerId === 0) scheduleNext();
+            }).catch((err: unknown) => {
+                if (disposed || lost) return;
+                if (err instanceof DOMException && err.name === "NotAllowedError") {
+                    autoplayBlocked = true;
+                }
+                clearTimer();
+                lastGlowTickMs = null;
+            });
+        } else if (timerId === 0) {
+            scheduleNext();
         }
     };
 
-    const drawInitialIfReady = () => {
-        if (disposed || hasFirstFrame || video.readyState < 2) return;
-        const t = reducedMotion ? 0 : (hasRVFC ? presentedTime : video.currentTime || 0);
-        if (renderFrame(t)) {
-            notifyWake();
-        }
+    const onVideoPlaying = () => {
+        if (disposed || lost) return;
+        autoplayBlocked = false;
+        if (canAnimate() && timerId === 0) scheduleNext();
+    };
+
+    const onVideoPaused = () => {
+        clearTimer();
+        lastGlowTickMs = null;
     };
 
     const onVideoReady = () => {
-        drawInitialIfReady();
+        if (disposed || lost) return;
+        if (!hasFirstFrame && video.readyState >= 2 && renderFrame(glowElapsedSec)) {
+            notifyWake();
+        }
         syncPlayback();
     };
 
     const onSeeked = () => {
-        if (disposed || video.readyState < 2) return;
-        presentedTime = video.currentTime || 0;
-        if (renderFrame(reducedMotion ? 0 : presentedTime)) {
+        if (disposed || lost || video.readyState < 2) return;
+        if (renderFrame(glowElapsedSec)) {
             notifyWake();
         }
     };
 
-    const onVideoFrame = (_now: number, metadata: VideoFrameCallbackMetadata) => {
-        if (disposed) return;
-        if (Number.isFinite(metadata.mediaTime)) {
-            presentedTime = metadata.mediaTime;
-        }
+    const onVideoFrame = () => {
+        if (disposed || lost) return;
         rvfcHandle = video.requestVideoFrameCallback(onVideoFrame);
         if (!hasFirstFrame || (canAnimate() && performance.now() - lastDrawMs >= FRAME_INTERVAL_MS - 1)) {
             notifyWake();
@@ -471,20 +535,30 @@ export function createCampfireController(): CampfireController | null {
     };
 
     const consumeFrame = (now: number) => {
-        if (disposed || contextLost) return;
+        if (disposed || lost) return;
         if (!hasFirstFrame) {
-            drawInitialIfReady();
+            if (video.readyState >= 2) renderFrame(glowElapsedSec);
             return;
         }
         if (!canAnimate()) {
             clearTimer();
+            lastGlowTickMs = null;
             return;
         }
         if (now - lastDrawMs >= FRAME_INTERVAL_MS - 1) {
-            const t = hasRVFC ? presentedTime : (video.currentTime || 0);
-            renderFrame(t);
+            if (lastGlowTickMs !== null) {
+                glowElapsedSec += Math.min(Math.max(0, (now - lastGlowTickMs) / 1000), 0.1);
+            }
+            lastGlowTickMs = now;
+            renderFrame(glowElapsedSec);
         }
         if (timerId === 0) scheduleNext();
+    };
+
+    const onGesture = () => {
+        if (autoplayBlocked && canPlayVideo()) {
+            syncPlayback(true);
+        }
     };
 
     const handleVisibilityChange = () => {
@@ -495,36 +569,77 @@ export function createCampfireController(): CampfireController | null {
     const handleReducedMotionChange = (event: MediaQueryListEvent) => {
         reducedMotion = event.matches;
         syncPlayback();
-        if (reducedMotion && video.readyState >= 2 && renderFrame(0)) {
-            notifyWake();
-        }
     };
 
+    const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        clearTimer();
+        lastGlowTickMs = null;
+        wakeListeners.clear();
+        intersectionObserver?.disconnect();
+        intersectionObserver = null;
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        document.removeEventListener("pointerdown", onGesture);
+        document.removeEventListener("keydown", onGesture);
+        reducedMotionQuery.removeEventListener("change", handleReducedMotionChange);
+        glCanvas.removeEventListener("webglcontextlost", handleContextLost);
+        video.removeEventListener("loadeddata", onVideoReady);
+        video.removeEventListener("canplay", onVideoReady);
+        video.removeEventListener("seeked", onSeeked);
+        video.removeEventListener("playing", onVideoPlaying);
+        video.removeEventListener("pause", onVideoPaused);
+        if (hasRVFC && rvfcHandle && typeof video.cancelVideoFrameCallback === "function") {
+            video.cancelVideoFrameCallback(rvfcHandle);
+        }
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+        video.remove();
+        lightTex.dispose();
+        darkTex.dispose();
+        if (!lost) {
+            gl.deleteTexture(videoTex);
+            gl.deleteTexture(grainTex);
+            gl.deleteBuffer(quadBuffer);
+            gl.deleteProgram(program);
+            releaseContext(gl, glCanvas);
+        } else {
+            glCanvas.width = 0;
+            glCanvas.height = 0;
+        }
+        lightCanvas.width = 0;
+        lightCanvas.height = 0;
+        darkCanvas.width = 0;
+        darkCanvas.height = 0;
+    };
+
+    // Permanent clean static fallback on context loss: never reuse invalid GL handles.
     const handleContextLost = (event: Event) => {
         event.preventDefault();
-        contextLost = true;
-        clearTimer();
-    };
-
-    const handleContextRestored = () => {
-        contextLost = false;
-        syncPlayback();
+        if (lost || disposed) return;
+        lost = true;
+        dispose();
+        options?.onContextLost?.();
     };
 
     video.addEventListener("loadeddata", onVideoReady);
     video.addEventListener("canplay", onVideoReady);
     video.addEventListener("seeked", onSeeked);
+    video.addEventListener("playing", onVideoPlaying);
+    video.addEventListener("pause", onVideoPaused);
     if (hasRVFC) rvfcHandle = video.requestVideoFrameCallback(onVideoFrame);
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("pointerdown", onGesture, { passive: true });
+    document.addEventListener("keydown", onGesture);
     reducedMotionQuery.addEventListener("change", handleReducedMotionChange);
     glCanvas.addEventListener("webglcontextlost", handleContextLost);
-    glCanvas.addEventListener("webglcontextrestored", handleContextRestored);
 
     const makeSource = (getTex: () => THREE.CanvasTexture): PosterGlyphTextureSource => ({
-        getTexture: () => (disposed || !hasFirstFrame ? null : getTex()),
+        getTexture: () => (disposed || lost || !hasFirstFrame ? null : getTex()),
         getVersion: () => version,
         subscribeWake: (wake: () => void) => {
-            if (disposed) return () => {};
+            if (disposed || lost) return () => {};
             wakeListeners.add(wake);
             if (hasFirstFrame) {
                 getTex().needsUpdate = true;
@@ -540,16 +655,9 @@ export function createCampfireController(): CampfireController | null {
     });
 
     const attachElement = (el: Element | null) => {
-        if (intersectionObserver) {
-            intersectionObserver.disconnect();
-            intersectionObserver = null;
-        }
-        if (attachedHost && video.parentElement === attachedHost) {
-            attachedHost.removeChild(video);
-        }
-        attachedHost = el;
-        if (!el || disposed) return;
-        el.appendChild(video);
+        intersectionObserver?.disconnect();
+        intersectionObserver = null;
+        if (!el || disposed || lost) return;
 
         if (typeof IntersectionObserver !== "undefined") {
             const rect = el.getBoundingClientRect();
@@ -567,44 +675,10 @@ export function createCampfireController(): CampfireController | null {
                 syncPlayback();
             }, { rootMargin: "80px" });
             intersectionObserver.observe(el);
+        } else {
+            isElementVisible = true;
         }
         syncPlayback();
-    };
-
-    const dispose = () => {
-        if (disposed) return;
-        disposed = true;
-        clearTimer();
-        wakeListeners.clear();
-        intersectionObserver?.disconnect();
-        intersectionObserver = null;
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
-        reducedMotionQuery.removeEventListener("change", handleReducedMotionChange);
-        glCanvas.removeEventListener("webglcontextlost", handleContextLost);
-        glCanvas.removeEventListener("webglcontextrestored", handleContextRestored);
-        video.removeEventListener("loadeddata", onVideoReady);
-        video.removeEventListener("canplay", onVideoReady);
-        video.removeEventListener("seeked", onSeeked);
-        if (hasRVFC && rvfcHandle && typeof video.cancelVideoFrameCallback === "function") {
-            video.cancelVideoFrameCallback(rvfcHandle);
-        }
-        video.pause();
-        video.removeAttribute("src");
-        video.load();
-        if (video.parentElement) video.parentElement.removeChild(video);
-        lightTex.dispose();
-        darkTex.dispose();
-        gl.deleteTexture(videoTex);
-        gl.deleteTexture(grainTex);
-        gl.deleteBuffer(quadBuffer);
-        gl.deleteProgram(program);
-        gl.getExtension("WEBGL_lose_context")?.loseContext();
-        glCanvas.width = 0;
-        glCanvas.height = 0;
-        lightCanvas.width = 0;
-        lightCanvas.height = 0;
-        darkCanvas.width = 0;
-        darkCanvas.height = 0;
     };
 
     return {
