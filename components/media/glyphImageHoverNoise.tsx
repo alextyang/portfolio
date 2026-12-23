@@ -277,7 +277,7 @@ const fragmentShader = /* glsl */ `
         float lowSat  = 1.0 - smoothstep(0.03, 0.18, imgHsv.y);
         float highVal = smoothstep(0.86, 0.99, imgHsv.z);
         float imgAlpha = 1.0 - lowSat * highVal * uKeyWhiteToAlpha;
-        vec3 finalImgCol = uRevealDarkPalette > 0.5 ? remapGenreDark(imgCol) : imgCol;
+        vec3 finalImgCol = (uRevealDarkPalette > 0.5 && cellPhase4 > 0.0) ? remapGenreDark(imgCol) : imgCol;
         vec4 img = vec4(finalImgCol, imgAlpha);
 
         // Premultiplied alpha blends through all four phases
