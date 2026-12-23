@@ -38,7 +38,8 @@ const fragmentShader = /* glsl */ `
     uniform vec2  uImageSize;
     uniform float uEdgeStrength;
     uniform float uEdgeMix;
-    uniform float uHoverProgress;    // 0..2.4, animated from JS
+    uniform float uHoverProgress;    // 0..2.4 (or 0..1.8 when uShowGlyphOnHover = 1.0)
+    uniform float uShowGlyphOnHover; // 1.0 = stop at fine glyphs, no phase 4 raw mix
     uniform float uStagger;          // 0..1, how spread-out the per-cell stagger is
     uniform float uKeyWhiteToAlpha;  // 1.0 = key out white/near-white backgrounds
 
@@ -171,7 +172,7 @@ const fragmentShader = /* glsl */ `
         // Phase 4 — stagger at 2px resolution for image reveal
         vec2 cellId4 = floor(pix / 2.0);
         float trigger4 = hash12(cellId4 + vec2(113.51, 137.83)) * uStagger;
-        float cellPhase4 = smoothstep(trigger4, trigger4 + snapWidth, phase4);
+        float cellPhase4 = smoothstep(trigger4, trigger4 + snapWidth, phase4) * (1.0 - uShowGlyphOnHover);
 
         vec4 cell1 = renderGlyph(pix, uCoarseCell,     tStep);
         vec4 cell2 = renderGlyph(pix, uMediumCell,     tStep);
@@ -222,8 +223,16 @@ type HoverNoiseShaderUniforms = {
     uEdgeStrength: { value: number };
     uEdgeMix: { value: number };
     uHoverProgress: { value: number };
+    uShowGlyphOnHover: { value: number };
     uStagger: { value: number };
     uKeyWhiteToAlpha: { value: number };
+};
+
+export type GlyphTextureSource = {
+    getTexture: () => THREE.Texture | null;
+    getVersion: () => number;
+    subscribeWake: (wake: () => void) => () => void;
+    onFrameConsumed?: (now: number) => void;
 };
 
 let cachedFontAtlas: ReturnType<typeof makeFontAtlas> | null = null;
@@ -288,7 +297,9 @@ export type GlyphImageHoverNoiseMeshProps = {
     /** 0..1 — how staggered the per-cell timing is (0 = all at once). */
     stagger?: number;
     isHovered?: boolean;
+    showGlyphOnHover?: boolean;
     keyWhiteToAlpha?: boolean;
+    textureSource?: GlyphTextureSource | null;
     sample?: number;
     jitter?: number;
     padding?: number;
@@ -312,7 +323,9 @@ export function GlyphImageHoverNoiseMesh({
     cellTransitionDuration = 0.72,
     stagger = 0.6,
     isHovered = false,
+    showGlyphOnHover = false,
     keyWhiteToAlpha = false,
+    textureSource = null,
     sample = 1,
     jitter = 1,
     padding = 0.005,
@@ -357,17 +370,27 @@ export function GlyphImageHoverNoiseMesh({
         uEdgeStrength: { value: uEdgeStrength },
         uEdgeMix: { value: uEdgeMix },
         uHoverProgress: { value: 0 },
+        uShowGlyphOnHover: { value: showGlyphOnHover ? 1.0 : 0.0 },
         uStagger: { value: stagger },
         uKeyWhiteToAlpha: { value: keyWhiteToAlpha ? 1.0 : 0.0 },
     }));
 
     useEffect(() => () => { configuredImageTex.dispose(); }, [configuredImageTex]);
 
+    useEffect(() => {
+        if (!textureSource) return;
+        const tex = textureSource.getTexture();
+        if (tex) tex.needsUpdate = true;
+        invalidate();
+        return textureSource.subscribeWake(invalidate);
+    }, [textureSource, invalidate]);
+
     const [posX, posY, posZ] = position;
     useEffect(() => {
         invalidate();
     }, [
         configuredImageTex,
+        textureSource,
         width,
         height,
         resolutionWidth,
@@ -382,6 +405,7 @@ export function GlyphImageHoverNoiseMesh({
         cellTransitionDuration,
         stagger,
         isHovered,
+        showGlyphOnHover,
         keyWhiteToAlpha,
         sample,
         jitter,
@@ -395,7 +419,13 @@ export function GlyphImageHoverNoiseMesh({
         if (!matRef.current) return;
         const u = matRef.current.uniforms as HoverNoiseShaderUniforms;
 
-        u.uImage.value = configuredImageTex;
+        const now = performance.now();
+        textureSource?.onFrameConsumed?.(now);
+        const liveTex = textureSource?.getTexture() ?? null;
+        const activeTex = liveTex ?? configuredImageTex;
+        const activeTexVersion = liveTex ? (textureSource?.getVersion() ?? 0) : 0;
+
+        u.uImage.value = activeTex;
         u.uFont.value = atlas.texture;
         u.uResolution.value.set(resolutionWidth, resolutionHeight);
         u.uFontGrid.value.set(atlas.cols, atlas.rows);
@@ -409,22 +439,23 @@ export function GlyphImageHoverNoiseMesh({
         u.uJitter.value = jitter;
         u.uEdgeStrength.value = uEdgeStrength;
         u.uEdgeMix.value = uEdgeMix;
+        u.uShowGlyphOnHover.value = showGlyphOnHover ? 1.0 : 0.0;
         u.uStagger.value = stagger;
         u.uKeyWhiteToAlpha.value = keyWhiteToAlpha ? 1.0 : 0.0;
 
-        const image = configuredImageTex.image as HTMLImageElement | undefined;
+        const image = activeTex.image as { width?: number; height?: number } | undefined;
         const imgW = image?.width ?? 1;
         const imgH = image?.height ?? 1;
         if (image?.width && image?.height) {
             u.uImageSize.value.set(image.width, image.height);
         }
 
-        // Accelerate into the final image; reversing preserves the current position.
+        // Accelerate into the final image (or fine glyphs when showGlyphOnHover is enabled);
+        // reversing preserves the current position along the same continuous curve.
         // Track elapsed wall-clock time so demand-rendered wakeups never jump.
         const target = isHovered ? 1 : 0;
         const prevProgress = hoverProgressRef.current;
         if (prevProgress !== target) {
-            const now = performance.now();
             const dt = lastTimeRef.current === null ? 0 : Math.min((now - lastTimeRef.current) / 1000, 0.1);
             lastTimeRef.current = now;
             const dir = isHovered ? 1 : -1;
@@ -435,9 +466,10 @@ export function GlyphImageHoverNoiseMesh({
             lastTimeRef.current = null;
         }
         const progress = hoverProgressRef.current;
-        u.uHoverProgress.value = 2.4 * (0.4 * progress + 0.6 * progress * progress * progress);
+        const hoverScale = showGlyphOnHover ? 1.8 : 2.4;
+        u.uHoverProgress.value = hoverScale * (0.4 * progress + 0.6 * progress * progress * progress);
 
-        const signature = `${configuredImageTex.uuid}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${progress}|${u.uTime.value}`;
+        const signature = `${activeTex.uuid}|${activeTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${progress}|${u.uTime.value}`;
         if (signature !== lastSignatureRef.current) {
             lastSignatureRef.current = signature;
             onFrameDirty?.();

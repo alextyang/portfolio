@@ -17,8 +17,10 @@ import {
     useState,
     useSyncExternalStore,
 } from "react";
-import { GlyphImageHoverNoiseMesh } from "../media/glyphImageHoverNoise";
+import { GlyphImageHoverNoiseMesh, type GlyphTextureSource } from "../media/glyphImageHoverNoise";
 import { usePagePrintRenderer } from "../print/printMode";
+
+export type PosterGlyphTextureSource = GlyphTextureSource;
 
 export type PosterGlyphDescriptor = {
     anchorRef: RefObject<HTMLDivElement | null>;
@@ -32,6 +34,7 @@ export type PosterGlyphDescriptor = {
     keyWhiteToAlpha: boolean;
     pauseNoiseAnimation: boolean;
     isHovered: boolean;
+    textureSource?: PosterGlyphTextureSource | null;
 };
 
 type PosterGlyphDescriptorUpdate = Partial<Omit<PosterGlyphDescriptor, "anchorRef">> & {
@@ -341,8 +344,10 @@ function RegisteredPosterGlyph({
             resolutionHeight={layout.resolutionHeight}
             cellSize={poster.cellSize}
             hoveredCellSize={poster.hoveredCellSize}
+            showGlyphOnHover={poster.showGlyphOnHover}
             isHovered={poster.isHovered}
             keyWhiteToAlpha={poster.keyWhiteToAlpha}
+            textureSource={poster.textureSource}
             onFrameDirty={handleDirty}
             position={[
                 layout.left + layout.width / 2 - size.width / 2,
@@ -582,5 +587,6 @@ function posterDescriptorsMatch(currentDescriptor: PosterGlyphDescriptor, nextDe
         && currentDescriptor.keyWhiteToAlpha === nextDescriptor.keyWhiteToAlpha
         && currentDescriptor.pauseNoiseAnimation === nextDescriptor.pauseNoiseAnimation
         && currentDescriptor.showGlyphOnHover === nextDescriptor.showGlyphOnHover
+        && currentDescriptor.textureSource === nextDescriptor.textureSource
         && currentDescriptor.width === nextDescriptor.width;
 }

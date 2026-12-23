@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import genrePoster from "./genre-poster.png";
-import { usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
+import { type PosterGlyphTextureSource, usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
 
 const POSTER_ID = "genre-project";
 const GENRE_PROJECT_URL = "https://genre.alex.garden/";
@@ -34,14 +34,52 @@ export function GenreProjectPoster() {
             dpr: 3,
             cellSize: 16,
             hoveredCellSize: 6,
-            showGlyphOnHover: false,
+            showGlyphOnHover: true,
             keyWhiteToAlpha: false,
             pauseNoiseAnimation: false,
             isHovered: latestIsHoveredRef.current,
+            textureSource: null,
         });
 
         return () => {
             posterGlyphRegistry.unregisterPoster(POSTER_ID);
+        };
+    }, [posterGlyphRegistry?.active, posterGlyphRegistry]);
+
+    useEffect(() => {
+        if (!posterGlyphRegistry?.active) return;
+
+        let cancelled = false;
+        let controller: {
+            source: PosterGlyphTextureSource;
+            attachElement: (el: Element | null) => void;
+            dispose: () => void;
+        } | null = null;
+
+        import("./genreGlobe")
+            .then(({ createGenreGlobeController }) => {
+                if (cancelled) return;
+                const created = createGenreGlobeController();
+                if (!created) return;
+                controller = created;
+                controller.attachElement(posterRef.current);
+                posterGlyphRegistry.updatePosterState(POSTER_ID, {
+                    textureSource: controller.source,
+                });
+            })
+            .catch(() => {
+                // Keep static genre-poster.png fallback if the live globe module fails to load.
+            });
+
+        return () => {
+            cancelled = true;
+            if (controller) {
+                posterGlyphRegistry.updatePosterState(POSTER_ID, {
+                    textureSource: null,
+                });
+                controller.dispose();
+                controller = null;
+            }
         };
     }, [posterGlyphRegistry?.active, posterGlyphRegistry]);
 
