@@ -109,7 +109,7 @@ export default function HomePageClient({
                         <GenreProjectPoster />
                         <p data-ink="centre" className="sans small mt-16! sm:mt-20! mb-0! flex items-center"><span className="min-w-0 opacity-60">Developer @ Center Centre&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t border-black" /></p>
                         <p data-ink="work">
-                            I made the systems behind the business easier for the team to use and adapt as its needs changed.
+                            I built software Center Centre used to run its online courses, then returned as a consultant to improve it and help new developers take ownership.
                         </p>
 
                         <div className="flex flex-col sm:flex-row items-start gap-10 sm:gap-8 mt-8 sm:-mx-[2px]">
