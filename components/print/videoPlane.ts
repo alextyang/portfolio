@@ -1,4 +1,5 @@
 export type Position = "document" | "fixed" | "sticky";
+export type ViewportSnapshot = { scrollX: number; scrollY: number; innerWidth: number; innerHeight: number };
 
 export function positionRect(element: Element, mode: Position) {
     const rect = element.getBoundingClientRect();
@@ -9,9 +10,13 @@ export function positionRect(element: Element, mode: Position) {
     return rect;
 }
 
-export function clientRect(element: Element, rect: DOMRect, mode: Position) {
+export function clientRect(element: Element, rect: DOMRect, mode: Position, view?: ViewportSnapshot) {
     if (mode === "sticky") return element.getBoundingClientRect();
-    if (mode === "document") return new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height);
+    if (mode === "document") {
+        const sx = view ? view.scrollX : scrollX;
+        const sy = view ? view.scrollY : scrollY;
+        return new DOMRect(rect.x - sx, rect.y - sy, rect.width, rect.height);
+    }
     return rect;
 }
 
@@ -25,6 +30,7 @@ export class VideoPlane {
     private presentedFrames = 0;
     private decoderEpoch = 0;
     private hasRVFC = false;
+    private suspended = true;
     private lastUploadKey = "";
     private url = "";
     private rect = new DOMRect();
@@ -61,6 +67,8 @@ export class VideoPlane {
             this.decoder?.cancelVideoFrameCallback(this.callback);
             this.callback = 0;
         }
+        if (this.suspended) return;
+        this.suspended = true;
         // Any frame presented while suspended is unseen, so force a fresh upload on reentry.
         this.frameVersion++;
         this.lastUploadKey = "";
@@ -120,15 +128,18 @@ export class VideoPlane {
         this.wake();
     };
 
-    draw(stats: { bytesUploaded: number }, poster = false) {
-        const rect = clientRect(this.element, this.rect, this.mode);
+    draw(stats: { bytesUploaded: number }, poster = false, view?: ViewportSnapshot) {
+        const vw = view ? view.innerWidth : innerWidth;
+        const vh = view ? view.innerHeight : innerHeight;
+        const rect = clientRect(this.element, this.rect, this.mode, view);
         if (this.opacity <= 0 || !rect.width || !rect.height ||
-            rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) {
+            rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw) {
             this.suspend();
             return;
         }
         const decoder = this.source();
         if (!decoder) return;
+        this.suspended = false;
         if (!poster && this.hasRVFC) {
             if (!this.callback) this.callback = decoder.requestVideoFrameCallback((_now, metadata) => {
                 this.callback = 0;

@@ -7,7 +7,7 @@ import type { MediaBox } from "./printGL";
 import type { Input, Frost } from "./liveFrame";
 import type { Printer } from "./livePrinter";
 import risoSizes from "./risoSizes.json";
-import { positionRect, VideoPlane, type Position } from "./videoPlane";
+import { positionRect, VideoPlane, type Position, type ViewportSnapshot } from "./videoPlane";
 
 const bakedRisoPlates: Record<string, { tone: string; widths: number[]; wide: boolean }> = risoSizes;
 
@@ -99,7 +99,6 @@ export class PrintLayers {
     private readonly live: HTMLCanvasElement[] = [];
     private readonly liveCanvasByVideo = new Map<HTMLVideoElement, { canvas: HTMLCanvasElement; key: string; placeSig: string; radius: number; fastAlpha: boolean }>();
     private readonly liveVideos = new Set<HTMLVideoElement>();
-    private readonly visibleVideos = new Set<HTMLVideoElement>();
     private readonly dirtyVideos = new Set<HTMLVideoElement>();
     private readonly homeVideos = new Set<HTMLVideoElement>();
     private readonly caseVideoBounds = new Map<HTMLVideoElement, DOMRect>();
@@ -110,6 +109,7 @@ export class PrintLayers {
     private readonly inkQueue = new Set<HTMLElement>();
     private readonly edgeCache = new Map<string, string>();
     private readonly bakedPlateImages = new Map<string, HTMLImageElement | "loading" | "error">();
+    private readonly bakedPlateWaiters = new Map<string, Set<HTMLImageElement>>();
     private readonly waitingImages = new WeakSet<HTMLImageElement>();
     private readonly stills = new Map<HTMLImageElement, StillEntry>();
     private readonly stillQueue = new Set<HTMLImageElement>();
@@ -140,7 +140,9 @@ export class PrintLayers {
 
     constructor(private gpu: Printer, private wake: () => void, private host: HTMLElement) {
         this.mirror = new PageMirror(this.invalidate, undefined, true);
-        this.extras = new LiveExtras(gpu, host);
+        this.extras = new LiveExtras(gpu, host, () => {
+            if (this.readyListeners.size) this.notifyReady();
+        });
         this.resizeObserver = new ResizeObserver(changes => {
             const targets: Array<{ el: HTMLElement; entry: InkEntry }> = [];
             for (const { target } of changes) {
@@ -169,13 +171,15 @@ export class PrintLayers {
             for (const { target, isIntersecting } of changes) {
                 if (!(target instanceof HTMLVideoElement)) continue;
                 if (isIntersecting) {
-                    this.visibleVideos.add(target);
                     this.dirtyVideos.add(target);
                     needWake = true;
                 } else {
-                    this.visibleVideos.delete(target);
                     this.dirtyVideos.delete(target);
-                    this.videos.get(target)?.suspend();
+                    const plane = this.videos.get(target);
+                    plane?.suspend();
+                    if (!this.homeVideos.has(target)) {
+                        this.gpu.releaseVideo(plane?.decoderElement ?? target);
+                    }
                     if (this.liveCanvasByVideo.has(target) || this.posters.has(target) || this.liveVideos.has(target)) {
                         needWake = true;
                     }
@@ -322,6 +326,10 @@ export class PrintLayers {
     };
 
     private queueInkReplace(el: HTMLElement, entry: InkEntry) {
+        // Bump generation immediately so any in-flight encode for older content
+        // cannot overwrite states or staleDisplayed before the replacement runs.
+        entry.generation++;
+        entry.printing.clear();
         entry.pendingReplace = true;
         entry.skip = null;
         this.inkQueue.add(el);
@@ -330,12 +338,14 @@ export class PrintLayers {
 
     private stashDisplayedForReplace(entry: InkEntry) {
         const displayed = entry.states.get(entry.activeState);
-        if (entry.staleDisplayed && !entry.staleDisplayed.shared && entry.staleDisplayed.url !== displayed?.url) {
-            revokeIfBlob(entry.staleDisplayed.url);
+        if (displayed) {
+            if (entry.staleDisplayed && !entry.staleDisplayed.shared && entry.staleDisplayed.url !== displayed.url) {
+                revokeIfBlob(entry.staleDisplayed.url);
+            }
+            entry.staleDisplayed = displayed;
         }
-        entry.staleDisplayed = displayed;
         for (const value of entry.states.values()) {
-            if (value !== displayed && !value.shared) revokeIfBlob(value.url);
+            if (value !== displayed && value !== entry.staleDisplayed && !value.shared) revokeIfBlob(value.url);
         }
         entry.states.clear();
         entry.generation++;
@@ -375,7 +385,7 @@ export class PrintLayers {
                 this.wake();
                 continue;
             }
-            if (entry.states.has("rest") || entry.printing.size || entry.skip === "deferred") continue;
+            if (entry.pendingReplace || entry.states.has("rest") || entry.printing.size || entry.skip === "deferred") continue;
             if (entry.skip === "hover" && this.resolveState(el) !== "rest") continue;
             entry.skip = null;
             const state = this.resolveState(el);
@@ -632,7 +642,6 @@ export class PrintLayers {
                 this.dropPoster(source);
                 this.dropLiveCaseCanvas(source);
                 this.clearVideoInk(source);
-                this.visibleVideos.delete(source);
                 this.dirtyVideos.delete(source);
                 this.visibility.unobserve(source);
                 this.gpu.releaseVideo(plane.decoderElement ?? source);
@@ -691,9 +700,11 @@ export class PrintLayers {
         }
     }
 
-    private hasInViewStillPending() {
-        for (const [source, entry] of this.stills) {
-            if (!source.isConnected || entry.done || entry.printing) continue;
+    private hasInViewStillQueued() {
+        for (const source of this.stillQueue) {
+            if (!source.isConnected) continue;
+            const entry = this.stills.get(source);
+            if (!entry || entry.done || entry.printing) continue;
             if (this.distanceFromViewport(entry.rect, true) < 0) return true;
         }
         return false;
@@ -801,7 +812,7 @@ export class PrintLayers {
             this.notifyReady();
         }
         const stillHasWork = preparing
-            ? (this.hasInViewInkPending() || this.hasInViewStillPending() || this.extras.hasInViewQueued())
+            ? (this.hasInViewInkPending() || this.hasInViewStillQueued() || this.extras.hasInViewQueued())
             : !!(this.inkQueue.size || this.stillQueue.size || this.extras.pendingCount);
         if (stillHasWork) this.scheduleSlice();
     }
@@ -852,12 +863,25 @@ export class PrintLayers {
         };
         if (!printable) {
             restoreEdge();
-            entry.skip = entry.states.has("rest") ? null : "hidden";
+            if (replace) {
+                entry.pendingReplace = false;
+                if (entry.states.size || entry.staleDisplayed) {
+                    this.stashDisplayedForReplace(entry);
+                } else {
+                    entry.content = "";
+                }
+                entry.skip = "hidden";
+            } else {
+                entry.skip = entry.states.has("rest") ? null : "hidden";
+            }
             this.settleInitial(el);
             return;
         }
-        if (replace && (entry.states.size || entry.staleDisplayed)) {
-            this.stashDisplayedForReplace(entry);
+        if (replace) {
+            entry.pendingReplace = false;
+            if (entry.states.size || entry.staleDisplayed) {
+                this.stashDisplayedForReplace(entry);
+            }
         }
         if (!replace) {
             if (entry.printing.has(state)) {
@@ -1086,7 +1110,7 @@ export class PrintLayers {
                 const isInitialApply = !this.initialDone && entry.initial && !entry.states.size;
                 entry.states.set(state, { url, shared });
                 const apply = () => {
-                    if (this.disposed || entry.generation !== token || !el.isConnected) return;
+                    if (this.disposed || entry.generation !== token || entry.pendingReplace || !el.isConnected) return;
                     if (entry.states.get(state)?.url !== url) return;
                     if (entry.activeState === state) this.applyInkState(el, entry, state, url);
                 };
@@ -1149,8 +1173,14 @@ export class PrintLayers {
         }
         for (const el of candidates) {
             const entry = this.inkEntries.get(el);
-            if (!entry || (!entry.states.size && !entry.printing.size)) continue;
+            if (!entry || (!entry.states.size && !entry.printing.size && !entry.staleDisplayed)) continue;
             const nextState = this.resolveState(el);
+            if (entry.pendingReplace) {
+                this.inkQueue.delete(el);
+                entry.pendingReplace = false;
+                this.printInkElement(el, nextState, true);
+                continue;
+            }
             if (nextState === entry.activeState) continue;
             const cached = entry.states.get(nextState);
             if (cached) {
@@ -1234,7 +1264,15 @@ export class PrintLayers {
         if (!width) return null;
         const url = src.replace(".png", ".riso-" + width + ".png");
         const existing = this.bakedPlateImages.get(url);
-        if (existing === "loading") return "pending";
+        if (existing === "loading") {
+            let waiters = this.bakedPlateWaiters.get(url);
+            if (!waiters) {
+                waiters = new Set();
+                this.bakedPlateWaiters.set(url, waiters);
+            }
+            waiters.add(source);
+            return "pending";
+        }
         if (existing === "error") return null;
         if (existing) {
             const aspectDelta = area.height > 0 && existing.naturalHeight > 0
@@ -1256,28 +1294,47 @@ export class PrintLayers {
             }
         }
         this.bakedPlateImages.set(url, "loading");
+        const waiters = new Set<HTMLImageElement>([source]);
+        this.bakedPlateWaiters.set(url, waiters);
         const img = new Image();
         img.crossOrigin = "anonymous";
-        const requeue = () => {
-            if (this.disposed || !source.isConnected) return;
-            const entry = this.stills.get(source);
-            if (entry && !entry.done && !entry.printing) {
-                this.stillQueue.add(source);
-                this.scheduleSlice();
+        let settled = false;
+        const finish = (result: HTMLImageElement | "error") => {
+            if (settled) return;
+            settled = true;
+            img.onload = null;
+            img.onerror = null;
+            this.bakedPlateImages.set(url, result);
+            const consumers = this.bakedPlateWaiters.get(url);
+            this.bakedPlateWaiters.delete(url);
+            if (this.disposed || !consumers) return;
+            let queued = 0;
+            for (const el of consumers) {
+                if (!el.isConnected) continue;
+                const entry = this.stills.get(el);
+                if (entry && !entry.done && !entry.printing) {
+                    this.stillQueue.add(el);
+                    queued++;
+                }
             }
+            if (queued > 0) this.scheduleSlice();
+            this.notifyReady();
         };
-        img.src = url;
-        void img.decode().then(() => {
-            this.bakedPlateImages.set(url, img.naturalWidth && img.naturalHeight ? img : "error");
-            requeue();
-        }, () => {
-            if (img.complete && img.naturalWidth && img.naturalHeight) {
-                this.bakedPlateImages.set(url, img);
-            } else {
-                this.bakedPlateImages.set(url, "error");
+        // Install load/error listeners before src so View Transitions (where
+        // img.decode() can stall while rendering is suppressed) settle promptly.
+        img.onload = () => {
+            if (this.disposed) { finish("error"); return; }
+            if (document.documentElement.hasAttribute("data-vt-preparing")) {
+                finish(img.naturalWidth && img.naturalHeight ? img : "error");
+                return;
             }
-            requeue();
-        });
+            void img.decode().then(
+                () => finish(img.naturalWidth && img.naturalHeight ? img : "error"),
+                () => finish(img.complete && img.naturalWidth && img.naturalHeight ? img : "error"),
+            );
+        };
+        img.onerror = () => finish("error");
+        img.src = url;
         return "pending";
     }
 
@@ -1427,30 +1484,41 @@ export class PrintLayers {
         if (this.liveVideos.delete(source)) source.removeAttribute("data-video-ink");
     }
 
+    private removeCanvas(canvas: HTMLCanvasElement) {
+        canvas.width = 0;
+        canvas.height = 0;
+        canvas.remove();
+    }
+
     private dropLiveCaseCanvas(source: HTMLVideoElement) {
         const existing = this.liveCanvasByVideo.get(source);
         if (!existing) return;
-        existing.canvas.width = 0;
-        existing.canvas.height = 0;
-        existing.canvas.remove();
+        this.removeCanvas(existing.canvas);
         this.liveCanvasByVideo.delete(source);
     }
 
     private dropPoster(source: HTMLVideoElement) {
         const existing = this.posters.get(source);
         if (!existing) return;
-        existing.canvas.width = 0;
-        existing.canvas.height = 0;
-        existing.canvas.remove();
+        this.removeCanvas(existing.canvas);
         this.posters.delete(source);
     }
 
-    private poster(source: HTMLVideoElement, plane: VideoPlane, stats: Stats, rect?: DOMRect) {
-        if (!rect || rect.bottom <= scrollY || rect.top >= scrollY + innerHeight ||
-            rect.right <= scrollX || rect.left >= scrollX + innerWidth) {
-            this.dropPoster(source);
-            this.clearVideoInk(source);
-            return;
+    private drawPosterDetached(
+        source: HTMLVideoElement,
+        plane: VideoPlane,
+        stats: Stats,
+        view: ViewportSnapshot,
+        rect?: DOMRect,
+    ): {
+        action: "drop" | "keep" | "replace";
+        canvas?: HTMLCanvasElement;
+        oldCanvas?: HTMLCanvasElement;
+        placeSig?: string;
+    } {
+        if (!rect || rect.bottom <= view.scrollY || rect.top >= view.scrollY + view.innerHeight ||
+            rect.right <= view.scrollX || rect.left >= view.scrollX + view.innerWidth) {
+            return { action: "drop" };
         }
         const placeSig = `${rect.x},${rect.y},${rect.width},${rect.height}`;
         const current = this.posters.get(source);
@@ -1458,15 +1526,10 @@ export class PrintLayers {
             (!source.paused || source.seeking || current.time === source.currentTime) &&
             current.canvas.width === Math.round(rect.width * RASTER) &&
             current.canvas.height === Math.round(rect.height * RASTER)) {
-            if (current.placeSig !== placeSig) {
-                place(current.canvas, rect, RASTER);
-                current.placeSig = placeSig;
-            }
-            return;
+            return { action: "keep", canvas: current.canvas, placeSig };
         }
-        this.dropPoster(source);
-        const layer = plane.draw(stats, true);
-        if (!layer) return;
+        const layer = plane.draw(stats, true, view);
+        if (!layer) return { action: "drop" };
         const canvas = document.createElement("canvas");
         canvas.dataset.printLive = "poster";
         const r = layer.radius ?? 0;
@@ -1481,16 +1544,12 @@ export class PrintLayers {
         if (!ok || this.disposed) {
             canvas.width = 0;
             canvas.height = 0;
-            return;
+            return { action: "drop" };
         }
-        this.host.append(canvas);
-        source.toggleAttribute("data-video-ink", true);
-        this.liveVideos.add(source);
-        this.posters.set(source, { canvas, src: source.currentSrc, time: source.currentTime, placeSig });
-        stats.livePrinted++;
+        return { action: "replace", canvas, oldCanvas: current?.canvas, placeSig };
     }
 
-    private frost(stats: Stats): (Frost & { maskKey: string; relX: number; relY: number }) | undefined {
+    private frost(stats: Stats, view: ViewportSnapshot): (Frost & { maskKey: string; relX: number; relY: number }) | undefined {
         const t = performance.now();
         const element = document.querySelector("[data-print-glass]");
         if (!element) return;
@@ -1498,7 +1557,7 @@ export class PrintLayers {
         const sigma = parseFloat(/blur\(([\d.]+)px\)/.exec(style.backdropFilter || "")?.[1] ?? "");
         if (!(sigma > 0)) return;
         const box = element.getBoundingClientRect();
-        let { left, top, right, bottom } = new DOMRect(0, 0, innerWidth, innerHeight);
+        let { left, top, right, bottom } = new DOMRect(0, 0, view.innerWidth, view.innerHeight);
         let opacity = 1;
         for (let node: Element | null = element; node; node = node.parentElement) {
             const s = node === element ? style : getComputedStyle(node);
@@ -1514,7 +1573,7 @@ export class PrintLayers {
         bottom = Math.min(bottom, box.bottom);
         if (opacity <= 0 || right <= left || bottom <= top) return;
         const radius = parseFloat(style.borderTopLeftRadius) || 0;
-        const area = new DOMRect(left + scrollX, top + scrollY, right - left, bottom - top);
+        const area = new DOMRect(left + view.scrollX, top + view.scrollY, right - left, bottom - top);
         const hKey = radius <= 0 || (left - box.left >= radius && box.right - right >= radius)
             ? "hf"
             : `${(left - box.left).toFixed(2)},${(box.right - right).toFixed(2)}`;
@@ -1532,16 +1591,36 @@ export class PrintLayers {
     }
 
     private renderLive(stats: Stats) {
+        // Snapshot scroll/viewport once before any DOM writes or draws so
+        // mutations never interleave with layout/viewport reads inside this frame.
+        const view: ViewportSnapshot = {
+            scrollX,
+            scrollY,
+            innerWidth,
+            innerHeight,
+        };
+        const preparing = document.documentElement.hasAttribute("data-vt-preparing");
         const d = RASTER;
         const regions: Region[] = [];
         const inputs: (Input & { z: number })[] = [];
-        const viewport = new DOMRect(0, 0, innerWidth, innerHeight);
         const playingCaseVideos = new Set<HTMLVideoElement>();
+        const toRemove: HTMLCanvasElement[] = [];
+        const toAppend: HTMLCanvasElement[] = [];
+        const toMarkInk: HTMLVideoElement[] = [];
+        const toClearInk: HTMLVideoElement[] = [];
+        const toReleaseVideo: HTMLVideoElement[] = [];
+        const toPlace: Array<{ canvas: HTMLCanvasElement; rect: DOMRect; fixed: boolean; radius?: number }> = [];
+        const nextPosters = new Set<HTMLVideoElement>();
+        const posterCommits: Array<{ source: HTMLVideoElement; canvas: HTMLCanvasElement; placeSig: string; src: string; time: number }> = [];
+        const posterKeepPlaces: Array<{ source: HTMLVideoElement; canvas: HTMLCanvasElement; rect: DOMRect; placeSig: string }> = [];
+        const caseCanvasCommits: Array<{ source: HTMLVideoElement; canvas: HTMLCanvasElement; key: string; placeSig: string; radius: number; fastAlpha: boolean; isNew: boolean }> = [];
+        const dropPosterSources: HTMLVideoElement[] = [];
+        const dropCaseSources: HTMLVideoElement[] = [];
         let fullVideo = -1;
 
         const add = (layer: Input, z: number, mode: Position, video?: HTMLVideoElement) => {
             const box = layer.rect;
-            const rect = new DOMRect(box.x + scrollX, box.y + scrollY, box.width, box.height);
+            const rect = new DOMRect(box.x + view.scrollX, box.y + view.scrollY, box.width, box.height);
             inputs.push({ ...layer, rect, z });
             const fixed = mode !== "document";
             const x = Math.floor(rect.x * d), y = Math.floor(rect.y * d);
@@ -1550,7 +1629,7 @@ export class PrintLayers {
             if (regions.some(({ rect: a }) => a.x === region.x && a.y === region.y &&
                 a.width === region.width && a.height === region.height)) return;
             if (video && mode === "fixed" && box.left <= 0 && box.top <= 0 &&
-                box.right >= viewport.right && box.bottom >= viewport.bottom) {
+                box.right >= view.innerWidth && box.bottom >= view.innerHeight) {
                 fullVideo = regions.length;
             }
             const isCaseVideo = !!video && !this.homeVideos.has(video);
@@ -1561,34 +1640,61 @@ export class PrintLayers {
             });
         };
 
+        // Pass 1: Read geometry, classify videos, and render detached posters.
         for (const [source, video] of this.videos) {
             const isHome = this.homeVideos.has(source);
             const bounds = isHome ? this.bounds.get(source) : (video.documentRect.width ? video.documentRect : this.bounds.get(source));
             if (source.closest(".case-carousel-slide")?.getAnimations().some(a => a.playState === "running")) {
-                this.dropPoster(source);
-                this.dropLiveCaseCanvas(source);
-                this.clearVideoInk(source);
+                dropPosterSources.push(source);
+                dropCaseSources.push(source);
+                toClearInk.push(source);
                 video.suspend();
+                if (!isHome) toReleaseVideo.push(video.decoderElement ?? source);
                 continue;
             }
             if (source.paused && !isHome) {
-                this.dropLiveCaseCanvas(source);
-                this.poster(source, video, stats, bounds);
+                dropCaseSources.push(source);
+                const res = this.drawPosterDetached(source, video, stats, view, bounds);
+                if (res.action === "drop") {
+                    dropPosterSources.push(source);
+                    toClearInk.push(source);
+                    toReleaseVideo.push(video.decoderElement ?? source);
+                } else if (res.action === "keep" && res.canvas && res.placeSig && bounds) {
+                    nextPosters.add(source);
+                    const current = this.posters.get(source);
+                    if (current && current.placeSig !== res.placeSig) {
+                        posterKeepPlaces.push({ source, canvas: res.canvas, rect: bounds, placeSig: res.placeSig });
+                    }
+                } else if (res.action === "replace" && res.canvas && res.placeSig) {
+                    if (res.oldCanvas) toRemove.push(res.oldCanvas);
+                    nextPosters.add(source);
+                    toAppend.push(res.canvas);
+                    toMarkInk.push(source);
+                    posterCommits.push({
+                        source,
+                        canvas: res.canvas,
+                        placeSig: res.placeSig,
+                        src: source.currentSrc,
+                        time: source.currentTime,
+                    });
+                    stats.livePrinted++;
+                }
                 continue;
             }
-            this.dropPoster(source);
-            const layer = video.draw(stats);
+            if (this.posters.has(source)) dropPosterSources.push(source);
+            const layer = video.draw(stats, false, view);
             if (!layer) {
                 if (!isHome) {
-                    this.dropLiveCaseCanvas(source);
-                    this.clearVideoInk(source);
+                    dropCaseSources.push(source);
+                    toClearInk.push(source);
+                    toReleaseVideo.push(video.decoderElement ?? source);
                 }
                 continue;
             }
             add(layer, video.z, isHome ? "fixed" : "document", source);
         }
 
-        const glassMeta = fullVideo >= 0 ? this.frost(stats) : undefined;
+        const glassMeta = fullVideo >= 0 ? this.frost(stats, view) : undefined;
         const glass: Frost | undefined = glassMeta ? {
             sigma: glassMeta.sigma,
             rect: glassMeta.rect,
@@ -1600,6 +1706,8 @@ export class PrintLayers {
         inputs.sort((a, b) => a.z - b.z);
         let homeCount = 0;
         let allOk = true;
+
+        // Pass 2: Draw all updated live video frames (new canvases stay detached until commit).
         for (let i = Math.max(0, fullVideo); i < regions.length; i++) {
             const { fixed, rect, video, source } = regions[i];
             const sample = pad(rect, 12 / d);
@@ -1618,33 +1726,36 @@ export class PrintLayers {
                     : "";
                 let existing = this.liveCanvasByVideo.get(source);
                 if (existing && existing.fastAlpha !== fastAlpha) {
-                    this.dropLiveCaseCanvas(source);
+                    toRemove.push(existing.canvas);
                     existing = undefined;
                 }
                 if (existing && drawKey && existing.key === drawKey) {
-                    source.toggleAttribute("data-video-ink", true);
-                    this.liveVideos.add(source);
+                    toMarkInk.push(source);
                     continue;
                 }
+                const isNew = !existing;
                 const canvas = existing?.canvas ?? document.createElement("canvas");
                 const placeSig = `${rect.x},${rect.y},${rect.width},${rect.height}`;
-                if (!existing) {
-                    canvas.dataset.printLive = "";
-                    if (document.documentElement.hasAttribute("data-vt-preparing")) canvas.dataset.inkInstant = "1";
-                    this.host.append(canvas);
-                }
-                if (!existing || existing.placeSig !== placeSig) place(canvas, rect, d, false);
                 const r = video.radius;
-                if (!existing || existing.radius !== r) {
+                if (isNew) {
+                    canvas.dataset.printLive = "";
+                    if (preparing) canvas.dataset.inkInstant = "1";
+                    place(canvas, rect, d, false);
                     canvas.style.borderRadius = r ? `${r}px` : "";
                     canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
                 }
                 const ok = this.gpu.draw({ layers: regionInputs, rect, dpr: d, video }, canvas);
                 allOk = allOk && ok;
                 if (ok) {
-                    this.liveCanvasByVideo.set(source, { canvas, key: drawKey, placeSig, radius: r, fastAlpha });
-                    source.toggleAttribute("data-video-ink", true);
-                    this.liveVideos.add(source);
+                    if (isNew) toAppend.push(canvas);
+                    else if (existing!.placeSig !== placeSig || existing!.radius !== r) {
+                        toPlace.push({ canvas, rect, fixed: false, radius: r });
+                    }
+                    caseCanvasCommits.push({ source, canvas, key: drawKey, placeSig, radius: r, fastAlpha, isNew });
+                    toMarkInk.push(source);
+                } else if (isNew) {
+                    canvas.width = 0;
+                    canvas.height = 0;
                 }
                 stats.livePrinted++;
                 this.videoFrames++;
@@ -1661,7 +1772,7 @@ export class PrintLayers {
                     ? regionInputs.map(inp => `${inp.uploadKey}|${(inp.rect.x - rect.x).toFixed(2)},${(inp.rect.y - rect.y).toFixed(2)},${inp.rect.width.toFixed(2)},${inp.rect.height.toFixed(2)}|${inp.opacity ?? 1}|${inp.crop?.join(",") ?? ""}`).join(";")
                     : "";
                 const glassRectKey = glassMeta
-                    ? `${(glassMeta.relX - (rect.x - scrollX)).toFixed(2)},${(glassMeta.relY - (rect.y - scrollY)).toFixed(2)},${glassMeta.rect.width.toFixed(2)},${glassMeta.rect.height.toFixed(2)}|s${glassMeta.sigma}|o${glassMeta.opacity.toFixed(4)}`
+                    ? `${(glassMeta.relX - (rect.x - view.scrollX)).toFixed(2)},${(glassMeta.relY - (rect.y - view.scrollY)).toFixed(2)},${glassMeta.rect.width.toFixed(2)},${glassMeta.rect.height.toFixed(2)}|s${glassMeta.sigma}|o${glassMeta.opacity.toFixed(4)}`
                     : "none";
                 const glassMaskKey = !glassMeta ? "none" : glassMeta.maskKey;
                 if (allKeyed) {
@@ -1677,18 +1788,18 @@ export class PrintLayers {
                     this.lastHomeDrawKey = "";
                 }
             }
-            const canvas = this.live[homeCount] ?? document.createElement("canvas");
-            if (!this.live[homeCount]) {
-                this.live.push(canvas);
-                canvas.dataset.printLive = "";
-                if (document.documentElement.hasAttribute("data-vt-preparing")) canvas.dataset.inkInstant = "1";
-                this.host.append(canvas);
-            }
-            const position = fixed ? new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height) : rect;
-            place(canvas, position, d, fixed);
+            const existingHome = this.live[homeCount];
+            const isNewHome = !existingHome;
+            const canvas = existingHome ?? document.createElement("canvas");
+            const position = fixed ? new DOMRect(rect.x - view.scrollX, rect.y - view.scrollY, rect.width, rect.height) : rect;
             const r = video?.radius ?? 0;
-            canvas.style.borderRadius = r ? `${r}px` : "";
-            canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
+            if (isNewHome) {
+                canvas.dataset.printLive = "";
+                if (preparing) canvas.dataset.inkInstant = "1";
+                place(canvas, position, d, fixed);
+                canvas.style.borderRadius = r ? `${r}px` : "";
+                canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
+            }
             const ok = this.gpu.draw({
                 layers: regionInputs,
                 rect, dpr: d, video, glass: fixed ? glass : undefined,
@@ -1696,28 +1807,74 @@ export class PrintLayers {
                 backdropKey: fixed && i === fullVideo ? backdropKey : undefined,
             }, canvas);
             allOk = allOk && ok;
+            if (isNewHome) {
+                if (ok) {
+                    this.live.push(canvas);
+                    toAppend.push(canvas);
+                } else {
+                    canvas.width = 0;
+                    canvas.height = 0;
+                    continue;
+                }
+            } else {
+                toPlace.push({ canvas, rect: position, fixed, radius: r });
+            }
             stats.livePrinted++;
             this.videoFrames++;
             homeCount++;
         }
-        if (fullVideo < 0) this.lastHomeDrawKey = "";
-        while (this.live.length > homeCount) {
-            const removed = this.live.pop()!;
-            removed.width = 0;
-            removed.height = 0;
-            removed.remove();
+
+        // Pass 3: Single batched DOM commit after all reads and WebGL draws.
+        for (const source of dropPosterSources) this.dropPoster(source);
+        for (const source of dropCaseSources) {
+            if (!playingCaseVideos.has(source)) this.dropLiveCaseCanvas(source);
         }
+        for (const canvas of toRemove) this.removeCanvas(canvas);
+        for (const p of posterKeepPlaces) {
+            place(p.canvas, p.rect, RASTER);
+            const current = this.posters.get(p.source);
+            if (current) current.placeSig = p.placeSig;
+        }
+        for (const p of posterCommits) {
+            this.posters.set(p.source, { canvas: p.canvas, src: p.src, time: p.time, placeSig: p.placeSig });
+        }
+        for (const c of caseCanvasCommits) {
+            this.liveCanvasByVideo.set(c.source, {
+                canvas: c.canvas,
+                key: c.key,
+                placeSig: c.placeSig,
+                radius: c.radius,
+                fastAlpha: c.fastAlpha,
+            });
+        }
+        for (const p of toPlace) {
+            place(p.canvas, p.rect, d, p.fixed);
+            const r = p.radius ?? 0;
+            p.canvas.style.borderRadius = r ? `${r}px` : "";
+            p.canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
+        }
+        if (toAppend.length) this.host.append(...toAppend);
+        if (fullVideo < 0) this.lastHomeDrawKey = "";
+        while (this.live.length > homeCount) this.removeCanvas(this.live.pop()!);
         for (const source of Array.from(this.liveCanvasByVideo.keys())) {
             if (!playingCaseVideos.has(source)) this.dropLiveCaseCanvas(source);
         }
+        for (const source of toMarkInk) {
+            if (!source.hasAttribute("data-video-ink")) source.toggleAttribute("data-video-ink", true);
+            this.liveVideos.add(source);
+        }
+        for (const source of toClearInk) this.clearVideoInk(source);
         for (const source of this.liveVideos) {
-            if (!playingCaseVideos.has(source) && !this.posters.has(source)) {
+            if (!playingCaseVideos.has(source) && !this.posters.has(source) && !nextPosters.has(source)) {
                 this.clearVideoInk(source);
             }
         }
+        for (const decoder of toReleaseVideo) this.gpu.releaseVideo(decoder);
         if (!this.disposed) {
             const videoReady = fullVideo >= 0 && allOk;
-            this.host.toggleAttribute("data-video-ready", videoReady);
+            if (this.host.hasAttribute("data-video-ready") !== videoReady) {
+                this.host.toggleAttribute("data-video-ready", videoReady);
+            }
             if (videoReady) this.notifyReady();
         }
     }
@@ -1742,6 +1899,7 @@ export class PrintLayers {
         this.lastHomeDrawKey = "";
         this.lastHomeGlassKey = "";
         this.bakedPlateImages.clear();
+        this.bakedPlateWaiters.clear();
 
         for (const [el, entry] of this.inkEntries) {
             this.resetInkEntry(el, entry, true);
@@ -1769,7 +1927,6 @@ export class PrintLayers {
         for (const source of Array.from(this.posters.keys())) this.dropPoster(source);
         for (const plane of this.videos.values()) plane.dispose();
         this.videos.clear();
-        this.visibleVideos.clear();
         this.dirtyVideos.clear();
         this.homeVideos.clear();
         this.caseVideoBounds.clear();

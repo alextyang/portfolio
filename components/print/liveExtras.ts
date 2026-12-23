@@ -208,7 +208,7 @@ class SvgPrinter {
     private count = 0;
     private disposed = false;
 
-    constructor(private gpu: Printer, private host: HTMLElement) {}
+    constructor(private gpu: Printer, private host: HTMLElement, private onReady?: () => void) {}
 
     get metrics() { return this.entries.size; }
     get draws() { return this.count; }
@@ -239,8 +239,10 @@ class SvgPrinter {
                 this.queue.add(svg);
             }
         }
+        const sx = scrollX;
+        const sy = scrollY;
         for (const p of positions) {
-            this.applyPosition(p.entry.img, p.rect, p.opacity, p.transform);
+            this.applyPosition(p.entry.img, p.rect, p.opacity, p.transform, sx, sy);
         }
         for (const [svg, entry] of this.entries) {
             if (!active.has(svg) || !svg.isConnected) {
@@ -254,25 +256,33 @@ class SvgPrinter {
         for (const svg of this.queue) {
             if (!active.has(svg) || !svg.isConnected) this.queue.delete(svg);
         }
+        for (const [key, waiters] of this.waitersByKey) {
+            for (const svg of waiters) {
+                if (!active.has(svg) || !svg.isConnected) waiters.delete(svg);
+            }
+            if (!waiters.size && !this.pending.has(key)) this.waitersByKey.delete(key);
+        }
     }
 
     step(deadlineMs: number, inViewOnly = false): boolean {
         if (!this.queue.size) return false;
-        const candidates: Array<{ svg: SVGSVGElement; rect: DOMRect; dist: number }> = [];
+        const candidates: Array<{ svg: SVGSVGElement; dist: number }> = [];
         for (const svg of this.queue) {
             if (!svg.isConnected) {
                 this.queue.delete(svg);
                 continue;
             }
-            const rect = this.unrotatedRect(svg).rect;
-            const dist = distanceFromViewport(rect);
-            if (!inViewOnly || dist < 0) candidates.push({ svg, rect, dist });
+            // Match hasInViewQueued/Pending visibility check (raw client rect)
+            // so rotated SVGs never spin on the viewport boundary.
+            const dist = distanceFromViewport(svg.getBoundingClientRect());
+            if (!inViewOnly || dist < 0) candidates.push({ svg, dist });
         }
         candidates.sort((a, b) => a.dist - b.dist);
         let didWork = false;
-        for (const { svg, rect } of candidates) {
+        for (const { svg } of candidates) {
             if (didWork && !inViewOnly && performance.now() >= deadlineMs) break;
             if (!this.queue.delete(svg)) continue;
+            const rect = this.unrotatedRect(svg).rect;
             if (rect.width >= 2 && rect.height >= 2) {
                 this.ensure(svg, rect);
                 didWork = true;
@@ -391,6 +401,8 @@ class SvgPrinter {
     }
 
     syncPositions(forceAll = false, scrollOnly = false) {
+        const sx = scrollX;
+        const sy = scrollY;
         const updates: Array<{
             img: HTMLImageElement;
             visible: boolean;
@@ -415,8 +427,8 @@ class SvgPrinter {
             updates.push({
                 img: entry.img,
                 visible: true,
-                left: rect.left + scrollX - GUTTER,
-                top: rect.top + scrollY - GUTTER,
+                left: rect.left + sx - GUTTER,
+                top: rect.top + sy - GUTTER,
                 width: rect.width + GUTTER * 2,
                 height: rect.height + GUTTER * 2,
                 opacity: String(op),
@@ -428,8 +440,13 @@ class SvgPrinter {
                 setStyleIfChanged(u.img.style, "display", "none");
                 continue;
             }
-            this.applyPosition(u.img, new DOMRect(u.left + GUTTER, u.top + GUTTER, u.width - GUTTER * 2, u.height - GUTTER * 2),
-                Number(u.opacity), u.transform);
+            setStyleIfChanged(u.img.style, "display", "block");
+            setStyleIfChanged(u.img.style, "left", `${u.left}px`);
+            setStyleIfChanged(u.img.style, "top", `${u.top}px`);
+            setStyleIfChanged(u.img.style, "width", `${u.width}px`);
+            setStyleIfChanged(u.img.style, "height", `${u.height}px`);
+            setStyleIfChanged(u.img.style, "opacity", u.opacity);
+            setStyleIfChanged(u.img.style, "transform", u.transform);
         }
     }
 
@@ -520,11 +537,15 @@ class SvgPrinter {
 
         const svgMarkup = new XMLSerializer().serializeToString(clone);
         const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+        const settle = (notify: boolean) => {
+            this.pending.delete(key);
+            this.waitersByKey.delete(key);
+            if (notify && !this.disposed) this.onReady?.();
+        };
         const srcImg = new Image();
         srcImg.onload = () => {
             if (this.disposed) {
-                this.pending.delete(key);
-                this.waitersByKey.delete(key);
+                settle(false);
                 return;
             }
             const outW = w + GUTTER * 2;
@@ -534,8 +555,7 @@ class SvgPrinter {
             srcCanvas.height = Math.max(1, Math.round(outH * RASTER));
             const ctx = srcCanvas.getContext("2d");
             if (!ctx) {
-                this.pending.delete(key);
-                this.waitersByKey.delete(key);
+                settle(true);
                 return;
             }
             ctx.scale(RASTER, RASTER);
@@ -557,22 +577,20 @@ class SvgPrinter {
             if (!ok) {
                 outCanvas.width = 0;
                 outCanvas.height = 0;
-                this.pending.delete(key);
-                this.waitersByKey.delete(key);
+                settle(true);
                 return;
             }
             this.count++;
             encodeCanvas(outCanvas, url => {
-                this.pending.delete(key);
-                const waiting = this.waitersByKey.get(key);
-                this.waitersByKey.delete(key);
                 if (!url || this.disposed) {
                     if (url) revokeIfBlob(url);
+                    settle(!this.disposed);
                     return;
                 }
                 afterImageReady(url, () => {
                     if (this.disposed) {
                         revokeIfBlob(url);
+                        settle(false);
                         return;
                     }
                     if (this.cache.size >= MAX_SVG_CACHE && !this.cache.has(key)) {
@@ -586,38 +604,46 @@ class SvgPrinter {
                         }
                     }
                     this.cache.set(key, url);
-                    if (!waiting) return;
-                    for (const el of waiting) {
-                        if (!el.isConnected || this.entries.get(el)?.key === key) continue;
-                        if (el.closest(SKIP_ROOT) || el.closest("[data-ink], [data-live-ink]")) continue;
-                        if (!isActuallyVisible(el, el.dataset.liveSvgReady === "1")) continue;
-                        const match = this.sampleTone(el, () => {
-                            const s = getComputedStyle(el);
-                            const r = this.unrotatedRect(el, s).rect;
-                            const ew = Math.round(r.width * RASTER) / RASTER;
-                            const eh = Math.round(r.height * RASTER) / RASTER;
-                            const eop = this.readSvgOpacity(el);
-                            const ekey = this.svgKey(el, ew, eh, s.color, s.stroke, s.strokeWidth,
-                                s.strokeLinecap, s.strokeLinejoin, s.fill, eop.inkOpacity);
-                            return { r, ew, eh, color: s.color, tf: s.transform === "none" ? "" : s.transform, eop, ekey };
-                        });
-                        if (match.ekey === key) {
-                            this.mount(el, key, url, match.r, match.eop.ancestorOpacity, match.eop.bakeWrapper,
-                                match.ew, match.eh, el.innerHTML, match.color, match.tf);
+                    const waiting = this.waitersByKey.get(key);
+                    if (waiting) {
+                        const sx = scrollX;
+                        const sy = scrollY;
+                        for (const el of waiting) {
+                            if (!el.isConnected || this.entries.get(el)?.key === key) continue;
+                            if (el.closest(SKIP_ROOT) || el.closest("[data-ink], [data-live-ink]")) continue;
+                            if (!isActuallyVisible(el, el.dataset.liveSvgReady === "1")) continue;
+                            const match = this.sampleTone(el, () => {
+                                const s = getComputedStyle(el);
+                                const r = this.unrotatedRect(el, s).rect;
+                                const ew = Math.round(r.width * RASTER) / RASTER;
+                                const eh = Math.round(r.height * RASTER) / RASTER;
+                                const eop = this.readSvgOpacity(el);
+                                const ekey = this.svgKey(el, ew, eh, s.color, s.stroke, s.strokeWidth,
+                                    s.strokeLinecap, s.strokeLinejoin, s.fill, eop.inkOpacity);
+                                return { r, ew, eh, color: s.color, tf: s.transform === "none" ? "" : s.transform, eop, ekey };
+                            });
+                            if (match.ekey === key) {
+                                this.mount(el, key, url, match.r, match.eop.ancestorOpacity, match.eop.bakeWrapper,
+                                    match.ew, match.eh, el.innerHTML, match.color, match.tf, sx, sy);
+                            }
                         }
                     }
-                }, () => revokeIfBlob(url));
+                    settle(true);
+                }, () => {
+                    revokeIfBlob(url);
+                    settle(!this.disposed);
+                });
             });
         };
         srcImg.onerror = () => {
-            this.pending.delete(key);
-            this.waitersByKey.delete(key);
+            settle(!this.disposed);
         };
         srcImg.src = svgUrl;
     }
 
     private mount(svg: SVGSVGElement, key: string, url: string, rect: DOMRect, ancestorOpacity: number,
-        bakeWrapper: boolean, w: number, h: number, html: string, color: string, transform: string) {
+        bakeWrapper: boolean, w: number, h: number, html: string, color: string, transform: string,
+        sx = scrollX, sy = scrollY) {
         let entry = this.entries.get(svg);
         if (!entry) {
             const img = document.createElement("img");
@@ -652,13 +678,14 @@ class SvgPrinter {
             entry.bakeWrapper = bakeWrapper;
         }
         svg.dataset.liveSvgReady = "1";
-        this.applyPosition(entry.img, rect, ancestorOpacity, transform);
+        this.applyPosition(entry.img, rect, ancestorOpacity, transform, sx, sy);
     }
 
-    private applyPosition(img: HTMLImageElement, rect: DOMRect, ancestorOpacity: number, transform: string) {
+    private applyPosition(img: HTMLImageElement, rect: DOMRect, ancestorOpacity: number, transform: string,
+        sx = scrollX, sy = scrollY) {
         setStyleIfChanged(img.style, "display", "block");
-        setStyleIfChanged(img.style, "left", `${rect.left + scrollX - GUTTER}px`);
-        setStyleIfChanged(img.style, "top", `${rect.top + scrollY - GUTTER}px`);
+        setStyleIfChanged(img.style, "left", `${rect.left + sx - GUTTER}px`);
+        setStyleIfChanged(img.style, "top", `${rect.top + sy - GUTTER}px`);
         setStyleIfChanged(img.style, "width", `${rect.width + GUTTER * 2}px`);
         setStyleIfChanged(img.style, "height", `${rect.height + GUTTER * 2}px`);
         setStyleIfChanged(img.style, "opacity", String(ancestorOpacity));
@@ -1217,7 +1244,7 @@ class FlipPrinter {
     private count = 0;
     private disposed = false;
 
-    constructor(private gpu: Printer, private host: HTMLElement) {}
+    constructor(private gpu: Printer, private host: HTMLElement, private onReady?: () => void) {}
 
     get metrics() { return { boards: this.entries.size, maxMs: +this.maxMs.toFixed(2), draws: this.count }; }
     get pendingCount() { return this.queue.size; }
@@ -1294,14 +1321,18 @@ class FlipPrinter {
             this.rafId = 0;
             if (this.disposed) return;
             let anyAnimating = false;
+            let drained = false;
             const boards = this.entries.size > 0
                 ? new Set<HTMLElement>([...this.entries.keys(), ...this.queue])
                 : document.querySelectorAll<HTMLElement>(".rf-flip");
             for (const board of boards) {
                 if (!board.isConnected || board.closest(SKIP_ROOT) || !isActuallyVisible(board)) continue;
-                this.queue.delete(board);
+                if (this.queue.delete(board)) drained = true;
+                const hadReady = board.dataset.liveFlipReady === "1";
                 if (this.renderBoard(board)) anyAnimating = true;
+                if (!hadReady && board.dataset.liveFlipReady === "1") drained = true;
             }
+            if (drained) this.onReady?.();
             if (anyAnimating) this.ensureLoop();
         });
     }
@@ -1503,11 +1534,11 @@ export class LiveExtras {
     private railRaf = 0;
     private readonly dirtyRails = new Set<HTMLElement>();
 
-    constructor(gpu: Printer, host: HTMLElement) {
-        this.svgs = new SvgPrinter(gpu, host);
+    constructor(gpu: Printer, host: HTMLElement, onReady?: () => void) {
+        this.svgs = new SvgPrinter(gpu, host, onReady);
         this.frames = new FramePrinter(gpu, host);
         this.rails = new RailPrinter(gpu, host);
-        this.flips = new FlipPrinter(gpu, host);
+        this.flips = new FlipPrinter(gpu, host, onReady);
     }
 
     metrics() {
@@ -1656,6 +1687,8 @@ export function autoTagLiveInk(host: HTMLElement) {
         const el = node.parentElement;
         if (!el || checked.has(el) || host.contains(el)) continue;
         checked.add(el);
+        // Re-check ancestors in case an enclosing element was tagged earlier in this walk.
+        if (el.closest(AUTO_INK_SKIP)) continue;
         if (!isVisible(el)) continue;
         el.dataset.liveInk = "1";
         tagged.push(el);
