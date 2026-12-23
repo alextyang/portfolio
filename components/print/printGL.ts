@@ -332,7 +332,7 @@ export class PrintGL {
         gl.disable(gl.SCISSOR_TEST);
     }
 
-    private riso(source: Layer, media: MediaBox, crop: DOMRect, d: number, outW: number, outH: number) {
+    private riso(source: Layer, media: MediaBox, crop: DOMRect, d: number, outW: number, outH: number, colourMix = 0) {
         const { gl } = this;
         const [, , , live, baked] = this.passes;
         const ink = media.baked ? baked : live;
@@ -349,6 +349,7 @@ export class PrintGL {
             gl.uniform4f(uniform("uSource"), r.x * d, r.y * d, r.width * d, r.height * d);
             gl.uniform4f(uniform("uBox"), box.x * d, box.y * d, box.width * d, box.height * d);
             gl.uniform1f(uniform("uTone"), media.tone ?? 0);
+            gl.uniform1f(uniform("uColourMix"), colourMix);
         };
         if (media.baked) {
             // Already covered: one texture read and the same paper stage.
@@ -452,9 +453,9 @@ export class PrintGL {
     // to the band or dirty box. Six extra texels cover the unsharp mask,
     // reconstruction and warp on each side of every crop.
     draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement | null,
-        { x = 0, y = 0, figures, video, foreground = false, atom = false, pool = false, hole, mirrorKey }: {
+        { x = 0, y = 0, figures, video, foreground = false, atom = false, pool = false, hole, mirrorKey, colourMix = 0 }: {
             x?: number; y?: number; foreground?: boolean; atom?: boolean; pool?: boolean;
-            figures?: MediaBox[]; video?: MediaBox; hole?: DOMRect; mirrorKey?: string;
+            figures?: MediaBox[]; video?: MediaBox; hole?: DOMRect; mirrorKey?: string; colourMix?: number;
         } = {}) {
         const { gl } = this;
         const [compose, screen, paper] = this.passes;
@@ -504,7 +505,7 @@ export class PrintGL {
             gl.clearColor(0, 0, 0, 0);
             gl.clear(gl.COLOR_BUFFER_BIT);
             gl.disable(gl.SCISSOR_TEST);
-            this.riso(layers[0], video, rect, dpr, width, height);
+            this.riso(layers[0], video, rect, dpr, width, height, colourMix);
             if (canvas) {
                 const ctx = canvas.getContext("2d", { alpha: true })!;
                 ctx.clearRect(x, y, width, height);
@@ -519,6 +520,7 @@ export class PrintGL {
         const left = ox / dpr, top = oy / dpr;
         const w = gw / dpr, h = gh / dpr;
         const target = this.getTargets(gw, gh, atom && !pool);
+        const standaloneVideo = !!video && !figures?.length && !foreground && !atom && !hole;
         const reuseMirror = !atom && !video && !figures?.length && !foreground &&
             mirrorKey !== undefined && target.mirrorKey === mirrorKey;
 
@@ -533,6 +535,25 @@ export class PrintGL {
             this.compose(layers, left, top, w, h, dpr);
             gl.disable(gl.BLEND);
             target.mirrorKey = (!atom && !video && !figures?.length && !foreground) ? mirrorKey : undefined;
+        }
+
+        // Case videos cover their whole rounded box via riso(); clearing the
+        // target avoids opaque corner rings or stale pixels on reused canvases.
+        if (standaloneVideo) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, width, height);
+            gl.enable(gl.SCISSOR_TEST);
+            gl.scissor(0, 0, width, height);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.disable(gl.SCISSOR_TEST);
+            this.riso({ texture: target.mirror, rect: new DOMRect(left, top, w, h) }, video, rect, dpr, width, height, colourMix);
+            if (canvas) {
+                const ctx = canvas.getContext("2d", { alpha: true })!;
+                ctx.clearRect(x, y, width, height);
+                ctx.drawImage(gl.canvas, 0, gl.canvas.height - height, width, height, x, y, width, height);
+            }
+            return 0;
         }
 
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.plate, 0);
@@ -552,7 +573,7 @@ export class PrintGL {
         const crop = [-margin / width, -margin / height, gw / width, gh / height];
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, width, height);
-        if (hole) {
+        if (hole || video) {
             gl.enable(gl.SCISSOR_TEST);
             gl.scissor(0, 0, width, height);
             gl.clearColor(0, 0, 0, 0);
@@ -581,13 +602,14 @@ export class PrintGL {
         // keep sampling the 1:1 composite, including the video crop.
         let uploaded = 0;
         for (const figure of figures ?? []) if (!figure.native) uploaded += this.riso(layers[0], figure, rect, dpr, width, height);
-        if (video) this.riso({ texture: target.mirror, rect: new DOMRect(left, top, w, h) }, video, rect, dpr, width, height);
+        if (video) this.riso({ texture: target.mirror, rect: new DOMRect(left, top, w, h) }, video, rect, dpr, width, height, colourMix);
 
         // GPU canvas-to-canvas copy, before the WebGL drawing buffer is
         // discarded. No readPixels, encoding or async bitmap lifetime/races.
         if (canvas) {
-            const ctx = canvas.getContext("2d", { alpha: foreground || atom })!;
-            if (foreground || atom) ctx.clearRect(x, y, width, height);
+            const needsAlpha = foreground || atom || !!video;
+            const ctx = canvas.getContext("2d", { alpha: needsAlpha })!;
+            if (needsAlpha) ctx.clearRect(x, y, width, height);
             ctx.drawImage(gl.canvas, 0, gl.canvas.height - height, width, height, x, y, width, height);
         }
         return uploaded;

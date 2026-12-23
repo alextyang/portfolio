@@ -21,6 +21,7 @@ const float uThresh = 0.42;
 const float uPitch = 5.0;
 uniform float uSeed;
 uniform float uTone;       // 0: already toned (or video), 1: paper, 2: reverse
+uniform float uColourMix;  // 0: ink only, 0..1: blend raw video colour from the same frame
 uniform vec3  uInk;       // linear ink transmittance relative to paper
 uniform vec3  uPaper;     // linear paper colour
 
@@ -158,9 +159,16 @@ void main() {
     vec2 g = p / 1.5 + uSeed * 31.7;
     float gain = paperGrain(g, floor(p / 0.5), fbm(g * 0.07));
 #endif
-    vec3 col = uPaper * mix(1.0, gain, 0.75);
+    vec3 paper = uPaper * mix(1.0, gain, 0.75);
+    vec3 col = paper;
     if (coverage > 0.0) col *= pow(uInk, vec3(coverage));
-    gl_FragColor = vec4(encode(col) * cornerAlpha, cornerAlpha);
+    vec3 printed = encode(col);
+    if (uColourMix > 0.0) {
+        vec4 rawSample = texture2D(uSrc, (p - uSource.xy) / uSource.zw);
+        vec3 raw = clamp(rawSample.rgb + (1.0 - rawSample.a), 0.0, 1.0);
+        printed = mix(printed, raw * encode(paper), uColourMix);
+    }
+    gl_FragColor = vec4(printed * cornerAlpha, cornerAlpha);
 #endif
 }
 `;

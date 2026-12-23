@@ -26,9 +26,11 @@ export function presentationVideo(original: HTMLVideoElement, url: string,
         if (!valid(video)) return fail();
         if (source.paused || source.seeking) video.pause();
         if (source.seeking || video.seeking) return;
-        const target = Math.min(source.currentTime, video.duration);
+        const target = Number.isFinite(video.duration) ? Math.min(source.currentTime, video.duration) : source.currentTime;
         const drift = target - video.currentTime;
-        const jump = !started || source.paused || event.target === source && event.type === "seeked" ||
+        const loopWrap = Number.isFinite(video.duration) && video.duration > 0 && Math.abs(drift) > video.duration * 0.5;
+        const sourceSeeked = (event.target === source || event.target === original) && event.type === "seeked";
+        const jump = !started || source.paused || sourceSeeked || loopWrap ||
             (Math.abs(drift) > 1 && performance.now() - lastSeek > 4000);
         started = true;
         if (jump && Math.abs(drift) > 0.02) {
