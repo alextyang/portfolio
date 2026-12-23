@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { usePagePrintRenderer } from "../print/printMode";
 import genrePoster from "./genre-poster.png";
 import { type PosterGlyphTextureSource, usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
 
@@ -12,6 +13,12 @@ export function GenreProjectPoster() {
     const [isPointerHovered, setIsPointerHovered] = useState(false);
     const [isViewportCentered, setIsViewportCentered] = useState(false);
     const posterGlyphRegistry = usePosterGlyphRegistry();
+    const printRenderer = usePagePrintRenderer();
+    const printGlobeMode =
+        process.env.NEXT_PUBLIC_BAKE_PRINT !== "1" &&
+        (printRenderer === "hardware" || printRenderer === "software")
+            ? printRenderer
+            : null;
     const glyphActive = !!posterGlyphRegistry?.active;
     const glyphReady = usePosterGlyphReady(POSTER_ID) && glyphActive;
     const isHovered = glyphActive && (isPointerHovered || isViewportCentered);
@@ -178,6 +185,15 @@ export function GenreProjectPoster() {
                         className={`block h-full w-full ${glyphReady ? "opacity-0" : ""}`}
                     />
                 </div>
+                {printGlobeMode && (
+                    <div
+                        data-genre-print-mode={printGlobeMode}
+                        aria-hidden="true"
+                        className="genre-print-layer"
+                    >
+                        <canvas data-genre-print-canvas="" />
+                    </div>
+                )}
             </div>
             <div data-ink="genre-caption" className="relative z-[2]">
                 <h3 className="mt-0! [html[data-print]_&]:mt-8!">The Genre Project</h3>

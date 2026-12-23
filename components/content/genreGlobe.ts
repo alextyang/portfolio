@@ -27,9 +27,26 @@ const MAX_DT_SEC = 0.25;
 
 const BG_COLOR = "#ffffff";
 const LINE_COLOR = "#151514";
+const PLATE_LINE_COLOR = "#000000";
 const SPOKE_WIDTH = 4;
 const PILL_HEIGHT = 60;
 const PILL_GAP = 2;
+
+export type GenreGlobeTone = "color" | "plate-gray";
+
+// Match plate.ts luminance + chroma density curve so the zero-WebGL software
+// halftone tiles screen colored pills at the same density as PrintGL.
+function plateEquivalentGray(hex: string): string {
+    const r = Number.parseInt(hex.slice(1, 3), 16) / 255;
+    const g = Number.parseInt(hex.slice(3, 5), 16) / 255;
+    const b = Number.parseInt(hex.slice(5, 7), 16) / 255;
+    const sourceLum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    const lightness = Math.pow(sourceLum, 1 / 1.15);
+    const density = Math.min(1, Math.max(0, (1 - lightness) + 0.5 * chroma * lightness));
+    const vEq = Math.round(Math.pow(1 - density, 1.15) * 255);
+    return `rgb(${vEq}, ${vEq}, ${vEq})`;
+}
 
 // Stationary pill geometry matching components/content/genre-poster.png (1200x630 space).
 const PILLS = [
@@ -109,7 +126,7 @@ const projection = geoOrthographic()
 
 const svgPath = geoPath(projection);
 
-export function buildGenreGlobeSvg(lonDeg: number): string {
+export function buildGenreGlobeSvg(lonDeg: number, lineColor = LINE_COLOR): string {
     projection.rotate([lonDeg, GLOBE_TILT, 0]);
     const graticuleD = svgPath(GRATICULE) ?? "";
     const landD = svgPath(getLandFeature()) ?? "";
@@ -117,9 +134,9 @@ export function buildGenreGlobeSvg(lonDeg: number): string {
     return (
         `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${GLOBE_SVG_SIZE} ${GLOBE_SVG_SIZE}" width="${GLOBE_SVG_SIZE}" height="${GLOBE_SVG_SIZE}">` +
         `<circle cx="${GLOBE_SVG_HALF}" cy="${GLOBE_SVG_HALF}" r="${GLOBE_RADIUS}" fill="${BG_COLOR}"/>` +
-        `<path d="${graticuleD}" fill="none" stroke="${LINE_COLOR}" stroke-width="${GLOBE_STROKE_WIDTH}"/>` +
-        `<path d="${landD}" fill="${BG_COLOR}" stroke="${LINE_COLOR}" stroke-width="${GLOBE_STROKE_WIDTH}" stroke-linejoin="round"/>` +
-        `<circle cx="${GLOBE_SVG_HALF}" cy="${GLOBE_SVG_HALF}" r="${GLOBE_RADIUS}" fill="none" stroke="${LINE_COLOR}" stroke-width="${GLOBE_RIM_WIDTH}"/>` +
+        `<path d="${graticuleD}" fill="none" stroke="${lineColor}" stroke-width="${GLOBE_STROKE_WIDTH}"/>` +
+        `<path d="${landD}" fill="${BG_COLOR}" stroke="${lineColor}" stroke-width="${GLOBE_STROKE_WIDTH}" stroke-linejoin="round"/>` +
+        `<circle cx="${GLOBE_SVG_HALF}" cy="${GLOBE_SVG_HALF}" r="${GLOBE_RADIUS}" fill="none" stroke="${lineColor}" stroke-width="${GLOBE_RIM_WIDTH}"/>` +
         `</svg>`
     );
 }
@@ -139,11 +156,12 @@ function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
     ctx.closePath();
 }
 
-function drawStaticPosterLayer(ctx: CanvasRenderingContext2D) {
+function drawStaticPosterLayer(ctx: CanvasRenderingContext2D, tone: GenreGlobeTone = "color") {
+    const lineColor = tone === "plate-gray" ? PLATE_LINE_COLOR : LINE_COLOR;
     ctx.fillStyle = BG_COLOR;
     ctx.fillRect(0, 0, POSTER_WIDTH, POSTER_HEIGHT);
 
-    ctx.strokeStyle = LINE_COLOR;
+    ctx.strokeStyle = lineColor;
     ctx.lineWidth = SPOKE_WIDTH;
     ctx.lineCap = "butt";
     ctx.beginPath();
@@ -168,7 +186,7 @@ function drawStaticPosterLayer(ctx: CanvasRenderingContext2D) {
     }
 
     for (const pill of PILLS) {
-        ctx.fillStyle = pill.color;
+        ctx.fillStyle = tone === "plate-gray" ? plateEquivalentGray(pill.color) : pill.color;
         traceRoundedRect(
             ctx,
             pill.cx - pill.pw / 2,
@@ -181,13 +199,40 @@ function drawStaticPosterLayer(ctx: CanvasRenderingContext2D) {
     }
 }
 
+export type GenreGlobeFrameMeta = {
+    lon: number;
+    version: number;
+    isFirstFrame: boolean;
+};
+
+export type GenreGlobeFrameController = {
+    attachElement: (el: Element | null) => void;
+    dispose: () => void;
+};
+
 export type GenreGlobeController = {
     source: PosterGlyphTextureSource;
     attachElement: (el: Element | null) => void;
     dispose: () => void;
 };
 
-export function createGenreGlobeController(): GenreGlobeController | null {
+type RunnerOptions = {
+    tone: GenreGlobeTone;
+    autoAdvance: boolean;
+    onFrame: (canvas: HTMLCanvasElement, meta: GenreGlobeFrameMeta) => void;
+    onWake?: () => void;
+    canAdvance?: () => boolean;
+    onDispose?: () => void;
+};
+
+function createGenreGlobeRunner({
+    tone,
+    autoAdvance,
+    onFrame,
+    onWake,
+    canAdvance,
+    onDispose,
+}: RunnerOptions) {
     if (typeof document === "undefined" || typeof window === "undefined") return null;
 
     const staticCanvas = document.createElement("canvas");
@@ -207,17 +252,11 @@ export function createGenreGlobeController(): GenreGlobeController | null {
         return null;
     }
 
-    // Draw stationary spokes and pills once; animated frames composite only the 420x420 SVG globe.
-    drawStaticPosterLayer(staticCtx);
-    ctx.drawImage(staticCanvas, 0, 0);
+    const lineColor = tone === "plate-gray" ? PLATE_LINE_COLOR : LINE_COLOR;
 
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.generateMipmaps = false;
-    texture.wrapS = THREE.ClampToEdgeWrapping;
-    texture.wrapT = THREE.ClampToEdgeWrapping;
+    // Draw stationary spokes and pills once; animated frames composite only the 420x420 SVG globe.
+    drawStaticPosterLayer(staticCtx, tone);
+    ctx.drawImage(staticCanvas, 0, 0);
 
     let lon = INITIAL_LON;
     let version = 0;
@@ -237,7 +276,6 @@ export function createGenreGlobeController(): GenreGlobeController | null {
     const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let reducedMotion = reducedMotionQuery.matches;
 
-    const wakeListeners = new Set<() => void>();
     let intersectionObserver: IntersectionObserver | null = null;
 
     const clearTimer = () => {
@@ -262,11 +300,7 @@ export function createGenreGlobeController(): GenreGlobeController | null {
     };
 
     const canSpin = () =>
-        !disposed && isElementVisible && isDocumentVisible && !reducedMotion && wakeListeners.size > 0;
-
-    const notifyWake = () => {
-        for (const wake of wakeListeners) wake();
-    };
+        !disposed && isElementVisible && isDocumentVisible && !reducedMotion && (canAdvance ? canAdvance() : true);
 
     const scheduleNext = () => {
         clearTimer();
@@ -284,7 +318,11 @@ export function createGenreGlobeController(): GenreGlobeController | null {
                 return;
             }
             if (decodeInFlight) return;
-            notifyWake();
+            if (autoAdvance) {
+                consumeFrame(performance.now());
+            } else {
+                onWake?.();
+            }
         }, delay);
     };
 
@@ -292,7 +330,7 @@ export function createGenreGlobeController(): GenreGlobeController | null {
         if (disposed || decodeInFlight) return;
         clearTimer();
 
-        const svg = buildGenreGlobeSvg(targetLon);
+        const svg = buildGenreGlobeSvg(targetLon, lineColor);
         const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const img = new Image();
@@ -327,12 +365,15 @@ export function createGenreGlobeController(): GenreGlobeController | null {
             ctx.drawImage(img, GLOBE_LEFT, GLOBE_TOP, GLOBE_SVG_SIZE, GLOBE_SVG_SIZE);
             releaseActiveDecode(false);
 
+            const isFirstFrame = !hasDecodedFirstFrame;
             lon = targetLon;
             hasDecodedFirstFrame = true;
-            texture.needsUpdate = true;
             version += 1;
+            if (autoAdvance && isFirstFrame && canSpin()) {
+                lastAdvanceMs = performance.now();
+            }
 
-            notifyWake();
+            onFrame(canvas, { lon, version, isFirstFrame });
             if (canSpin()) scheduleNext();
         };
 
@@ -357,9 +398,33 @@ export function createGenreGlobeController(): GenreGlobeController | null {
             return;
         }
         if (timerId === 0) {
-            if (!decodeInFlight) lastAdvanceMs = null;
+            if (!decodeInFlight) lastAdvanceMs = autoAdvance && hasDecodedFirstFrame ? performance.now() : null;
             scheduleNext();
         }
+    };
+
+    const consumeFrame = (now: number) => {
+        if (!canSpin()) {
+            clearTimer();
+            lastAdvanceMs = null;
+            return;
+        }
+        if (!hasDecodedFirstFrame) return;
+
+        if (lastAdvanceMs === null) {
+            lastAdvanceMs = now;
+            if (timerId === 0) scheduleNext();
+            return;
+        }
+
+        if (!decodeInFlight && now - lastDecodeStartMs >= FRAME_INTERVAL_MS - 1) {
+            const dt = Math.min(MAX_DT_SEC, Math.max(0, (now - lastAdvanceMs) / 1000));
+            const nextLon = dt > 0 ? (lon + SPIN_DEG_PER_SEC * dt) % 360 : lon;
+            lastAdvanceMs = now;
+            startDecode(nextLon, now);
+        }
+
+        if (timerId === 0) scheduleNext();
     };
 
     const handleVisibilityChange = () => {
@@ -377,47 +442,6 @@ export function createGenreGlobeController(): GenreGlobeController | null {
 
     // Load the initial real SVG frame immediately (including reduced motion); fallback PNG stays active until decoded.
     startDecode(INITIAL_LON, performance.now());
-
-    const source: PosterGlyphTextureSource = {
-        getTexture: () => (disposed || !hasDecodedFirstFrame ? null : texture),
-        getVersion: () => version,
-        subscribeWake: (wake: () => void) => {
-            if (disposed) return () => {};
-            wakeListeners.add(wake);
-            if (hasDecodedFirstFrame) {
-                texture.needsUpdate = true;
-                wake();
-            }
-            syncSpinState();
-            return () => {
-                wakeListeners.delete(wake);
-                syncSpinState();
-            };
-        },
-        onFrameConsumed: (now: number) => {
-            if (!canSpin()) {
-                clearTimer();
-                lastAdvanceMs = null;
-                return;
-            }
-            if (!hasDecodedFirstFrame) return;
-
-            if (lastAdvanceMs === null) {
-                lastAdvanceMs = now;
-                if (timerId === 0) scheduleNext();
-                return;
-            }
-
-            if (!decodeInFlight && now - lastDecodeStartMs >= FRAME_INTERVAL_MS - 1) {
-                const dt = Math.min(MAX_DT_SEC, Math.max(0, (now - lastAdvanceMs) / 1000));
-                const nextLon = dt > 0 ? (lon + SPIN_DEG_PER_SEC * dt) % 360 : lon;
-                lastAdvanceMs = now;
-                startDecode(nextLon, now);
-            }
-
-            if (timerId === 0) scheduleNext();
-        },
-    };
 
     const attachElement = (el: Element | null) => {
         if (intersectionObserver) {
@@ -461,13 +485,93 @@ export function createGenreGlobeController(): GenreGlobeController | null {
             intersectionObserver.disconnect();
             intersectionObserver = null;
         }
-        wakeListeners.clear();
-        texture.dispose();
+        onDispose?.();
         staticCanvas.width = 0;
         staticCanvas.height = 0;
         canvas.width = 0;
         canvas.height = 0;
     };
 
-    return { source, attachElement, dispose };
+    return {
+        canvas,
+        getVersion: () => version,
+        hasFirstFrame: () => hasDecodedFirstFrame,
+        isDisposed: () => disposed,
+        syncSpinState,
+        consumeFrame,
+        attachElement,
+        dispose,
+    };
+}
+
+export function createGenreGlobeFrameController(
+    onFrame: (canvas: HTMLCanvasElement, meta: GenreGlobeFrameMeta) => void,
+    options?: { tone?: GenreGlobeTone },
+): GenreGlobeFrameController | null {
+    const runner = createGenreGlobeRunner({
+        tone: options?.tone ?? "color",
+        autoAdvance: true,
+        onFrame,
+    });
+    if (!runner) return null;
+    return {
+        attachElement: runner.attachElement,
+        dispose: runner.dispose,
+    };
+}
+
+export function createGenreGlobeController(): GenreGlobeController | null {
+    if (typeof document === "undefined" || typeof window === "undefined") return null;
+
+    const wakeListeners = new Set<() => void>();
+    const notifyWake = () => {
+        for (const wake of wakeListeners) wake();
+    };
+
+    let texture: THREE.CanvasTexture | null = null;
+    const runner = createGenreGlobeRunner({
+        tone: "color",
+        autoAdvance: false,
+        onFrame: () => {
+            if (texture) texture.needsUpdate = true;
+            notifyWake();
+        },
+        onWake: notifyWake,
+        canAdvance: () => wakeListeners.size > 0,
+        onDispose: () => {
+            wakeListeners.clear();
+            texture?.dispose();
+            texture = null;
+        },
+    });
+    if (!runner) return null;
+
+    texture = new THREE.CanvasTexture(runner.canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
+    texture.wrapS = THREE.ClampToEdgeWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+
+    const source: PosterGlyphTextureSource = {
+        getTexture: () => (runner.isDisposed() || !runner.hasFirstFrame() ? null : texture),
+        getVersion: () => runner.getVersion(),
+        subscribeWake: (wake: () => void) => {
+            if (runner.isDisposed()) return () => {};
+            wakeListeners.add(wake);
+            if (runner.hasFirstFrame()) {
+                if (texture) texture.needsUpdate = true;
+                wake();
+            }
+            runner.syncSpinState();
+            return () => {
+                wakeListeners.delete(wake);
+                runner.syncSpinState();
+            };
+        },
+        onFrameConsumed: runner.consumeFrame,
+    };
+
+    return { source, attachElement: runner.attachElement, dispose: runner.dispose };
 }

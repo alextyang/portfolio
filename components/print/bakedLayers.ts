@@ -1,6 +1,7 @@
 import { NativeMedia } from "./nativeMedia";
 import { MediaColour } from "./mediaColour";
 import { PageMirror } from "./pageMirror";
+import { createSoftwareGenrePrintGlobe, type GenrePrintGlobeHandle } from "./genrePrintGlobe";
 import { positionRect } from "./videoPlane";
 
 // Zero-WebGL prebaked mode (?print=baked, ?print=cpu, ?print=proof).
@@ -17,6 +18,7 @@ export class BakedLayers {
     private rescan = true;
     private colour?: MediaColour;
     private readonly native: NativeMedia;
+    private genreGlobe: GenrePrintGlobeHandle | null = null;
 
     constructor(private wake: () => void, private host: HTMLElement) {
         this.native = new NativeMedia(host, wake, true);
@@ -54,6 +56,20 @@ export class BakedLayers {
     };
 
     private inspect() {
+        const genreEl = document.querySelector<HTMLElement>('[data-ink="genre-poster"]');
+        const genreCanvas = genreEl && !this.host.contains(genreEl)
+            ? genreEl.querySelector<HTMLCanvasElement>("[data-genre-print-canvas]")
+            : null;
+        if (!genreEl || !genreCanvas) {
+            this.genreGlobe?.dispose();
+            this.genreGlobe = null;
+        } else if (this.genreGlobe?.owns(genreEl, genreCanvas)) {
+            this.genreGlobe.sync();
+        } else {
+            this.genreGlobe?.dispose();
+            this.genreGlobe = createSoftwareGenrePrintGlobe(genreEl, genreCanvas);
+        }
+
         for (const el of document.querySelectorAll<HTMLImageElement | HTMLVideoElement>(
             ".case-image img[data-print-figure], .case-video video, [data-home-page] video")) {
             if (el.closest(".case-carousel-slide.is-inactive, .ink-parked")) {
@@ -137,6 +153,8 @@ export class BakedLayers {
     }
 
     dispose() {
+        this.genreGlobe?.dispose();
+        this.genreGlobe = null;
         this.colour?.dispose();
         this.visibility.disconnect();
         this.native.dispose();
