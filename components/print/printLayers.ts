@@ -20,9 +20,13 @@ const bakedRisoPlates: Record<string, { tone: string; widths: number[]; wide: bo
 
 type Region = { rect: DOMRect; fixed: boolean; video?: MediaBox; source?: HTMLVideoElement };
 
+type InkStateValue =
+    | { kind: "url"; url: string; shared?: boolean }
+    | { kind: "canvas" };
+
 type InkEntry = {
     generation: number;
-    states: Map<string, { url: string; shared?: boolean }>;
+    states: Map<string, InkStateValue>;
     origin: { x: number; y: number } | null;
     width: number;
     height: number;
@@ -36,6 +40,11 @@ type InkEntry = {
     blankRetries: number;
     failed?: boolean;
 };
+
+function directClockCanvas(el: HTMLElement): HTMLCanvasElement | null {
+    if (!el.matches(".case-video-time-plain")) return null;
+    return el.querySelector<HTMLCanvasElement>(":scope > canvas.case-video-time-live");
+}
 
 type StillEntry = {
     canvas: HTMLCanvasElement | null;
@@ -345,14 +354,16 @@ export class PrintLayers {
 
     private stashDisplayedForReplace(entry: InkEntry) {
         const displayed = entry.states.get(entry.activeState);
-        if (displayed) {
+        if (displayed?.kind === "url") {
             if (entry.staleDisplayed && !entry.staleDisplayed.shared && entry.staleDisplayed.url !== displayed.url) {
                 revokeIfBlob(entry.staleDisplayed.url);
             }
-            entry.staleDisplayed = displayed;
+            entry.staleDisplayed = { url: displayed.url, shared: displayed.shared };
         }
         for (const value of entry.states.values()) {
-            if (value !== displayed && value !== entry.staleDisplayed && !value.shared) revokeIfBlob(value.url);
+            if (value.kind === "url" && value !== displayed && value.url !== entry.staleDisplayed?.url && !value.shared) {
+                revokeIfBlob(value.url);
+            }
         }
         entry.states.clear();
         entry.generation++;
@@ -448,7 +459,7 @@ export class PrintLayers {
 
     private revokeStates(entry: InkEntry) {
         for (const state of entry.states.values()) {
-            if (!state.shared) revokeIfBlob(state.url);
+            if (state.kind === "url" && !state.shared) revokeIfBlob(state.url);
         }
         entry.states.clear();
     }
@@ -459,6 +470,11 @@ export class PrintLayers {
         if (entry.staleDisplayed) {
             if (!entry.staleDisplayed.shared) revokeIfBlob(entry.staleDisplayed.url);
             entry.staleDisplayed = undefined;
+        }
+        const directCanvas = directClockCanvas(el);
+        if (directCanvas) {
+            directCanvas.width = 0;
+            directCanvas.height = 0;
         }
         if (clearOrigin) entry.origin = null;
         entry.width = 0;
@@ -471,6 +487,7 @@ export class PrintLayers {
         entry.blankRetries = 0;
         entry.failed = false;
         delete el.dataset.inkReady;
+        delete el.dataset.inkCanvas;
         delete el.dataset.inkState;
         delete el.dataset.inkInstant;
         el.style.removeProperty("--live-ink");
@@ -824,10 +841,29 @@ export class PrintLayers {
         if (stillHasWork) this.scheduleSlice();
     }
 
+    private applyDirectCanvasState(el: HTMLElement, entry: InkEntry, state: string, instant = false) {
+        if ((instant || document.documentElement.hasAttribute("data-vt-preparing")) && !el.hasAttribute("data-ink-instant")) {
+            el.dataset.inkInstant = "1";
+        }
+        el.style.removeProperty("--live-ink");
+        el.dataset.inkCanvas = "1";
+        el.dataset.inkReady = "live";
+        if (state === "rest") delete el.dataset.inkState;
+        else el.dataset.inkState = state;
+        entry.activeState = state;
+        if (entry.staleDisplayed) {
+            const stale = entry.staleDisplayed;
+            entry.staleDisplayed = undefined;
+            if (!stale.shared) requestAnimationFrame(() => revokeIfBlob(stale.url));
+        }
+        this.notifyReady();
+    }
+
     private applyInkState(el: HTMLElement, entry: InkEntry, state: string, url: string) {
         if (document.documentElement.hasAttribute("data-vt-preparing") && !el.hasAttribute("data-ink-ready")) {
             el.dataset.inkInstant = "1";
         }
+        delete el.dataset.inkCanvas;
         el.style.setProperty("--live-ink", "url(" + url + ")");
         el.dataset.inkReady = "live";
         if (state === "rest") delete el.dataset.inkState;
@@ -902,7 +938,8 @@ export class PrintLayers {
                 restoreEdge();
                 entry.skip = (state !== "rest" && !entry.states.has("rest")) ? "hover" : null;
                 if (entry.activeState !== state || !el.hasAttribute("data-ink-ready")) {
-                    this.applyInkState(el, entry, state, cached.url);
+                    if (cached.kind === "canvas") this.applyDirectCanvasState(el, entry, state);
+                    else this.applyInkState(el, entry, state, cached.url);
                 }
                 this.settleInitial(el);
                 return;
@@ -963,7 +1000,7 @@ export class PrintLayers {
                 entry.content = content;
             }
             const isInitialApply = !this.initialDone && entry.initial && !entry.states.size;
-            entry.states.set(state, { url, shared: true });
+            entry.states.set(state, { kind: "url", url, shared: true });
             const apply = () => {
                 if (this.disposed || !el.isConnected) return;
                 if (entry.activeState === state) this.applyInkState(el, entry, state, url);
@@ -989,13 +1026,15 @@ export class PrintLayers {
 
         const origin = entry.origin;
         const token = entry.generation;
-        const inkCanvas = document.createElement("canvas");
+        const directCanvas = directClockCanvas(el);
+        const inkCanvas = directCanvas ?? document.createElement("canvas");
         let drawn = false;
-        const expectsImageInk = el.matches("[data-print-poster]") || !!el.querySelector("img");
+        const expectsImageInk = !directCanvas && (el.matches("[data-print-poster]") || !!el.querySelector("img"));
         let loadingImage = false;
         let blankOutput = false;
         const hadReady = el.dataset.inkReady;
         const hadState = el.dataset.inkState;
+        const hadCanvas = el.dataset.inkCanvas;
         try {
             // Only remove ready/state directly around mirror capture so cache
             // hits and skips never replay ink-fade or drop printed state.
@@ -1007,8 +1046,8 @@ export class PrintLayers {
             if (this.mirror.loading && el.querySelector("img, iframe, svg")) {
                 loadingImage = true;
             } else {
-                inkCanvas.width = capture.w;
-                inkCanvas.height = capture.h;
+                if (inkCanvas.width !== capture.w) inkCanvas.width = capture.w;
+                if (inkCanvas.height !== capture.h) inkCanvas.height = capture.h;
                 drawn = this.gpu.draw(
                     { rect: capture.rect, dpr: RASTER, layers: [{ rect: capture.rect, source: capture.src }], atom: true },
                     inkCanvas,
@@ -1026,6 +1065,7 @@ export class PrintLayers {
         } finally {
             if (hadReady) el.dataset.inkReady = hadReady;
             if (hadState) el.dataset.inkState = hadState;
+            if (hadCanvas) el.dataset.inkCanvas = hadCanvas;
             delete el.dataset.inkSampling;
             restoreEdge();
         }
@@ -1033,6 +1073,7 @@ export class PrintLayers {
         if (loadingImage) {
             inkCanvas.width = 0;
             inkCanvas.height = 0;
+            if (directCanvas) delete el.dataset.inkCanvas;
             entry.skip = "deferred";
             void this.mirror.imagesReady().catch(() => {}).finally(() => {
                 if (this.disposed || !el.isConnected || entry.generation !== token) return;
@@ -1069,18 +1110,42 @@ export class PrintLayers {
         if (!drawn) {
             inkCanvas.width = 0;
             inkCanvas.height = 0;
+            if (directCanvas) {
+                delete el.dataset.inkCanvas;
+                delete el.dataset.inkReady;
+            }
             entry.failed = true;
             this.settleInitial(el);
             this.notifyReady();
             return;
         }
 
-        entry.printing.add(state);
         if (state === "rest" || !entry.width || !entry.height || !entry.content) {
             entry.width = box.width;
             entry.height = box.height;
             entry.content = content;
         }
+
+        // Direct-canvas path for live .case-video-time-plain clock atoms: skip
+        // toBlob/toDataURL and image decoding completely so ticks never stall on GPU readback.
+        if (directCanvas) {
+            const isInitialApply = !this.initialDone && entry.initial && !entry.states.size && !hadReady;
+            entry.states.set(state, { kind: "canvas" });
+            const apply = () => {
+                if (this.disposed || entry.generation !== token || entry.pendingReplace || !el.isConnected) return;
+                if (entry.states.get(state)?.kind !== "canvas") return;
+                if (entry.activeState === state) this.applyDirectCanvasState(el, entry, state, !!hadReady);
+            };
+            if (isInitialApply) {
+                this.initialApply.push(apply);
+                this.settleInitial(el);
+            } else {
+                apply();
+            }
+            return;
+        }
+
+        entry.printing.add(state);
 
         encodeCanvas(inkCanvas, url => {
             if (!url || this.disposed || entry.generation !== token || !el.isConnected) {
@@ -1102,7 +1167,7 @@ export class PrintLayers {
                     const existing = this.edgeCache.get(edgeKey);
                     if (existing) {
                         revokeIfBlob(url);
-                        entry.states.set(state, { url: existing, shared: true });
+                        entry.states.set(state, { kind: "url", url: existing, shared: true });
                         if (entry.activeState === state) {
                             this.applyInkState(el, entry, state, existing);
                         }
@@ -1112,13 +1177,14 @@ export class PrintLayers {
                     this.edgeCache.set(edgeKey, url);
                 } else {
                     const prev = entry.states.get(state);
-                    if (prev && prev.url !== url && !prev.shared) prevToRevoke = prev.url;
+                    if (prev?.kind === "url" && prev.url !== url && !prev.shared) prevToRevoke = prev.url;
                 }
                 const isInitialApply = !this.initialDone && entry.initial && !entry.states.size;
-                entry.states.set(state, { url, shared });
+                entry.states.set(state, { kind: "url", url, shared });
                 const apply = () => {
                     if (this.disposed || entry.generation !== token || entry.pendingReplace || !el.isConnected) return;
-                    if (entry.states.get(state)?.url !== url) return;
+                    const current = entry.states.get(state);
+                    if (current?.kind !== "url" || current.url !== url) return;
                     if (entry.activeState === state) this.applyInkState(el, entry, state, url);
                 };
                 if (isInitialApply) {
@@ -1192,7 +1258,8 @@ export class PrintLayers {
             const cached = entry.states.get(nextState);
             if (cached) {
                 entry.skip = (nextState !== "rest" && !entry.states.has("rest")) ? "hover" : null;
-                this.applyInkState(el, entry, nextState, cached.url);
+                if (cached.kind === "canvas") this.applyDirectCanvasState(el, entry, nextState);
+                else this.applyInkState(el, entry, nextState, cached.url);
             } else {
                 this.printInkElement(el, nextState);
             }

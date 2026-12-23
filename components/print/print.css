@@ -409,6 +409,7 @@ html[data-print-gl="hardware"] [data-ink-ready="live"]:not(.ink-word, [data-prin
 
 @media (prefers-reduced-motion: reduce) {
   [data-ink], [data-ink] *, [data-ink-ready]::before,
+  .case-video-time-live,
   [data-print-plate], [data-print-still], [data-page-print-overlay],
   [data-page-print-overlay] [data-print-live],
   [data-home-page] [data-print-glass] {
@@ -612,6 +613,26 @@ html[data-print] .case-image[data-ink-only][aria-pressed="true"] .ink-inspector 
    2. Video scrub rail, Mantine SegmentedControl indicator, Mantine Tooltip
       popups, and CasePoster hover cards match the riso blue & paper aesthetic. */
 .case-video-time-ink { display: none }
+.case-video-time-live {
+  display: none;
+  position: absolute;
+  inset: var(--ink-top, -4px) -4px -4px var(--ink-left, -4px);
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  max-width: none;
+  pointer-events: none;
+}
+html[data-print-gl="hardware"]:not([data-bake-ink]) .case-video-time-plain[data-ink-canvas][data-ink-ready="live"] > .case-video-time-live {
+  display: block;
+  animation: ink-fade 150ms ease-out;
+}
+html[data-print-gl="hardware"]:not([data-bake-ink]) .case-video-time-plain[data-ink-canvas][data-ink-ready="live"][data-ink-sampling] > .case-video-time-live {
+  visibility: hidden;
+}
+html[data-print-gl="hardware"]:not([data-bake-ink]) .case-video-time-plain[data-ink-canvas][data-ink-ready="live"]::before {
+  content: none;
+  background: none;
+}
 html[data-print-gl="software"]:not([data-bake-ink]) .case-video-time-plain { display: none }
 html[data-print-gl="software"]:not([data-bake-ink]) .case-video-time-ink {
   display: inline-flex;
@@ -782,6 +803,7 @@ html[data-vt-preparing] [data-page-print-overlay] [data-print-live],
 html[data-vt-preparing] [data-print-glass],
 html[data-vt-preparing] [data-home-page] > .fixed > div,
 [data-ink-instant]::before,
+[data-ink-instant] > .case-video-time-live,
 [data-print-plate][data-ink-instant],
 [data-print-still][data-ink-instant],
 [data-print-live][data-ink-instant] {
