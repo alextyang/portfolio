@@ -144,7 +144,7 @@ export function GenreProjectPoster() {
             <div data-ink="genre-caption" className="relative z-[2]">
                 <h3 className="mt-0! [html[data-print]_&]:mt-8!">The Genre Project</h3>
                 <p className="opacity-60 sans small mt-1! mb-1!">
-                    Explore how music genres connect across scenes and places.
+                    A living, playable map of music styles, subgenres, scenes, traditions, and practices from across the world.
                 </p>
             </div>
         </a>
