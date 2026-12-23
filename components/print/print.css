@@ -412,46 +412,90 @@ html[data-print-gl="hardware"] [data-ink-ready="live"]:not(.ink-word, [data-prin
   opacity: 1 !important;
 }
 /* Already-baked root-opacity atoms (-author, -details, -return, -footer,
-   video-Pause*) were captured at full opacity before CSS faded them. Render
-   them at full opacity through crisp 4x4 ordered-dither alpha masks sized to
-   the 0.5px print cell so muted levels stay legible, transparent, and
-   distinct without rebaking remote assets. Descendant-opacity blocks
-   (centre, resume, contact) and colour-alpha captions already carry distinct
-   baked ink patterns. */
+   video-Pause*, SegmentedControl .ink-tab) and the two case arrow SVGs were
+   captured at full opacity before CSS faded them. Render them at full opacity
+   through shared 4x4 ordered-dither alpha masks aligned to device pixels at
+   1x/2x/3x DPR so muted levels stay legible, transparent, and distinct without
+   rebaking remote assets. Descendant-opacity blocks (centre, resume, contact)
+   and colour-alpha captions already carry distinct baked ink patterns. */
+html[data-print-gl="software"] {
+  --ink-mask-tile: 4px;
+  --ink-mask-50: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --ink-mask-69: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h2v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --ink-mask-81: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E");
+  --ink-mask-88: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h3v1H1z'/%3E%3C/svg%3E");
+  --ink-mask-94: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v3H0zM1 3h3v1H1z'/%3E%3C/svg%3E");
+}
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+  html[data-print-gl="software"] { --ink-mask-tile: 2px; }
+}
+@media (-webkit-min-device-pixel-ratio: 3), (min-resolution: 3dppx) {
+  html[data-print-gl="software"] { --ink-mask-tile: calc(4px / 3); }
+}
+/* Drop parent SegmentedControl label opacity-80 only once its printed tab is
+   ready (Mantine wraps the tab inside innerLabel), so live and baked tabs own
+   their muted tone without fading the whole label. */
+html[data-print] .mantine-SegmentedControl-label:has([data-ink-ready].ink-tab) {
+  opacity: 1;
+}
 html[data-print-gl="software"] [data-ink-ready="baked"]:is([data-ink$="-author"], [data-ink$="-details"], [data-ink$="-return"], [data-ink$="-footer"]),
+html[data-print-gl="software"] .mantine-SegmentedControl-label [data-ink-ready="baked"].ink-tab,
 html[data-print-gl="software"] .case-video-toggle [data-ink-ready="baked"][data-ink^="video-Pause"] {
   opacity: 1;
+  transition: border-color 240ms ease-out;
+}
+html[data-print-gl="software"] [data-ink-ready="baked"]:is([data-ink$="-author"], [data-ink$="-details"], [data-ink$="-return"], [data-ink$="-footer"]) *,
+html[data-print-gl="software"] .mantine-SegmentedControl-label [data-ink-ready="baked"].ink-tab *,
+html[data-print-gl="software"] .case-video-toggle [data-ink-ready="baked"][data-ink^="video-Pause"] * {
+  transition: border-color 240ms ease-out;
 }
 html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-footer"]::before,
 html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-footer"]::after {
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+  -webkit-mask: var(--ink-mask-50) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
+  mask: var(--ink-mask-50) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
 }
 html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-author"]::before,
-html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-author"]::after,
-html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) [data-ink-ready="baked"][data-ink$="-footer"]::before,
-html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) [data-ink-ready="baked"][data-ink$="-footer"]::after {
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h2v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM1 1h1v1H1zM3 1h1v1H3zM0 2h1v1H0zM2 2h2v1H2zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-author"]::after {
+  -webkit-mask: var(--ink-mask-69) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
+  mask: var(--ink-mask-69) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
 }
 html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-details"]::before {
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h1v1H1zM3 3h1v1H3z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+  -webkit-mask: var(--ink-mask-81) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
+  mask: var(--ink-mask-81) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
 }
 html[data-print-gl="software"] .case-video-toggle [data-ink-ready="baked"][data-ink^="video-Pause"]::before,
-html[data-print-gl="software"] .case-video-toggle [data-ink-ready="baked"][data-ink^="video-Pause"]::after {
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h3v1H1z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v1H0zM0 1h2v1H0zM3 1h1v1H3zM0 2h4v1H0zM1 3h3v1H1z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+html[data-print-gl="software"] .case-video-toggle [data-ink-ready="baked"][data-ink^="video-Pause"]::after,
+html[data-print-gl="software"] .mantine-SegmentedControl-label [data-ink-ready="baked"].ink-tab::before,
+html[data-print-gl="software"] .mantine-SegmentedControl-label [data-ink-ready="baked"].ink-tab::after {
+  -webkit-mask: var(--ink-mask-88) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
+  mask: var(--ink-mask-88) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
 }
 html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-return"]::before,
 html[data-print-gl="software"] [data-ink-ready="baked"][data-ink$="-return"]::after {
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v3H0zM1 3h3v1H1z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Cpath fill='black' d='M0 0h4v3H0zM1 3h3v1H1z'/%3E%3C/svg%3E") 0 0 / 2px 2px repeat;
+  -webkit-mask: var(--ink-mask-94) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
+  mask: var(--ink-mask-94) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
 }
-html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) :is([data-ink-ready="baked"][data-ink$="-return"], [data-ink-ready="baked"][data-ink^="video-Pause"])::before,
-html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) :is([data-ink-ready="baked"][data-ink$="-return"], [data-ink-ready="baked"][data-ink^="video-Pause"])::after {
+html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) :is([data-ink-ready="baked"][data-ink$="-author"], [data-ink-ready="baked"][data-ink$="-footer"], [data-ink-ready="baked"][data-ink$="-return"], [data-ink-ready="baked"][data-ink^="video-Pause"])::before,
+html[data-print-gl="software"] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) :is([data-ink-ready="baked"][data-ink$="-author"], [data-ink-ready="baked"][data-ink$="-footer"], [data-ink-ready="baked"][data-ink$="-return"], [data-ink-ready="baked"][data-ink^="video-Pause"])::after,
+html[data-print-gl="software"] :is(.mantine-SegmentedControl-label:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]), .mantine-SegmentedControl-control:has(input:focus-visible)) [data-ink-ready="baked"].ink-tab::before,
+html[data-print-gl="software"] :is(.mantine-SegmentedControl-label:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]), .mantine-SegmentedControl-control:has(input:focus-visible)) [data-ink-ready="baked"].ink-tab::after {
   -webkit-mask: none;
   mask: none;
+}
+/* Case header/return arrow wrappers only: preserve slide transforms while
+   replacing flat CSS opacity fading in baked mode with the matching dot masks. */
+html[data-print-gl="software"] [data-case-page] [data-ink-action] > div:has(+ [data-ink$="-author"]),
+html[data-print-gl="software"] [data-case-page] [data-ink-action] > div:has(+ [data-ink$="-return"]) {
+  opacity: 1;
+}
+html[data-print-gl="software"] [data-case-page] [data-ink-action] > div:has(+ [data-ink$="-author"]) > svg,
+html[data-print-gl="software"] [data-case-page] [data-ink-action]:is(:hover, :focus-visible, :has(:focus-visible), [data-force-ink]) > div:has(+ [data-ink$="-return"]) > svg {
+  -webkit-mask: var(--ink-mask-50) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
+  mask: var(--ink-mask-50) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
+}
+html[data-print-gl="software"] [data-case-page] [data-ink-action] > div:has(+ [data-ink$="-return"]) > svg {
+  -webkit-mask: var(--ink-mask-81) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
+  mask: var(--ink-mask-81) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
 }
 [data-ink-ready], [data-ink-ready] * {
   color: transparent !important;

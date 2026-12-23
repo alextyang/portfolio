@@ -64,7 +64,16 @@ export function usesCssOpacity(element: Element): boolean {
         (element instanceof HTMLElement && element.style.opacity !== "");
 }
 
-function textInk(color: string, opacity: number) {
+// Calibrate live muted text opacity before plate.ts contrast/cut so 0.25 and
+// 0.40 gain legible halftone coverage while 0.60/0.76/0.85/1.00 remain
+// distinct and strictly monotone (preserving exact 0 and 1 endpoints).
+export function calibrateLiveInkOpacity(opacity: number): number {
+    if (opacity <= 0) return 0;
+    if (opacity >= 1) return 1;
+    return 0.79 * Math.pow(opacity, 0.36);
+}
+
+function textInk(color: string, opacity: number, liveRiso = false) {
     let rgba = textColors.get(color);
     if (!rgba) {
         // Canvas resolves computed CSS colours (including oklch) to sRGB.
@@ -79,6 +88,18 @@ function textInk(color: string, opacity: number) {
     const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
     // Light lettering must still knock out the ink of its background.
     if (luminance >= 0.5) return { color, alpha: opacity };
+    if (liveRiso) {
+        const tone = Math.min(1, Math.max(0, opacity * alpha));
+        if (tone <= 0) return { color, alpha: 0 };
+        const fullInk = Math.min(1, Math.max(0, 1 - luminance));
+        const boosted = 1 - Math.pow(1 - fullInk, textInkExponent);
+        const scale = luminance > 0 ? Math.min(1, (1 - boosted) / luminance) : 1;
+        const baseAlpha = boosted === 0 ? 0 : boosted / (1 - luminance * scale);
+        return {
+            color: `rgb(${r * scale * 255} ${g * scale * 255} ${b * scale * 255})`,
+            alpha: baseAlpha * calibrateLiveInkOpacity(tone),
+        };
+    }
     const ink = Math.min(1, Math.max(0, opacity * alpha * (1 - luminance)));
     const boosted = 1 - Math.pow(1 - ink, textInkExponent);
     // Keep the colour's hue: increase coverage first, then darken its RGB
@@ -141,10 +162,19 @@ export class PageMirror {
         // Offline baked atoms cancel root opacity so CSS applies it once.
         // Live hardware prints bake root tone opacity before the shader, while
         // leaving motion/visibility elements under CSS opacity control.
+        // SegmentedControl puts opacity-80 on the parent <label> wrapping .ink-tab.
         const isAtomRoot = root.hasAttribute("data-ink") || root.hasAttribute("data-live-ink");
         const cancelRootOpacity = isAtomRoot && (!this.liveRiso || usesCssOpacity(root));
         const rootOpacity = cancelRootOpacity ? Number(this.style(root).opacity) : 1;
-        this.paintElement(root, rootOpacity > 0 ? 1 / rootOpacity : 1);
+        const segLabel = this.liveRiso && root.matches(".ink-tab")
+            ? root.closest<HTMLElement>(".mantine-SegmentedControl-label")
+            : null;
+        const segHovered = !!segLabel && (
+            segLabel.matches(":hover, :focus-visible, :has(:focus-visible), [data-force-ink]") ||
+            !!segLabel.closest(".mantine-SegmentedControl-control")?.matches(":has(input:focus-visible)")
+        );
+        const parentOpacity = segLabel && !segHovered ? Number(this.style(segLabel).opacity) : 1;
+        this.paintElement(root, (rootOpacity > 0 ? 1 / rootOpacity : 1) * parentOpacity);
         return this.canvas;
     }
 
@@ -531,7 +561,7 @@ export class PageMirror {
             }
         }
         if (underline) {
-            const ink = textInk(underline.textDecorationColor, opacity);
+            const ink = textInk(underline.textDecorationColor, opacity, this.liveRiso);
             ctx.globalAlpha = ink.alpha;
             ctx.fillStyle = ink.color;
             const offset = number(underline.textUnderlineOffset) || number(style.fontSize) * 0.12;
@@ -540,7 +570,7 @@ export class PageMirror {
                 ctx.fillRect(line.left, baseline + offset, line.width, Math.max(1, number(underline.textDecorationThickness)));
             }
         }
-        const ink = textInk(style.color, opacity);
+        const ink = textInk(style.color, opacity, this.liveRiso);
         ctx.globalAlpha = ink.alpha;
         ctx.fillStyle = ink.color;
         // In vertical writing modes the browser sets Latin words sideways, tops facing right.
