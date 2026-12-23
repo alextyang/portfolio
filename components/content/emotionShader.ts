@@ -3,7 +3,7 @@ import type { PosterGlyphTextureSource } from "./posterGlyphCanvasHost";
 
 // Adapted directly from emotion-visualizer's deployed look.js and emotion.html:
 // p64 (64x64 LED panel), smooth motion (frame blending), round LEDs, glow, soft diffuser, all amounts = 1.
-const VIDEO_SRC = "/experiments/emotion-s1.mp4";
+const VIDEO_SRC = new URL("./experiments/emotion-s1.mp4", import.meta.url).href;
 const CANVAS_SIZE = 384; // 6px per LED cell on a 64x64 matrix: crisp at 300px CSS and 2.25x faster
 const SOURCE_FPS = 12;
 const TARGET_FPS = 16;

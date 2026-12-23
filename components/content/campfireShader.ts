@@ -3,7 +3,7 @@ import type { PosterGlyphTextureSource } from "./posterGlyphCanvasHost";
 
 // Adapted directly from Random Reddit Stories Campfire (bf9be83: fire-shader.js & Campfire.js)
 // with UI/title/button paths omitted and fitted to a centered square poster frame.
-const VIDEO_SRC = "/experiments/campfire-loop.mp4";
+const VIDEO_SRC = new URL("./experiments/campfire-loop.mp4", import.meta.url).href;
 const CANVAS_SIZE = 510; // exact 3px per cell (170x170) for crisp pixel art with lower fill cost
 const LOGICAL_SIZE = 300;
 const SOURCE_ASPECT = 1280 / 536;
