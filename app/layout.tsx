@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { PRINT_ATOM_BASE } from "@/components/print/atomBase.mjs";
 import manifest from "@/components/print/atoms.json";
 import { SitePrintOverlay } from "@/components/print/PagePrintOverlay";
+import { inkTables } from "@/components/print/inkTables";
 import { SiteFooter } from "@/components/content/siteFooter";
 import type { Metadata, Viewport } from "next";
 
@@ -135,6 +136,24 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: PRINT_BOOT_SCRIPT }} />
       </head>
       <body className="antialiased">
+        <svg width="0" height="0" aria-hidden="true" data-print-defs="" style={{ position: "absolute", overflow: "hidden", pointerEvents: "none" }}>
+          <defs>
+            <filter id="case-print-ink" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+              <feComponentTransfer>
+                <feFuncR type="table" tableValues={inkTables[0]} />
+                <feFuncG type="table" tableValues={inkTables[1]} />
+                <feFuncB type="table" tableValues={inkTables[2]} />
+              </feComponentTransfer>
+            </filter>
+            <filter id="case-print-paper" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+              <feComponentTransfer>
+                <feFuncR type="linear" slope={237 / 255} />
+                <feFuncG type="linear" slope={238 / 255} />
+                <feFuncB type="linear" slope={242 / 255} />
+              </feComponentTransfer>
+            </filter>
+          </defs>
+        </svg>
         <Suspense fallback={null}><SitePrintOverlay atomOrigin={atomOrigin} /></Suspense>
         <MantineProvider theme={theme}>
           {children}

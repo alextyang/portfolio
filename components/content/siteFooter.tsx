@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PRINTER_DISPLAY_HEIGHT, PRINTER_DISPLAY_WIDTH } from "./printerArt";
-import { togglePrintMode, usePagePrintMode, usePrintDisableReason } from "../print/printMode";
+import { getPrintDisableReason, persistPrintMode, togglePrintMode, usePagePrintMode, usePrintDisableReason } from "../print/printMode";
 import printerOff1x from "./footer/printer-off-1x.webp";
 import printerOff2x from "./footer/printer-off-2x.webp";
 import printerOff3x from "./footer/printer-off-3x.webp";
@@ -13,9 +13,9 @@ import printerOn3x from "./footer/printer-on-3x.webp";
 const ANIMATION_MS = 900;
 const NOTE_ID = "print-mode-note";
 
-let hardwareProbe: Promise<boolean> | null = null;
+let hardwareProbe: Promise<boolean | null> | null = null;
 
-function checkHardwareWebGL(): Promise<boolean> {
+function checkHardwareWebGL(): Promise<boolean | null> {
     if (!hardwareProbe) {
         hardwareProbe = import("../print/printGL")
             .then(({ probe }) => {
@@ -26,7 +26,11 @@ function checkHardwareWebGL(): Promise<boolean> {
                 }
                 return false;
             })
-            .catch(() => false);
+            .catch(() => {
+                // Transient import error: allow a later retry and avoid reporting unsupported hardware.
+                hardwareProbe = null;
+                return null;
+            });
     }
     return hardwareProbe;
 }
@@ -34,19 +38,30 @@ function checkHardwareWebGL(): Promise<boolean> {
 export function SiteFooter() {
     const printMode = usePagePrintMode();
     const disableReason = usePrintDisableReason();
-    const isOn = printMode === true;
 
     const footerRef = useRef<HTMLElement>(null);
     const timerRef = useRef<number | null>(null);
     const mountedRef = useRef(true);
+    const togglingRef = useRef(false);
 
     const [hardwareSupported, setHardwareSupported] = useState<boolean | null>(null);
+    const [pendingOn, setPendingOn] = useState<boolean | null>(null);
     const [anim, setAnim] = useState<"to-on" | "to-off" | null>(null);
+
+    const hardwareUnavailable = hardwareSupported === false || disableReason !== null;
+    const turningOff = pendingOn === false || anim === "to-off";
+    // Keep the switch enabled to turn off active software/baked/proof print or
+    // finish an in-flight off sweep even when hardware GL is unavailable.
+    const unsupported = hardwareUnavailable && printMode !== true && !turningOff;
+    const abortPendingOn = hardwareUnavailable && pendingOn === true;
+    const effectiveOn = !abortPendingOn && pendingOn !== null ? pendingOn : printMode;
+    const effectiveAnim = !abortPendingOn ? anim : null;
 
     const ensureHardwareCheck = useCallback(async () => {
         if (hardwareSupported !== null) return hardwareSupported;
         const ok = await checkHardwareWebGL();
-        if (mountedRef.current) setHardwareSupported(ok);
+        // Only cache definitive hardware probe outcomes; keep transient null retryable.
+        if (ok !== null && mountedRef.current) setHardwareSupported(ok);
         return ok;
     }, [hardwareSupported]);
 
@@ -54,12 +69,22 @@ export function SiteFooter() {
         mountedRef.current = true;
         return () => {
             mountedRef.current = false;
+            togglingRef.current = false;
             if (timerRef.current !== null) {
                 window.clearTimeout(timerRef.current);
                 timerRef.current = null;
             }
         };
     }, []);
+
+    useEffect(() => {
+        if (!abortPendingOn) return;
+        if (timerRef.current !== null) {
+            window.clearTimeout(timerRef.current);
+            timerRef.current = null;
+        }
+        togglingRef.current = false;
+    }, [abortPendingOn]);
 
     // Only probe WebGL when the footer approaches the viewport (or on first interaction).
     useEffect(() => {
@@ -78,17 +103,35 @@ export function SiteFooter() {
         return () => observer.disconnect();
     }, [ensureHardwareCheck, hardwareSupported]);
 
-    const unsupported = hardwareSupported === false || disableReason !== null;
-
     const handleToggle = async () => {
-        if (anim !== null || unsupported) return;
-        const ok = await ensureHardwareCheck();
-        if (!ok || !mountedRef.current) return;
-
+        if (togglingRef.current || unsupported) return;
         const nextOn = !document.documentElement.hasAttribute("data-print");
+        togglingRef.current = true;
+
+        if (nextOn) {
+            const ok = await ensureHardwareCheck();
+            if (ok !== true || !mountedRef.current || getPrintDisableReason() !== null ||
+                document.documentElement.hasAttribute("data-print")) {
+                togglingRef.current = false;
+                return;
+            }
+        }
+
+        // Persist confirmed intent immediately so reloading mid-sweep or before
+        // the View Transition callback runs keeps the visitor's choice.
+        persistPrintMode(nextOn);
+        setPendingOn(nextOn);
+
+        const settle = () => {
+            if (!mountedRef.current) return;
+            togglingRef.current = false;
+            setAnim(null);
+            setPendingOn(null);
+        };
+
         const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         if (reduceMotion) {
-            togglePrintMode(nextOn);
+            togglePrintMode(nextOn, { onApplied: settle });
             return;
         }
 
@@ -96,8 +139,12 @@ export function SiteFooter() {
         timerRef.current = window.setTimeout(() => {
             timerRef.current = null;
             if (!mountedRef.current) return;
-            togglePrintMode(nextOn);
-            setAnim(null);
+            if (nextOn && getPrintDisableReason() !== null) {
+                settle();
+                return;
+            }
+            // Keep anim and pendingOn latched until applyState() commits the new print mode.
+            togglePrintMode(nextOn, { onApplied: settle });
         }, ANIMATION_MS);
     };
 
@@ -111,10 +158,10 @@ export function SiteFooter() {
                     type="button"
                     data-ink-action=""
                     data-print-unavailable={unsupported ? "" : undefined}
-                    data-state={isOn ? "on" : "off"}
-                    data-anim={anim ?? undefined}
+                    data-state={effectiveOn === null ? undefined : effectiveOn ? "on" : "off"}
+                    data-anim={effectiveAnim ?? undefined}
                     aria-label="Print mode"
-                    aria-pressed={isOn}
+                    aria-pressed={effectiveOn === null ? undefined : effectiveOn}
                     aria-describedby={unsupported ? NOTE_ID : undefined}
                     disabled={unsupported}
                     onPointerEnter={() => { void ensureHardwareCheck(); }}

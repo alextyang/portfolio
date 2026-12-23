@@ -12,17 +12,22 @@ export type Printer = {
 
 // One hardware-only main-thread WebGL context for live printing (and offline
 // atom baking). Closing the abort signal releases GL resources immediately.
-export async function openPrinter(canvas: HTMLCanvasElement, signal: AbortSignal,
+export async function openPrinter(_canvas: HTMLCanvasElement, signal: AbortSignal,
     completed: Completion, demote: (why: string) => void): Promise<Printer | undefined> {
+    if (signal.aborted) return;
     const baking = process.env.NEXT_PUBLIC_BAKE_PRINT === "1";
-    const adapter = probe(canvas);
+    // Allocate a fresh detached canvas so StrictMode/remount cleanup losing an
+    // earlier context never permanently poisons the overlay's DOM <canvas>.
+    const glCanvas = document.createElement("canvas");
+    const adapter = probe(glCanvas);
     if (!adapter?.gl) return;
     const { gl, renderer } = adapter;
     const onLost = (event: Event) => {
+        if (signal.aborted) return;
         event.preventDefault();
         demote("Print mode turned off (graphics context lost)");
     };
-    canvas.addEventListener("webglcontextlost", onLost, { signal });
+    glCanvas.addEventListener("webglcontextlost", onLost, { signal });
     const lose = () => gl.getExtension("WEBGL_lose_context")?.loseContext();
     signal.addEventListener("abort", lose, { once: true });
     const image = new Image();

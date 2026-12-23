@@ -142,29 +142,40 @@ export function disablePrintMode(reason: string) {
     setPrintMode(false);
 }
 
+export function persistPrintMode(enabled: boolean) {
+    savePrintMode(enabled);
+    if (typeof location !== "undefined" && typeof history !== "undefined") {
+        const params = new URLSearchParams(location.search);
+        if (params.has("print")) {
+            params.delete("print");
+            const query = params.toString();
+            history.replaceState(history.state, "", location.pathname + (query ? "?" + query : "") + location.hash);
+        }
+    }
+}
+
 // Toggle print mode from the footer switch, persisting the choice on this device.
 // Turning print on activates the live hardware WebGL shader without atoms.
 // Runs inside a View Transition so plain and print crossfade with no blank frame
 // or unprinted flash, and keeps the footer switch anchored on mobile.
-export function togglePrintMode(next?: boolean) {
+export function togglePrintMode(next?: boolean, options?: { onApplied?: () => void }) {
     const root = document.documentElement;
     const enabled = next ?? !root.hasAttribute("data-print");
+    let notified = false;
+    const notifyApplied = () => {
+        if (notified) return;
+        notified = true;
+        options?.onApplied?.();
+    };
     const applyState = () => {
-        savePrintMode(enabled);
-        if (typeof location !== "undefined" && typeof history !== "undefined") {
-            const params = new URLSearchParams(location.search);
-            if (params.has("print")) {
-                params.delete("print");
-                const query = params.toString();
-                history.replaceState(history.state, "", location.pathname + (query ? "?" + query : "") + location.hash);
-            }
-        }
+        persistPrintMode(enabled);
         if (enabled) {
             setPrintDisableReason(null);
             setPrintMode(true, { renderer: "hardware", atoms: false });
         } else {
             setPrintMode(false);
         }
+        notifyApplied();
     };
 
     if (typeof document === "undefined" || typeof document.startViewTransition !== "function") {
@@ -190,7 +201,7 @@ export function togglePrintMode(next?: boolean) {
         } finally {
             setSuppressMobileVideoEntry(false);
         }
-    });
+    }).finally(notifyApplied);
 }
 
 // Print mode and live hardware availability are independent. A failed or

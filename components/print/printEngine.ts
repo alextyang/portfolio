@@ -7,6 +7,12 @@ import { BakedLayers } from "./bakedLayers";
 
 const counters = () => ({ mirrorMs: 0, tilesPainted: 0, bytesUploaded: 0, bandsPrinted: 0, livePrinted: 0 });
 const debug = () => new URLSearchParams(location.search).get("stats") === "1";
+const routeKey = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete("print");
+    const query = params.toString();
+    return location.origin + location.pathname + (query ? "?" + query : "") + location.hash;
+};
 
 // One live hardware WebGL engine (or the untouched zero-WebGL baked runtime
 // for ?print=baked|cpu|proof). No worker, no bands, no tiers.
@@ -27,7 +33,8 @@ export function startPrint(canvas: HTMLCanvasElement) {
     let frameId = 0, frameIsTimer = false, frames = 0, first = 0;
     let width = 0, height = 0;
     let stats = debug();
-    let locationKey = location.href;
+    let locationKey = routeKey();
+    let importFailed = false;
     let navGeneration = 0;
     let lastRenderGen = -1;
     const readyWaiters = new Set<() => void>();
@@ -57,8 +64,9 @@ export function startPrint(canvas: HTMLCanvasElement) {
     }
 
     function navigate() {
-        if (locationKey === location.href) return;
-        locationKey = location.href;
+        const next = routeKey();
+        if (locationKey === next) return;
+        locationKey = next;
         stats = debug();
         reset();
     }
@@ -164,7 +172,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         for (const record of records) {
             const target = record.target instanceof Element ? record.target : record.target.parentElement;
             if (!target?.isConnected || host.contains(target) || target.closest("[data-print-movie]")) continue;
-            if (locationKey !== location.href) return navigate();
+            if (locationKey !== routeKey()) return navigate();
             if (liveLayers) {
                 if (record.attributeName === "data-ink-ready" || record.attributeName === "data-ink-state" ||
                     record.attributeName === "data-ink-sampling" || record.attributeName === "data-live-ink" ||
@@ -301,22 +309,28 @@ export function startPrint(canvas: HTMLCanvasElement) {
     void Promise.all([addLiningDigits(), document.fonts.ready]).then(ready);
 
     if (useHardware) {
-        void import("./livePrinter").then(({ openPrinter }) =>
-            openPrinter(canvas, hardware.signal, complete, fail)
-        ).then(printer => {
-            if (hardware.signal.aborted || signal.aborted) return;
-            if (!printer) return fail("Print mode needs hardware graphics");
-            gpu = printer;
-            started = true;
-            wake();
-        }).catch(() => fail("Print mode needs hardware graphics"));
+        void import("./livePrinter").then(
+            ({ openPrinter }) => openPrinter(canvas, hardware.signal, complete, fail).then(printer => {
+                if (hardware.signal.aborted || signal.aborted) return;
+                if (!printer) return fail("Print mode needs hardware graphics");
+                gpu = printer;
+                started = true;
+                wake();
+            }).catch(() => fail("Print mode needs hardware graphics")),
+            error => {
+                if (hardware.signal.aborted || signal.aborted) return;
+                importFailed = true;
+                console.warn("Live printer module failed to load; keeping monochrome proof active for retry.", error);
+                notifyReady();
+            },
+        );
     } else {
         started = true;
         wake();
     }
 
     function whenScreenReady(waitSignal?: AbortSignal): Promise<void> {
-        if (baking || signal.aborted || hardware.signal.aborted || waitSignal?.aborted) {
+        if (baking || importFailed || signal.aborted || hardware.signal.aborted || waitSignal?.aborted) {
             return Promise.resolve();
         }
         const targetGen = navGeneration;
@@ -324,7 +338,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         let bakedReadyAt = 0;
 
         const isReady = () => {
-            if (signal.aborted || hardware.signal.aborted || waitSignal?.aborted) return true;
+            if (importFailed || signal.aborted || hardware.signal.aborted || waitSignal?.aborted) return true;
             if (useHardware) {
                 if (!gpu || !liveLayers || lastRenderGen < targetGen) return false;
                 if (!liveLayers.isFirstScreenReady()) return false;
