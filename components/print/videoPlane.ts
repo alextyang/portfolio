@@ -1,4 +1,5 @@
 export type Position = "document" | "fixed" | "sticky";
+export type ViewportSnapshot = { scrollX: number; scrollY: number; innerWidth: number; innerHeight: number };
 
 export function positionRect(element: Element, mode: Position) {
     const rect = element.getBoundingClientRect();
@@ -9,9 +10,13 @@ export function positionRect(element: Element, mode: Position) {
     return rect;
 }
 
-export function clientRect(element: Element, rect: DOMRect, mode: Position) {
+export function clientRect(element: Element, rect: DOMRect, mode: Position, view?: ViewportSnapshot) {
     if (mode === "sticky") return element.getBoundingClientRect();
-    if (mode === "document") return new DOMRect(rect.x - scrollX, rect.y - scrollY, rect.width, rect.height);
+    if (mode === "document") {
+        const sx = view ? view.scrollX : scrollX;
+        const sy = view ? view.scrollY : scrollY;
+        return new DOMRect(rect.x - sx, rect.y - sy, rect.width, rect.height);
+    }
     return rect;
 }
 
@@ -19,7 +24,14 @@ export function clientRect(element: Element, rect: DOMRect, mode: Position) {
 // decoder, advanced by decoded frame callbacks, not by the scroll clock.
 export class VideoPlane {
     private decoder?: HTMLVideoElement;
+    private sourceEvents?: AbortController;
     private callback = 0;
+    private frameVersion = 0;
+    private presentedFrames = 0;
+    private decoderEpoch = 0;
+    private hasRVFC = false;
+    private suspended = true;
+    private lastUploadKey = "";
     private url = "";
     private rect = new DOMRect();
     private opacity = 0;
@@ -29,6 +41,10 @@ export class VideoPlane {
     z = 0;
 
     constructor(readonly element: HTMLVideoElement, private wake: () => void) {}
+
+    get hasPendingFrame() { return this.callback !== 0; }
+    get decoderElement() { return this.decoder; }
+    get documentRect() { return this.rect; }
 
     measure(mode: Position, z: number) {
         this.mode = mode;
@@ -47,8 +63,15 @@ export class VideoPlane {
     }
 
     suspend() {
-        if (this.callback) this.decoder?.cancelVideoFrameCallback(this.callback);
-        this.callback = 0;
+        if (this.callback) {
+            this.decoder?.cancelVideoFrameCallback(this.callback);
+            this.callback = 0;
+        }
+        if (this.suspended) return;
+        this.suspended = true;
+        // Any frame presented while suspended is unseen, so force a fresh upload on reentry.
+        this.frameVersion++;
+        this.lastUploadKey = "";
         if (this.decoder !== this.element) this.decoder?.pause();
     }
 
@@ -58,8 +81,19 @@ export class VideoPlane {
         if (source.currentSrc !== this.url) {
             this.dispose();
             this.url = source.currentSrc;
+            this.decoderEpoch++;
+            this.frameVersion = 0;
+            this.presentedFrames = 0;
+            this.lastUploadKey = "";
             if (new URL(this.url).origin === location.origin || source.crossOrigin) {
                 this.decoder = source;
+                this.sourceEvents = new AbortController();
+                const onMediaChange = () => {
+                    this.frameVersion++;
+                    this.onFrame();
+                };
+                source.addEventListener("loadeddata", onMediaChange, { signal: this.sourceEvents.signal });
+                source.addEventListener("seeked", onMediaChange, { signal: this.sourceEvents.signal });
             } else {
                 // The existing background player doesn't set crossOrigin.
                 // Never send that potentially opaque element to WebGL.
@@ -67,10 +101,14 @@ export class VideoPlane {
                 video.crossOrigin = "anonymous";
                 video.muted = true;
                 video.playsInline = true;
-                video.onloadeddata = video.onseeked = this.onFrame;
+                video.onloadeddata = video.onseeked = () => {
+                    this.frameVersion++;
+                    this.onFrame();
+                };
                 video.src = this.url;
                 this.decoder = video;
             }
+            this.hasRVFC = typeof this.decoder.requestVideoFrameCallback === "function";
         }
         const decoder = this.decoder;
         if (!decoder || decoder.readyState < 2) return;
@@ -90,22 +128,34 @@ export class VideoPlane {
         this.wake();
     };
 
-    draw(stats: { bytesUploaded: number }, poster = false) {
-        const rect = clientRect(this.element, this.rect, this.mode);
-        if (this.opacity <= 0 || !rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight) {
+    draw(stats: { bytesUploaded: number }, poster = false, view?: ViewportSnapshot) {
+        const vw = view ? view.innerWidth : innerWidth;
+        const vh = view ? view.innerHeight : innerHeight;
+        const rect = clientRect(this.element, this.rect, this.mode, view);
+        if (this.opacity <= 0 || !rect.width || !rect.height ||
+            rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw) {
             this.suspend();
             return;
         }
         const decoder = this.source();
         if (!decoder) return;
-        if (!poster && typeof decoder.requestVideoFrameCallback === "function") {
-            if (!this.callback) this.callback = decoder.requestVideoFrameCallback(() => {
+        this.suspended = false;
+        if (!poster && this.hasRVFC) {
+            if (!this.callback) this.callback = decoder.requestVideoFrameCallback((_now, metadata) => {
                 this.callback = 0;
+                this.frameVersion++;
+                this.presentedFrames = metadata?.presentedFrames ?? this.frameVersion;
                 this.onFrame();
             });
         } else if (!poster && !decoder.paused) this.onFrame();
 
-        stats.bytesUploaded += decoder.videoWidth * decoder.videoHeight * 4;
+        const uploadKey = !poster && this.hasRVFC && decoder.videoWidth > 0 && decoder.videoHeight > 0
+            ? `${this.url}|${this.decoderEpoch}|${decoder.videoWidth}x${decoder.videoHeight}|v${this.frameVersion}|p${this.presentedFrames}`
+            : undefined;
+        if (!uploadKey || uploadKey !== this.lastUploadKey) {
+            stats.bytesUploaded += decoder.videoWidth * decoder.videoHeight * 4;
+            if (uploadKey) this.lastUploadKey = uploadKey;
+        }
         const crop: [number, number, number, number] = [0, 0, 1, 1];
         if (this.cover) {
             const ratio = rect.width / rect.height / (decoder.videoWidth / decoder.videoHeight);
@@ -114,17 +164,21 @@ export class VideoPlane {
             crop[0] = (1 - crop[2]) / 2;
             crop[1] = (1 - crop[3]) / 2;
         }
-        return { rect, source: decoder, radius: this.radius, opacity: this.opacity, crop };
+        return { rect, source: decoder, radius: this.radius, opacity: this.opacity, crop, uploadKey };
     }
 
     dispose() {
         this.suspend();
+        this.sourceEvents?.abort();
+        this.sourceEvents = undefined;
         if (this.decoder && this.decoder !== this.element) {
             this.decoder.onloadeddata = this.decoder.onseeked = null;
             this.decoder.removeAttribute("src");
             this.decoder.load();
         }
         this.decoder = undefined;
+        this.hasRVFC = false;
+        this.lastUploadKey = "";
         this.url = "";
     }
 }

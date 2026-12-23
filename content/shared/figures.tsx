@@ -100,23 +100,44 @@ type Recording = CaseMedia & { id: string };
 export function CaseVideo({ src, width, height, id, inkOnly, comparison, controls = true }: CaseMedia & { id?: string; comparison?: Recording; controls?: boolean }) {
     const fallbackID = useId();
     const videoID = id ?? fallbackID;
-    const { leader, follower, toggle, seek, restart } = useVideoSync();
+    const { leader, follower, toggle, seek, restart, resumeAuto, pauseAuto } = useVideoSync();
 
-    // Defer eager MP4 buffering until the recording approaches the viewport so
-    // opening a case study does not immediately compete with megabytes of offscreen video.
+    // Autoplay near the viewport and suspend when both elements leave view or
+    // their enclosing carousel slide becomes inactive. Group-controlled videos
+    // (controls={false}) are managed by VideoGroupControls instead.
     useEffect(() => {
-        const video = leader.current;
-        if (!video) return;
-        const observer = new IntersectionObserver(([entry]) => {
-            if (!entry.isIntersecting) return;
-            observer.disconnect();
-            video.preload = "auto";
-            if (follower.current) follower.current.preload = "auto";
-            if (video.paused) void video.play().catch(() => {});
+        if (!controls) return;
+        const first = leader.current;
+        const second = follower.current;
+        if (!first) return;
+
+        const visible = new Set<Element>();
+        const slide = first.closest<HTMLElement>(".case-carousel-slide");
+        const isSlideActive = () => !slide || (!slide.classList.contains("is-inactive") && !slide.hasAttribute("inert"));
+
+        const syncPlayback = () => {
+            if (visible.size > 0 && isSlideActive()) resumeAuto();
+            else pauseAuto();
+        };
+
+        const observer = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (entry.isIntersecting) visible.add(entry.target);
+                else visible.delete(entry.target);
+            }
+            syncPlayback();
         }, { rootMargin: "300px 0px" });
-        observer.observe(video);
-        return () => observer.disconnect();
-    }, [leader, follower]);
+        observer.observe(first);
+        if (second) observer.observe(second);
+
+        const slideObserver = slide ? new MutationObserver(syncPlayback) : null;
+        slideObserver?.observe(slide!, { attributes: true, attributeFilter: ["class", "inert"] });
+
+        return () => {
+            observer.disconnect();
+            slideObserver?.disconnect();
+        };
+    }, [controls, leader, follower, resumeAuto, pauseAuto]);
 
     // A comparison's single control line spans both recordings beneath them.
     const portrait = !comparison && height > width ? "case-portrait" : undefined;

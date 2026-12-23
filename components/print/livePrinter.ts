@@ -7,6 +7,9 @@ export type Printer = {
     kind: "main";
     renderer: string;
     draw(frame: Frame, target: HTMLCanvasElement): boolean;
+    releaseVideo(video: HTMLVideoElement): void;
+    trimViewport(vw: number, vh: number): void;
+    trim(): void;
     bake?: PrintGL;
 };
 
@@ -60,6 +63,18 @@ export async function openPrinter(_canvas: HTMLCanvasElement, signal: AbortSigna
             }
             completed(performance.now() - start, !!(frame.atom || frame.figures));
             return !signal.aborted && !gl.isContextLost();
+        },
+        releaseVideo(video) {
+            if (signal.aborted || gl.isContextLost()) return;
+            printer.releaseVideo(video);
+        },
+        trimViewport(vw, vh) {
+            if (signal.aborted || gl.isContextLost()) return;
+            printer.trimViewport(vw, vh);
+        },
+        trim() {
+            if (signal.aborted || gl.isContextLost()) return;
+            printer.trim();
         },
     };
 }

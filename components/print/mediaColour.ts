@@ -15,20 +15,29 @@ function wrap(child: HTMLImageElement) {
 }
 
 // Match the mirror's *content* box and radius, leaving its printed keyline uncovered.
-function placeImage(surface: HTMLElement, source: HTMLImageElement) {
+type Placement = { x: number; y: number; w: number; h: number; radius: number; sig: string };
+
+function readPlacement(source: HTMLImageElement): Placement {
     const box = positionRect(source, "document");
     const style = getComputedStyle(source);
     const inset = parseFloat(style.borderLeftWidth);
     const x = box.x + inset, y = box.y + inset;
+    const w = box.width - 2 * inset, h = box.height - 2 * inset;
     const radius = Math.max(0, parseFloat(style.borderTopLeftRadius) - inset);
+    return { x, y, w, h, radius, sig: `${x},${y},${w},${h},${radius}` };
+}
+
+function applyPlacement(surface: HTMLElement, p: Placement, plane?: Plane) {
+    if (plane && plane.sig === p.sig) return;
     Object.assign(surface.style, {
-        left: x + "px", top: y + "px",
-        width: box.width - 2 * inset + "px", height: box.height - 2 * inset + "px",
-        borderRadius: radius + "px",
-        clipPath: "inset(0 round " + radius + "px)",
+        left: p.x + "px", top: p.y + "px",
+        width: p.w + "px", height: p.h + "px",
+        borderRadius: p.radius + "px",
+        clipPath: "inset(0 round " + p.radius + "px)",
     });
-    surface.style.setProperty("--paper-x", -x + "px");
-    surface.style.setProperty("--paper-y", -y + "px");
+    surface.style.setProperty("--paper-x", -p.x + "px");
+    surface.style.setProperty("--paper-y", -p.y + "px");
+    if (plane) plane.sig = p.sig;
 }
 
 type Plane = {
@@ -37,6 +46,7 @@ type Plane = {
     decoded: boolean;
     ink?: HTMLElement; // the printed layer this plane last saw
     inked: boolean; // that layer has finished fading in
+    sig?: string;
 };
 
 export class MediaColour {
@@ -57,14 +67,23 @@ export class MediaColour {
             keep.add(source);
             this.sources.push({ source, top: rect.top, bottom: rect.bottom });
         }
+        // Batch all layout/style reads before mutating surface styles.
+        const toPlace: Array<{ source: HTMLImageElement; plane: Plane; placement: Placement }> = [];
+        const toRemove: HTMLImageElement[] = [];
         for (const [source, plane] of this.planes) {
             if (!keep.has(source) || plane.src !== source.dataset.figureSrc) {
-                plane.surface.remove();
-                this.planes.delete(source);
+                toRemove.push(source);
             } else {
-                placeImage(plane.surface, source);
-                this.update(source);
+                toPlace.push({ source, plane, placement: readPlacement(source) });
             }
+        }
+        for (const source of toRemove) {
+            this.planes.get(source)?.surface.remove();
+            this.planes.delete(source);
+        }
+        for (const { source, plane, placement } of toPlace) {
+            applyPlacement(plane.surface, placement, plane);
+            this.update(source);
         }
         this.scroll();
     }
@@ -90,7 +109,7 @@ export class MediaColour {
         if (!plane.decoded || !plane.inked) {
             plane.surface.remove();
         } else if (!plane.surface.isConnected && source.isConnected) {
-            placeImage(plane.surface, source);
+            applyPlacement(plane.surface, readPlacement(source), plane);
             this.host.append(plane.surface);
         }
     }
@@ -119,5 +138,6 @@ export class MediaColour {
     dispose() {
         for (const { surface } of this.planes.values()) surface.remove();
         this.planes.clear();
+        this.sources = [];
     }
 }

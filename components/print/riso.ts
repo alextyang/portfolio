@@ -93,44 +93,59 @@ void main() {
     float near = 0.25 * (density(source(p + vec2(-1.0, -1.0))) + density(source(p + vec2(1.0, -1.0)))
                        + density(source(p + vec2(-1.0, 1.0))) + density(source(p + vec2(1.0, 1.0))));
     float sharp = d + 0.9 * (d - near);
-    float rough = (fbm(q / 1.4) - 0.47) * 0.20 + (vnoise(q / 7.0) - 0.5) * 0.08;
-    float solid = smoothstep(uThresh - 0.1, uThresh + 0.1, sharp + rough);
-
-    // 2. Coarse screen for midtones, kept off the edges of type.
-    float edge = abs(d - near) * 4.0;
-    // Steep, like the reference: pale tints stay mostly paper.
-    float mid = 0.6 * pow(smoothstep(0.08, uThresh + 0.15, d), 1.8);
-    mid *= 1.0 - smoothstep(0.25, 0.7, edge);
-    // Knock the screen back from solid ink, as a printer chokes a tint
-    // around type: dark text on a pale chip keeps a clean paper rim.
-    // A weaker screen contributes no ink.
-    if (mid > 0.02) {
-        float ko = 0.0;
-        for (int i = 0; i < 8; i++) {
-            float a = float(i) * 0.785398;
-            ko = max(ko, density(source(p + vec2(cos(a), sin(a)) * 2.5)));
-        }
-        mid *= 1.0 - smoothstep(uThresh - 0.04, uThresh + 0.12, ko);
+    // fbm is in [0, 0.9375] and vnoise is in [0, 1], so rough lies in
+    // [-0.134, 0.1335]. Outside these bounds smoothstep is exactly 0 or 1.
+    float solid = 0.0;
+    if (sharp >= uThresh + 0.1 + 0.1341) {
+        solid = 1.0;
+    } else if (sharp > uThresh - 0.1 - 0.1336) {
+        float rough = (fbm(q / 1.4) - 0.47) * 0.20 + (vnoise(q / 7.0) - 0.5) * 0.08;
+        solid = smoothstep(uThresh - 0.1, uThresh + 0.1, sharp + rough);
     }
 
-    vec2 r = mat2(0.70710678, -0.70710678, 0.70710678, 0.70710678) * q / uPitch;
-    float spot = 0.5 + 0.25 * (cos(6.2831853 * r.x) + cos(6.2831853 * r.y));
-    float jitter = (vnoise(q / 1.7) - 0.5) * 0.22;
-    float screen = mid > 0.02 ? smoothstep(spot - 0.07, spot + 0.07, mid + jitter) : 0.0;
+    // 2. Coarse screen for midtones, kept off the edges of type.
+    float screen = 0.0;
+    if (solid < 1.0 && d > 0.08) {
+        float edge = abs(d - near) * 4.0;
+        // Steep, like the reference: pale tints stay mostly paper.
+        float mid = 0.6 * pow(smoothstep(0.08, uThresh + 0.15, d), 1.8);
+        mid *= 1.0 - smoothstep(0.25, 0.7, edge);
+        // Knock the screen back from solid ink, as a printer chokes a tint
+        // around type: dark text on a pale chip keeps a clean paper rim.
+        // A weaker screen contributes no ink.
+        if (mid > 0.02) {
+            float ko = density(source(p + vec2(2.5, 0.0)));
+            if (ko < uThresh + 0.12) ko = max(ko, density(source(p + vec2(1.7677672, 1.7677667))));
+            if (ko < uThresh + 0.12) ko = max(ko, density(source(p + vec2(0.0000008, 2.5))));
+            if (ko < uThresh + 0.12) ko = max(ko, density(source(p + vec2(-1.7677661, 1.7677678))));
+            if (ko < uThresh + 0.12) ko = max(ko, density(source(p + vec2(-2.5, 0.0000016))));
+            if (ko < uThresh + 0.12) ko = max(ko, density(source(p + vec2(-1.7677684, -1.7677655))));
+            if (ko < uThresh + 0.12) ko = max(ko, density(source(p + vec2(-0.0000025, -2.5))));
+            if (ko < uThresh + 0.12) ko = max(ko, density(source(p + vec2(1.7677649, -1.7677690))));
+            mid *= 1.0 - smoothstep(uThresh - 0.04, uThresh + 0.12, ko);
+        }
+        if (mid > 0.02) {
+            vec2 r = mat2(0.70710678, -0.70710678, 0.70710678, 0.70710678) * q / uPitch;
+            float spot = 0.5 + 0.25 * (cos(6.2831853 * r.x) + cos(6.2831853 * r.y));
+            float jitter = (vnoise(q / 1.7) - 0.5) * 0.22;
+            screen = smoothstep(spot - 0.07, spot + 0.07, mid + jitter);
+        }
+    }
 
     float ink = max(solid, screen);
 
     // 3. Ink film: mottle, pinholes in solids, rare specks on bare paper.
-    float film = 0.94 + 0.10 * fbm(q / 60.0);
-    vec2 pin = floor(q / 3.0);
-    if (hash12(pin + 5.3) > 0.994) {
-        vec2 o = vec2(hash12(pin + 1.7), hash12(pin + 9.1)) * 2.0 + 0.5;
-        ink *= 1.0 - 0.85 * (1.0 - smoothstep(0.3, 0.75, length(mod(q, 3.0) - o)));
+    if (ink > 0.0) {
+        vec2 pin = floor(q / 3.0);
+        if (hash12(pin + 5.3) > 0.994) {
+            vec2 o = vec2(hash12(pin + 1.7), hash12(pin + 9.1)) * 2.0 + 0.5;
+            ink *= 1.0 - 0.85 * (1.0 - smoothstep(0.3, 0.75, length(mod(q, 3.0) - o)));
+        }
     }
     vec2 sp = floor(q / 2.0);
     if (ink < 0.01 && hash12(sp + 33.0) > 0.99985) ink = 0.45;
 
-    float coverage = ink * film;
+    float coverage = ink > 0.0 ? ink * (0.94 + 0.10 * fbm(q / 60.0)) : 0.0;
 #endif
 #ifdef RISO_BAKE
     // Film can exceed 1.0. Reserve that headroom in the lossless 8-bit plate.
@@ -143,7 +158,8 @@ void main() {
     vec2 g = p / 1.5 + uSeed * 31.7;
     float gain = paperGrain(g, floor(p / 0.5), fbm(g * 0.07));
 #endif
-    vec3 col = uPaper * mix(1.0, gain, 0.75) * pow(uInk, vec3(coverage));
+    vec3 col = uPaper * mix(1.0, gain, 0.75);
+    if (coverage > 0.0) col *= pow(uInk, vec3(coverage));
     gl_FragColor = vec4(encode(col) * cornerAlpha, cornerAlpha);
 #endif
 }
