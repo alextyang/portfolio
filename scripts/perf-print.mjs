@@ -348,11 +348,32 @@ async function runScroll({ speed, limit, mode }) {
                 let inkGap = false;
                 for (const { el, top, bottom } of boxes) {
                     if (top >= y + innerHeight || bottom <= y) continue;
+                    const label = el.dataset.ink || el.tagName.toLowerCase();
                     if (!el.dataset.inkReady) {
-                        missingInk.add(el.dataset.ink || el.tagName.toLowerCase());
+                        missingInk.add(label);
                         inkGap = true;
+                    } else if (el.matches(".case-video-time-plain") && el.hasAttribute("data-ink-canvas")) {
+                        const canvas = el.querySelector(":scope > canvas.case-video-time-live");
+                        const cs = canvas ? getComputedStyle(canvas) : null;
+                        const cr = canvas ? canvas.getBoundingClientRect() : null;
+                        if (
+                            el.dataset.inkReady !== "live" ||
+                            !canvas ||
+                            canvas.width <= 0 ||
+                            canvas.height <= 0 ||
+                            !cr ||
+                            cr.width <= 0 ||
+                            cr.height <= 0 ||
+                            !cs ||
+                            cs.display === "none" ||
+                            cs.visibility !== "visible" ||
+                            !(Number(cs.opacity) > 0)
+                        ) {
+                            missingInk.add(label + ":no-canvas");
+                            inkGap = true;
+                        }
                     } else if (getComputedStyle(el, "::before").backgroundImage === "none") {
-                        missingInk.add((el.dataset.ink || el.tagName.toLowerCase()) + ":no-bg");
+                        missingInk.add(label + ":no-bg");
                         inkGap = true;
                     }
                 }
