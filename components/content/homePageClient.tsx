@@ -104,10 +104,10 @@ export default function HomePageClient({
                     <LandingHeader subPage={subPage} onSubPageChange={updateSubPage} />
                 </div>
 
-                <main className="relative w-full mt-20 px-4 md:px-0">
+                <main className="relative w-full mt-24 sm:mt-28 px-4 md:px-0">
                     <PosterGlyphCanvasHost>
                         <GenreProjectPoster />
-                        <p data-ink="centre" className="sans small mt-10! sm:mt-12! mb-0! flex items-center"><span className="min-w-0 opacity-60">Developer @ Center Centre&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t border-black" /></p>
+                        <p data-ink="centre" className="sans small mt-16! sm:mt-20! mb-0! flex items-center"><span className="min-w-0 opacity-60">Developer @ Center Centre&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t border-black" /></p>
                         <p data-ink="work">
                             I made the systems behind the business easier for the team to use and adapt as its needs changed.
                         </p>
