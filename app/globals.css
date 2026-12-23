@@ -37,6 +37,16 @@ html:not([data-print]) [data-ink="centre"] .border-black {
   opacity: 0.3;
 }
 
+/* Plain mode softens the three homepage poster titles and raises their
+   subtitles from 60% to 85% opacity; print mode stays untouched. */
+html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"]) > h3 {
+  --weight-heading: 450;
+}
+
+html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"]) > p {
+  opacity: 0.85;
+}
+
 @media (max-width: 768px) {
   :root {
     --page-x-margin: 48px;

@@ -336,8 +336,9 @@ html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"]:not([data-ink-re
 
 html[data-print]:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }
 /* Keep the three homepage poster subtitles at full ink darkness in print only;
-   plain mode keeps their 60% opacity. Non-!important color lets [data-ink-ready]
-   hide the DOM text so settled baked or live ink never overlays a duplicate. */
+   plain mode raises them to 85% opacity in app/globals.css. Non-!important
+   color lets [data-ink-ready] hide the DOM text so settled baked or live ink
+   never overlays a duplicate. */
 html[data-print] [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"]) > p {
   opacity: 1;
   color: var(--text-copy);
