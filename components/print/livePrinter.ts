@@ -44,9 +44,22 @@ export async function openPrinter(_canvas: HTMLCanvasElement, signal: AbortSigna
     const gpu = new PrintGL(gl, tile);
     signal.removeEventListener("abort", lose);
     signal.addEventListener("abort", () => { gpu.dispose(); lose(); }, { once: true });
-    const waitTick = () => document.documentElement.hasAttribute("data-vt-preparing")
-        ? new Promise<void>(resolve => { window.setTimeout(resolve, 8); })
-        : new Promise<void>(resolve => { requestAnimationFrame(() => resolve()); });
+    const waitTick = () => new Promise<void>(resolve => {
+        if (document.documentElement.hasAttribute("data-vt-preparing")) {
+            window.setTimeout(resolve, 8);
+            return;
+        }
+        let settled = false;
+        const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            cancelAnimationFrame(raf);
+            resolve();
+        };
+        const raf = requestAnimationFrame(done);
+        const timer = window.setTimeout(done, 24);
+    });
     while (!signal.aborted && !gpu.ready()) await waitTick();
     if (signal.aborted) return;
     const printer = new LiveFrame(gpu);

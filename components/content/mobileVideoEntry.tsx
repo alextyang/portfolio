@@ -1,7 +1,11 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
-import { shouldSuppressMobileVideoEntry } from "../print/pageTransitions";
+import {
+    isManagedFreshNavigation,
+    markFreshMobileVideoScroll,
+    shouldSuppressMobileVideoEntry,
+} from "../print/pageTransitions";
 
 export default function MobileVideoEntry({ enabled }: { enabled: boolean }) {
     const spacerRef = useRef<HTMLDivElement>(null);
@@ -26,8 +30,13 @@ export default function MobileVideoEntry({ enabled }: { enabled: boolean }) {
             }
         };
         enterVideo();
-        // Next applies its new-route scroll reset after layout effects. Reapply
-        // before the next frame; saved history entries never reach this branch.
+        if (isManagedFreshNavigation()) {
+            markFreshMobileVideoScroll();
+            return;
+        }
+        // Unmanaged navigations let Next apply its scroll reset after layout effects;
+        // avoid scheduling rAF while a View Transition snapshot is preparing.
+        if (document.documentElement.hasAttribute("data-vt-preparing")) return;
         const frame = window.requestAnimationFrame(enterVideo);
         return () => window.cancelAnimationFrame(frame);
     }, [enabled]);

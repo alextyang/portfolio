@@ -38,9 +38,11 @@
   edges, subtle hugging specks) and makes no request to the print host or WebGL; print mode shows the
   filled `--proof` blue drawing with paper-coloured knockout details (transparent alpha). Pressing
   the `<button type="button" aria-pressed>` sweeps the filled drawing across the outline (or back)
-  over 900 ms with `clip-path` only (no transforms or grain resampling; skipped immediately under
-  `prefers-reduced-motion`), writes `localStorage["print-mode"]`, clears any `?print=` URL override,
-  and toggles the live hardware WebGL shader (`data-print="1"`, `data-print-gl="hardware"`, no
+  over 220 ms with `clip-path` only (concurrent with the mode View Transition via a dedicated
+  `printer-switch` VT name on the visible icon, with a 220 ms CSS fallback without VT; skipped
+  immediately under `prefers-reduced-motion`), writes `localStorage["print-mode"]`, clears any
+  `?print=` URL override, starts preloading `printEngine` / `livePrinter` on confirmed ON intent, and
+  toggles the live hardware WebGL shader (`data-print="1"`, `data-print-gl="hardware"`, no
   `data-atoms`) on/off without reloading. Hardware WebGL availability
   (`failIfMajorPerformanceCaveat: true` + unmasked renderer check via `printGL.ts` `probe`) is probed
   only when the footer is near the viewport or on first interaction; without hardware graphics, on
@@ -96,13 +98,17 @@
   zero-WebGL prebaked mode (`?print=baked`) runs via `bakedLayers.ts` without mounting the glyph
   canvas or WebGL. Print toggles and internal page navigations (`/` <-> `/case/*`, Return link,
   and browser back/forward via Navigation API `traverse` with a capture-phase `popstate` fallback)
-  crossfade smoothly over 380 ms (`cubic-bezier(0.22, 1, 0.36, 1)`) using the View Transitions API
-  (`pageTransitions.ts`, shortened to 80 ms under `prefers-reduced-motion`; direct fallback when
-  unsupported), holding the outgoing snapshot opaque (`minOld: 1`, `mix-blend-mode: normal`) until
-  incoming print/glyph readiness completes (`data-vt-preparing`, `data-ink-instant`, synchronous
-  `toDataURL` encoding during snapshot preparation, `ImmediateResizeObserver` + R3F `advance()`
-  pump for plain glyph readiness, and `loading="eager"` on `CasePoster`). On mobile (`<640px`),
-  toggling print preserves the footer switch's viewport Y across `MobileVideoEntry` mount/unmount.
+  crossfade smoothly via the View Transitions API (`pageTransitions.ts`: 180 ms for route changes,
+  220 ms for mode changes, `cubic-bezier(0.22, 1, 0.36, 1)`; bypassed directly under
+  `prefers-reduced-motion` and when VT is unsupported), holding the outgoing snapshot opaque
+  (`mix-blend-mode: normal`) until incoming visible ink/glyph readiness completes within tight
+  bounds (no unconditional video or frame-chain hold; `data-vt-preparing`, `data-ink-instant`,
+  synchronous `toDataURL` encoding during snapshot preparation, `ImmediateResizeObserver` + R3F
+  `advance()` pump for plain glyph readiness, and `loading="eager"` on `CasePoster`). Managed
+  internal pushes pass `{ scroll: false }` and align ordinary top, hash, and mobile print video
+  entry scroll deterministically before snapshot capture. On mobile (`<640px`), toggling print
+  preserves the footer switch's viewport Y across `MobileVideoEntry` mount/unmount (including
+  non-VT and reduced-motion paths).
   `livePrint.worker.ts`, `printedIntro.ts`, `posterScene.tsx`, `printImage.tsx`,
   and `printPlate.ts` were removed.
   See [docs/reports/2026-12-19-live-shader.md](docs/reports/2026-12-19-live-shader.md) for

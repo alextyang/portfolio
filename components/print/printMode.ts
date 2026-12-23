@@ -2,9 +2,10 @@
 
 import { useSyncExternalStore } from "react";
 import {
-    nextFrames,
+    MODE_READY_WAIT_MS,
+    preloadPrintEngine,
+    pushSuppressMobileVideoEntry,
     runSmoothTransition,
-    setSuppressMobileVideoEntry,
     waitForPrintReady,
 } from "./pageTransitions";
 
@@ -155,12 +156,16 @@ export function persistPrintMode(enabled: boolean) {
 }
 
 // Toggle print mode from the footer switch, persisting the choice on this device.
-// Turning print on activates the live hardware WebGL shader without atoms.
-// Runs inside a View Transition so plain and print crossfade with no blank frame
-// or unprinted flash, and keeps the footer switch anchored on mobile.
+// Turning print on activates the live hardware WebGL shader without atoms and starts
+// loading the engine immediately alongside the outgoing snapshot. Runs inside a View
+// Transition (when supported and motion is allowed) so plain/print and the printer
+// icon transition concurrently, keeping the footer switch anchored across height changes.
 export function togglePrintMode(next?: boolean, options?: { onApplied?: () => void }) {
+    if (typeof document === "undefined") return;
     const root = document.documentElement;
     const enabled = next ?? !root.hasAttribute("data-print");
+    if (enabled) preloadPrintEngine();
+
     let notified = false;
     const notifyApplied = () => {
         if (notified) return;
@@ -178,30 +183,55 @@ export function togglePrintMode(next?: boolean, options?: { onApplied?: () => vo
         notifyApplied();
     };
 
-    if (typeof document === "undefined" || typeof document.startViewTransition !== "function") {
-        applyState();
-        return;
-    }
-
-    void runSmoothTransition(async (signal) => {
-        const anchor = document.querySelector<HTMLElement>(".site-footer");
-        const beforeTop = anchor?.getBoundingClientRect().top ?? null;
-        setSuppressMobileVideoEntry(true);
-        try {
-            applyState();
-            await nextFrames(2, signal);
-            if (anchor && beforeTop !== null && anchor.isConnected) {
-                const afterTop = anchor.getBoundingClientRect().top;
-                const delta = afterTop - beforeTop;
-                if (Math.abs(delta) > 0.5) {
-                    window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior: "instant" });
-                }
-            }
-            await waitForPrintReady(enabled, signal);
-        } finally {
-            setSuppressMobileVideoEntry(false);
+    const reanchorFooter = (anchor: HTMLElement | null, beforeTop: number | null) => {
+        if (!anchor || beforeTop === null || !anchor.isConnected) return;
+        const afterTop = anchor.getBoundingClientRect().top;
+        const delta = afterTop - beforeTop;
+        if (Math.abs(delta) > 0.5) {
+            window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior: "instant" });
         }
-    }).finally(notifyApplied);
+    };
+
+    const isHomeMobileVideoToggle = () =>
+        window.matchMedia("(max-width: 639px)").matches &&
+        !!document.querySelector("[data-home-page]") &&
+        !["resume", "contact"].includes(new URLSearchParams(location.search).get("p") ?? "");
+
+    void runSmoothTransition(
+        async (signal) => {
+            if (signal.aborted) return;
+            const anchor = document.querySelector<HTMLElement>(".site-footer");
+            const beforeTop = anchor?.getBoundingClientRect().top ?? null;
+            const hadVideoEntry = !!document.querySelector("[data-video-entry]");
+            const needsMobileVideoCheck = isHomeMobileVideoToggle() && hadVideoEntry !== enabled;
+            const releaseSuppress = pushSuppressMobileVideoEntry();
+            try {
+                applyState();
+                reanchorFooter(anchor, beforeTop);
+                await Promise.resolve();
+                if (signal.aborted) return;
+                reanchorFooter(anchor, beforeTop);
+                if (needsMobileVideoCheck && !!document.querySelector("[data-video-entry]") === hadVideoEntry) {
+                    await new Promise<void>((resolve) => {
+                        const timer = window.setTimeout(resolve, 0);
+                        signal.addEventListener("abort", () => {
+                            clearTimeout(timer);
+                            resolve();
+                        }, { once: true });
+                    });
+                    if (signal.aborted) return;
+                    reanchorFooter(anchor, beforeTop);
+                }
+                if (document.documentElement.hasAttribute("data-vt-preparing")) {
+                    await waitForPrintReady(enabled, signal, MODE_READY_WAIT_MS);
+                    if (!signal.aborted) reanchorFooter(anchor, beforeTop);
+                }
+            } finally {
+                releaseSuppress();
+            }
+        },
+        { kind: enabled ? "mode-to-on" : "mode-to-off", includePrinter: true },
+    ).finally(notifyApplied);
 }
 
 // Print mode and live hardware availability are independent. A failed or
