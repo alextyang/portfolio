@@ -101,10 +101,27 @@ body:has([data-home-page]) [data-page-print-overlay] {
 body:has([data-home-page]) [data-page-print-overlay][data-video-ready] { opacity: 1 }
 body:has([data-home-page]) [data-page-print-overlay] [data-print-live] { animation: none }
 #page-content-container { z-index: 1 }
+/* Match the mobile print video header offset before hydration mounts
+   MobileVideoEntry (28px video strip + 64px panel top padding = 92px),
+   avoiding a layout shift when printMode hydrates on 390px viewports. */
+@media (max-width: 639.98px) {
+  html[data-print]:not([data-bake-ink]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) {
+    padding-top: 28px;
+  }
+  html[data-print]:not([data-bake-ink]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) > #page-content-container {
+    padding-top: 4rem;
+  }
+}
+
 /* Keep the panel visually seamless with paper on first paint without clearing
-   backdrop-filter or opacity, which PrintLayers.frost() reads on hardware GL. */
+   backdrop-filter or opacity, which PrintLayers.frost() reads on hardware GL.
+   Also prevent GlassBackground's top/height transition from animating layout
+   geometry and triggering CLS shifts on fresh mobile print loads. */
 html[data-print]:not([data-bake-ink]) [data-home-page] [data-print-glass][data-print-glass] {
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
+}
+html[data-print] [data-home-page] [data-print-glass] {
+  transition-property: opacity;
 }
 [data-video-ready] ~ [data-home-page] [data-print-glass] { visibility: hidden }
 html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%) }
