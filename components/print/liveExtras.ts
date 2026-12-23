@@ -1254,8 +1254,9 @@ class FlipPrinter {
         for (const board of document.querySelectorAll<HTMLElement>(".rf-flip")) {
             if (board.closest(SKIP_ROOT) || !isVisible(board)) continue;
             active.add(board);
-            if (immediate) this.renderBoard(board);
-            else this.queue.add(board);
+            if (immediate) {
+                if (this.renderBoard(board)) this.ensureLoop();
+            } else this.queue.add(board);
         }
         for (const [board, entry] of this.entries) {
             if (!active.has(board) || !board.isConnected) {
@@ -1288,7 +1289,7 @@ class FlipPrinter {
                 if (r.bottom <= -40 || r.top >= innerHeight + 40) continue;
             }
             this.queue.delete(board);
-            this.renderBoard(board);
+            if (this.renderBoard(board)) this.ensureLoop();
             didWork = true;
         }
         return didWork;
@@ -1337,6 +1338,7 @@ class FlipPrinter {
         });
     }
 
+    // Keep a single rAF scheduler here; renderBoard only draws and reports animation state.
     private ensureLoop() {
         if (this.rafId || this.disposed) return;
         const tick = () => {
@@ -1346,7 +1348,9 @@ class FlipPrinter {
             for (const board of this.entries.keys()) {
                 if (this.renderBoard(board)) anyAnimating = true;
             }
-            if (anyAnimating) this.rafId = requestAnimationFrame(tick);
+            if (anyAnimating && !this.rafId && !this.disposed) {
+                this.rafId = requestAnimationFrame(tick);
+            }
         };
         this.rafId = requestAnimationFrame(tick);
     }
@@ -1383,12 +1387,10 @@ class FlipPrinter {
         const sig = cardStates.map(c => `${c.shown}:${c.phase >= 0 ? c.phase.toFixed(3) : "s"}`).join("|") +
             `|${Math.round(boardRect.width)}x${Math.round(boardRect.height)}`;
         if (entry && entry.sig === sig) {
-            if (animating) this.ensureLoop();
             return animating;
         }
         // Throttle mid-flip redraws to ~30 fps so GPU draws stay low while looking smooth.
         if (entry && animating && now - entry.lastDraw < 33) {
-            this.ensureLoop();
             return true;
         }
 
@@ -1503,7 +1505,6 @@ class FlipPrinter {
         entry.lastDraw = now;
         this.count++;
         board.dataset.liveFlipReady = "1";
-        if (animating) this.ensureLoop();
         return animating;
     }
 
