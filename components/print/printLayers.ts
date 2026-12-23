@@ -9,6 +9,13 @@ import type { Printer } from "./livePrinter";
 import risoSizes from "./risoSizes.json";
 import { positionRect, VideoPlane, type Position, type ViewportSnapshot } from "./videoPlane";
 
+function snapBufferSize(canvas: HTMLCanvasElement, rect: DOMRect, dpr: number) {
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+}
+
 const bakedRisoPlates: Record<string, { tone: string; widths: number[]; wide: boolean }> = risoSizes;
 
 type Region = { rect: DOMRect; fixed: boolean; video?: MediaBox; source?: HTMLVideoElement };
@@ -1743,6 +1750,9 @@ export class PrintLayers {
                     place(canvas, rect, d, false);
                     canvas.style.borderRadius = r ? `${r}px` : "";
                     canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
+                } else {
+                    // Resize the backing store before gpu.draw so Pass 3's place() never wipes fresh pixels.
+                    snapBufferSize(canvas, rect, d);
                 }
                 const ok = this.gpu.draw({ layers: regionInputs, rect, dpr: d, video }, canvas);
                 allOk = allOk && ok;
@@ -1799,6 +1809,9 @@ export class PrintLayers {
                 place(canvas, position, d, fixed);
                 canvas.style.borderRadius = r ? `${r}px` : "";
                 canvas.style.clipPath = r ? `inset(0 round ${r}px)` : "";
+            } else {
+                // Resize the backing store before gpu.draw so Pass 3's place() never wipes fresh pixels.
+                snapBufferSize(canvas, position, d);
             }
             const ok = this.gpu.draw({
                 layers: regionInputs,
