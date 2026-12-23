@@ -94,10 +94,10 @@ export const printFragment = /* glsl */ `
 
     // Gaussian reconstruction of the dither: neighbouring ink cells merge into
     // the soft, blobby dots that ink makes when it wicks into paper.
-    float inkField(vec2 g, float sigma, bool barePaper) {
+    float inkField(vec2 g, bool barePaper) {
         vec2 base = floor(g - 0.5);
         float acc = 0.0;
-        float k = 1.0 / (2.0 * sigma * sigma);
+        const float k = 1.65289256; // 1.0 / (2.0 * 0.55 * 0.55)
         // exp(-(dx*dx + dy*dy)*k) = exp(-dx*dx*k)*exp(-dy*dy*k).
         // Eight exponentials reconstruct the same 16-tap Gaussian. Keep the
         // taps: uPlate is NEAREST, so hardware bilinear pairing is not valid.
@@ -106,12 +106,29 @@ export const printFragment = /* glsl */ `
         vec4 wx = exp(-dx * dx * k);
         vec4 wy = exp(-dy * dy * k);
         float wsum = dot(wx, vec4(1.0)) * dot(wy, vec4(1.0));
-        for (int j = -1; j <= 2; j++) {
-            for (int i = -1; i <= 2; i++) {
-                vec2 cell = base + vec2(float(i), float(j));
-                float w = wx[i + 1] * wy[j + 1];
-                vec4 tap = plateAt(cell);
-                acc += w * (barePaper ? tap.a : tap.r);
+        vec2 invGrid = 1.0 / uGrid;
+        vec2 uv0 = (base - 0.5) * invGrid;
+        if (barePaper) {
+            for (int j = 0; j < 4; j++) {
+                float uy = uv0.y + float(j) * invGrid.y;
+                vec4 row = vec4(
+                    texture2D(uPlate, vec2(uv0.x, uy)).a,
+                    texture2D(uPlate, vec2(uv0.x + invGrid.x, uy)).a,
+                    texture2D(uPlate, vec2(uv0.x + 2.0 * invGrid.x, uy)).a,
+                    texture2D(uPlate, vec2(uv0.x + 3.0 * invGrid.x, uy)).a
+                );
+                acc += dot(wx, row) * wy[j];
+            }
+        } else {
+            for (int j = 0; j < 4; j++) {
+                float uy = uv0.y + float(j) * invGrid.y;
+                vec4 row = vec4(
+                    texture2D(uPlate, vec2(uv0.x, uy)).r,
+                    texture2D(uPlate, vec2(uv0.x + invGrid.x, uy)).r,
+                    texture2D(uPlate, vec2(uv0.x + 2.0 * invGrid.x, uy)).r,
+                    texture2D(uPlate, vec2(uv0.x + 3.0 * invGrid.x, uy)).r
+                );
+                acc += dot(wx, row) * wy[j];
             }
         }
         return acc / wsum;
@@ -135,7 +152,7 @@ export const printFragment = /* glsl */ `
         #else
         const bool barePaper = false;
         #endif
-        float field = inkField(gw, 0.55, barePaper);
+        float field = inkField(gw, barePaper);
         float density = plate.g;
 
         vec2 toothCell = floor(documentG * TOOTH_SCALE);
@@ -152,17 +169,22 @@ export const printFragment = /* glsl */ `
         }
 
         #ifdef SHARED_PAPER
-        vec2 grain = paperFactors(documentG);
+        vec2 grain = vec2(1.0);
+        bool hasGrain = false;
         #else
-        // Paper also uses mottle, even where no ink transfers.
-        float mottle = fbm(s * 0.07);
+        float mottle = 0.0;
+        bool hasMottle = false;
         #endif
         float film = 1.0;
         if (ink > 0.0) {
             // Film and pinholes only multiply ink, so zero ink needs neither.
             #ifdef SHARED_PAPER
+            grain = paperFactors(documentG);
+            hasGrain = true;
             film = grain.g;
             #else
+            mottle = fbm(s * 0.07);
+            hasMottle = true;
             film = baseFilm(s, mottle);
             #endif
             film *= 1.0 + 0.12 * smoothstep(0.55, 0.95, field) * smoothstep(0.6, 1.0, density);
@@ -186,25 +208,34 @@ export const printFragment = /* glsl */ `
         float layers = ink * film + haze * (1.0 - ink);
 
         // Paper: cool off-white, fibres and tooth.
-        #ifdef SHARED_PAPER
-        float textureGain = grain.r;
-        #else
-        float textureGain = paperGrain(s, toothCell, mottle);
-        #endif
-        #ifdef PAGE_PRINT
-        textureGain = mix(1.0, textureGain, 0.75);
-        #endif
-        // Apply the current plate's mask after the shared texture lookup.
-        if (barePaper) textureGain = mix(textureGain, 1.0, 0.22);
-        vec3 paper = uPaper * textureGain;
-
-        vec3 transmit = pow(uInk, vec3(layers));
-        vec3 printCol = paper * transmit;
+        vec3 printCol = vec3(0.0);
         float printAlpha = 1.0;
-        if (uKeyWhite > 0.5) {
-            printAlpha = clamp(1.0 - dot(transmit, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-            printCol = printAlpha > 1e-4 ? pow(uInk, vec3(max(layers, 1.0))) : vec3(0.0);
+        #ifdef PAGE_PRINT
+        if (!uAtom) {
+        #endif
+            #ifdef SHARED_PAPER
+            if (!hasGrain) grain = paperFactors(documentG);
+            float textureGain = grain.r;
+            #else
+            if (!hasMottle) mottle = fbm(s * 0.07);
+            float textureGain = paperGrain(s, toothCell, mottle);
+            #endif
+            #ifdef PAGE_PRINT
+            textureGain = mix(1.0, textureGain, 0.75);
+            #endif
+            // Apply the current plate's mask after the shared texture lookup.
+            if (barePaper) textureGain = mix(textureGain, 1.0, 0.22);
+            vec3 paper = uPaper * textureGain;
+
+            vec3 transmit = layers > 0.0 ? pow(uInk, vec3(layers)) : vec3(1.0);
+            printCol = paper * transmit;
+            if (uKeyWhite > 0.5) {
+                printAlpha = clamp(1.0 - dot(transmit, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+                printCol = printAlpha > 1e-4 ? pow(uInk, vec3(max(layers, 1.0))) : vec3(0.0);
+            }
+        #ifdef PAGE_PRINT
         }
+        #endif
 
         #ifdef PAGE_PRINT
         // The page never reveals its source, even at the edge of a dot.

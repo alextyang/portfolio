@@ -31,37 +31,44 @@ const composite = /* glsl */ `
         gl_FragColor = texture2D(uTexture, uCrop.xy + vUv * uCrop.zw) * (uOpacity * mask);
     }
 `;
-// Separable gaussian, sigma 4 texels: 25 taps one texel apart reach 3 sigma.
+// Linear-paired symmetric separable gaussian, sigma 4 texels (exact equivalent
+// of the 25-tap -12..12 kernel on a LINEAR-filtered texture, with 0 exp() calls).
 const blurFragment = /* glsl */ `
     precision highp float;
     varying vec2 vUv;
     uniform sampler2D uTexture;
     uniform vec2 uStep;
     void main() {
-        vec4 sum = vec4(0.0);
-        float total = 0.0;
-        for (int i = -12; i <= 12; i++) {
-            float f = float(i);
-            float w = exp(-0.5 * f * f / 16.0);
-            sum += w * texture2D(uTexture, vUv + uStep * f);
-            total += w;
-        }
-        gl_FragColor = sum / total;
+        vec4 sum = texture2D(uTexture, vUv) * 0.09990836;
+        sum += (texture2D(uTexture, vUv + uStep * 1.47657965) + texture2D(uTexture, vUv - uStep * 1.47657965)) * 0.18500332;
+        sum += (texture2D(uTexture, vUv + uStep * 3.44552954) + texture2D(uTexture, vUv - uStep * 3.44552954)) * 0.13601227;
+        sum += (texture2D(uTexture, vUv + uStep * 5.41489885) + texture2D(uTexture, vUv - uStep * 5.41489885)) * 0.07817687;
+        sum += (texture2D(uTexture, vUv + uStep * 7.38491214) + texture2D(uTexture, vUv - uStep * 7.38491214)) * 0.03512782;
+        sum += (texture2D(uTexture, vUv + uStep * 9.35577489) + texture2D(uTexture, vUv - uStep * 9.35577489)) * 0.01233833;
+        sum += (texture2D(uTexture, vUv + uStep * 11.32766830) + texture2D(uTexture, vUv - uStep * 11.32766830)) * 0.00338721;
+        gl_FragColor = sum;
     }
 `;
-const print = "#define PAGE_PRINT\nuniform bool uAtom;\nuniform bool uForeground;\nuniform lowp sampler2D uMask;\n" + printFragment.replace("#include <colorspace_fragment>", `
+const print = "#define PAGE_PRINT\nuniform bool uAtom;\nuniform bool uForeground;\nuniform vec3 uPaperSrgb;\nuniform lowp sampler2D uMask;\n" + printFragment.replace("#include <colorspace_fragment>", `
     // Same reconstructed dots, film and pinholes, without paper. Space 64
     // palette entries by optical opacity: 16 turned the smooth film mottle
     // of solid ink into hard-edged darker patches; 64 matches continuous
     // ink by eye at about half its lossless size.
     // Convert the selected ink back to premultiplied sRGB over mean paper.
     if (uAtom) {
+        if (layers <= 0.0) {
+            gl_FragColor = vec4(0.0);
+            return;
+        }
         float a = floor(63.0 * (1.0 - exp(-1.72 * layers)) / 0.89 + 0.5) / 63.0;
         a = clamp(a, 0.0, 1.0);
+        if (a <= 0.0) {
+            gl_FragColor = vec4(0.0);
+            return;
+        }
         float level = -log(1.0 - 0.89 * a) / 1.72;
-        vec3 base = 1.055 * pow(uPaper, vec3(1.0/2.4)) - 0.055;
         vec3 rgb = 1.055 * pow(uPaper * pow(uInk, vec3(level)), vec3(1.0/2.4)) - 0.055;
-        gl_FragColor = vec4(clamp(rgb - (1.0 - a) * base, vec3(0.0), vec3(a)), a);
+        gl_FragColor = vec4(clamp(rgb - (1.0 - a) * uPaperSrgb, vec3(0.0), vec3(a)), a);
         return;
     }
     vec3 c = gl_FragColor.rgb;
@@ -142,16 +149,18 @@ export function probe(canvas: HTMLCanvasElement | OffscreenCanvas) {
     return null;
 }
 
+type Target = { mirror: WebGLTexture; plate: WebGLTexture; gw: number; gh: number; mirrorKey?: string };
+
 export class PrintGL {
     private readonly passes;
     private readonly parallel;
     private readonly quad;
     private readonly fbo;
     private readonly textures = new Set<WebGLTexture>();
-    private readonly targets = new Map<string, { mirror: WebGLTexture; plate: WebGLTexture; gw: number; gh: number }>();
-    private readonly atomTarget: { mirror: WebGLTexture; plate: WebGLTexture; gw: number; gh: number };
+    private readonly targets = new Map<string, Target>();
+    private readonly atomTarget: Target;
     private coverage?: { texture: WebGLTexture; image: HTMLImageElement };
-    private blurTargets?: { a: WebGLTexture; b: WebGLTexture; width: number; height: number };
+    private blurTargets?: { a: WebGLTexture; b: WebGLTexture; width: number; height: number; key?: string };
     constructor(private readonly gl: GL, readonly atlas?: HTMLImageElement | ImageBitmap) {
         this.parallel = gl.getExtension("KHR_parallel_shader_compile");
         // Issue all compile/link requests before querying *any* link status.
@@ -185,18 +194,21 @@ export class PrintGL {
                 throw new Error(gl.getProgramInfoLog(handle) || "Page print shader link failed");
             }
         }
-        this.initPaper(this.passes[2]);
-        this.initPaper(this.passes[3]);
-        this.initPaper(this.passes[4]);
+        this.initPaper(this.passes[2], true);
+        this.initPaper(this.passes[3], false);
+        this.initPaper(this.passes[4], false);
         return true;
     }
 
-    private initPaper({ handle, uniform }: Pass) {
+    private initPaper({ handle, uniform }: Pass, withPaperSrgb: boolean) {
         const gl = this.gl;
         gl.useProgram(handle);
         const linear = (x: number) => ((x / 255 + 0.055) / 1.055) ** 2.4;
         const paper = [238, 239, 243].map(linear);
         gl.uniform3fv(uniform("uPaper"), paper);
+        if (withPaperSrgb) {
+            gl.uniform3fv(uniform("uPaperSrgb"), paper.map(c => 1.055 * (c ** (1 / 2.4)) - 0.055));
+        }
         gl.uniform3fv(uniform("uInk"), [45, 56, 138].map((x, i) => linear(x) / paper[i]));
         gl.uniform1f(uniform("uSeed"), PAPER_SEED);
         if (this.atlas) gl.uniform1i(uniform("uAtlas"), 1);
@@ -248,6 +260,7 @@ export class PrintGL {
                 this.allocate(t.plate, gw, gh);
                 t.gw = gw;
                 t.gh = gh;
+                t.mirrorKey = undefined;
             }
             return t;
         }
@@ -258,7 +271,7 @@ export class PrintGL {
             this.targets.set(key, existing);
             return existing;
         }
-        if (this.targets.size >= 8) {
+        if (this.targets.size >= 4) {
             const oldestKey = this.targets.keys().next().value!;
             const oldest = this.targets.get(oldestKey)!;
             this.targets.delete(oldestKey);
@@ -269,15 +282,15 @@ export class PrintGL {
         const plate = this.texture(this.gl.NEAREST);
         this.allocate(mirror, gw, gh);
         this.allocate(plate, gw, gh);
-        const created = { mirror, plate, gw, gh };
+        const created: Target = { mirror, plate, gw, gh };
         this.targets.set(key, created);
         return created;
     }
 
-    // Skip the normal print where a media pass will cover it. Leave the
-    // corners and enough room for the normal paper reconstruction kernel.
+    // Skip the normal print where a media pass or empty frame hole covers it.
+    // Leave corners and enough room for the normal paper reconstruction kernel.
     private edges(width: number, height: number, inset: number, box?: MediaBox,
-        x = 0, y = 0, scale = 1, flip = false) {
+        x = 0, y = 0, scale = 1, flip = false, hole?: DOMRect, holePad = 0) {
         const gl = this.gl;
         let x0 = inset, y0 = inset, x1 = width - inset, y1 = height - inset;
         if (box) {
@@ -287,8 +300,14 @@ export class PrintGL {
             y0 = Math.max(0, Math.ceil((box.rect.top - y) * scale + pad));
             y1 = Math.min(height, Math.floor((box.rect.bottom - y) * scale - pad));
             if (flip) [y0, y1] = [height - y1, height - y0];
+        } else if (hole) {
+            x0 = Math.max(0, Math.ceil((hole.left - x) * scale + holePad));
+            x1 = Math.min(width, Math.floor((hole.right - x) * scale - holePad));
+            y0 = Math.max(0, Math.ceil((hole.top - y) * scale + holePad));
+            y1 = Math.min(height, Math.floor((hole.bottom - y) * scale - holePad));
+            if (flip) [y0, y1] = [height - y1, height - y0];
         }
-        if ((!inset && !box) || x1 <= x0 || y1 <= y0) {
+        if ((!inset && !box && !hole) || x1 <= x0 || y1 <= y0) {
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
             return;
         }
@@ -382,7 +401,7 @@ export class PrintGL {
     // cost scales with the panel's area / (sigma/4)^2, never the viewport's
     // pixels. The edge is clamped, as in the CSS backdrop. Returns the
     // texture to composite over `area` (document CSS px) with linear filtering.
-    backdrop(sources: Layer[], area: DOMRect, sigma: number) {
+    backdrop(sources: Layer[], area: DOMRect, sigma: number, key?: string) {
         const { gl } = this;
         const width = Math.max(1, Math.ceil(area.width * 4 / sigma));
         const height = Math.max(1, Math.ceil(area.height * 4 / sigma));
@@ -393,6 +412,9 @@ export class PrintGL {
             this.allocate(t.b, width, height);
             t.width = width;
             t.height = height;
+            t.key = undefined;
+        } else if (key !== undefined && t.key === key) {
+            return t.a;
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
         gl.viewport(0, 0, width, height);
@@ -414,6 +436,7 @@ export class PrintGL {
         };
         run(t.a, t.b, 1 / width, 0);
         run(t.b, t.a, 0, 1 / height);
+        t.key = key;
         return t.a;
     }
 
@@ -421,9 +444,9 @@ export class PrintGL {
     // to the band or dirty box. Six extra texels cover the unsharp mask,
     // reconstruction and warp on each side of every crop.
     draw(layers: Layer[], rect: DOMRect, dpr: number, canvas: HTMLCanvasElement | null,
-        { x = 0, y = 0, figures, video, foreground = false, atom = false, pool = false }: {
+        { x = 0, y = 0, figures, video, foreground = false, atom = false, pool = false, hole, mirrorKey }: {
             x?: number; y?: number; foreground?: boolean; atom?: boolean; pool?: boolean;
-            figures?: MediaBox[]; video?: MediaBox;
+            figures?: MediaBox[]; video?: MediaBox; hole?: DOMRect; mirrorKey?: string;
         } = {}) {
         const { gl } = this;
         const [compose, screen, paper] = this.passes;
@@ -458,22 +481,51 @@ export class PrintGL {
             return uploaded;
         }
 
+        // Fast path for a standalone uncropped opaque live case video: sample
+        // the uploaded video texture directly in riso() and skip the mirror,
+        // compose, screen, and paper passes entirely.
+        if (video && !figures?.length && !foreground && !atom && !hole && layers.length === 1 &&
+            (layers[0].opacity ?? 1) >= 1 &&
+            (!layers[0].crop || (layers[0].crop[0] === 0 && layers[0].crop[1] === 0 && layers[0].crop[2] === 1 && layers[0].crop[3] === 1)) &&
+            Math.abs(layers[0].rect.x - video.rect.x) < 0.5 && Math.abs(layers[0].rect.y - video.rect.y) < 0.5 &&
+            Math.abs(layers[0].rect.width - video.rect.width) < 0.5 && Math.abs(layers[0].rect.height - video.rect.height) < 0.5) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, width, height);
+            gl.enable(gl.SCISSOR_TEST);
+            gl.scissor(0, 0, width, height);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.disable(gl.SCISSOR_TEST);
+            this.riso(layers[0], video, rect, dpr, width, height);
+            if (canvas) {
+                const ctx = canvas.getContext("2d", { alpha: true })!;
+                ctx.clearRect(x, y, width, height);
+                ctx.drawImage(gl.canvas, 0, gl.canvas.height - height, width, height, x, y, width, height);
+            }
+            return 0;
+        }
+
         const margin = 6;
         const ox = Math.round(rect.x * dpr) - margin, oy = Math.round(rect.y * dpr) - margin;
         const gw = width + 2 * margin, gh = height + 2 * margin;
         const left = ox / dpr, top = oy / dpr;
         const w = gw / dpr, h = gh / dpr;
         const target = this.getTargets(gw, gh, atom && !pool);
+        const reuseMirror = !atom && !video && !figures?.length && !foreground &&
+            mirrorKey !== undefined && target.mirrorKey === mirrorKey;
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.mirror, 0);
-        gl.viewport(0, 0, gw, gh);
-        gl.clearColor(1, 1, 1, foreground ? 0 : 1);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.enable(gl.BLEND);
-        gl.useProgram(compose.handle);
-        this.compose(layers, left, top, w, h, dpr);
-        gl.disable(gl.BLEND);
+        if (!reuseMirror) {
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.mirror, 0);
+            gl.viewport(0, 0, gw, gh);
+            gl.clearColor(1, 1, 1, foreground ? 0 : 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.enable(gl.BLEND);
+            gl.useProgram(compose.handle);
+            this.compose(layers, left, top, w, h, dpr);
+            gl.disable(gl.BLEND);
+            target.mirrorKey = (!atom && !video && !figures?.length && !foreground) ? mirrorKey : undefined;
+        }
 
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.plate, 0);
         gl.viewport(0, 0, gw, gh);
@@ -486,12 +538,19 @@ export class PrintGL {
         // The plate also needs its grid margin and the reconstruction kernel.
         const edge = video ? Math.ceil(video.radius * dpr) + 2 : 0;
         const still = figures?.find(f => f.baked);
-        this.edges(gw, gh, edge ? edge + 24 : 0, still, left, top, dpr);
+        this.edges(gw, gh, edge ? edge + 24 : 0, still, left, top, dpr, false, hole, 4);
 
         // Crop in the final viewport, not by clamping the kernel at a seam.
         const crop = [-margin / width, -margin / height, gw / width, gh / height];
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, width, height);
+        if (hole) {
+            gl.enable(gl.SCISSOR_TEST);
+            gl.scissor(0, 0, width, height);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.disable(gl.SCISSOR_TEST);
+        }
         gl.useProgram(paper.handle);
         gl.bindTexture(gl.TEXTURE_2D, target.plate);
         gl.uniform1i(paper.uniform("uAtom"), Number(atom));
@@ -506,7 +565,7 @@ export class PrintGL {
         gl.uniform2f(paper.uniform("uGrid"), gw, gh);
         gl.uniform2f(paper.uniform("uGridOrigin"), ox, oy);
         if (atom) gl.disable(gl.DITHER);
-        this.edges(width, height, edge, still, rect.x, rect.y, dpr, true);
+        this.edges(width, height, edge, still, rect.x, rect.y, dpr, true, hole, 0);
 
         if (atom) gl.enable(gl.DITHER);
 
@@ -526,11 +585,43 @@ export class PrintGL {
         return uploaded;
     }
 
+    // Release page-scoped pools and oversized scratch targets on navigation.
+    trim() {
+        const { gl } = this;
+        for (const t of this.targets.values()) {
+            this.release(t.mirror);
+            this.release(t.plate);
+        }
+        this.targets.clear();
+        if (this.coverage) {
+            this.release(this.coverage.texture);
+            this.coverage = undefined;
+        }
+        if (this.blurTargets) {
+            this.release(this.blurTargets.a);
+            this.release(this.blurTargets.b);
+            this.blurTargets = undefined;
+        }
+        if (this.atomTarget.gw * this.atomTarget.gh > 1024 * 1024) {
+            this.allocate(this.atomTarget.mirror, 1, 1);
+            this.allocate(this.atomTarget.plate, 1, 1);
+            this.atomTarget.gw = 1;
+            this.atomTarget.gh = 1;
+        }
+        this.atomTarget.mirrorKey = undefined;
+        gl.canvas.width = 1;
+        gl.canvas.height = 1;
+    }
+
     dispose() {
         for (const { handle } of this.passes) this.gl.deleteProgram(handle);
         this.gl.deleteFramebuffer(this.fbo);
         this.gl.deleteBuffer(this.quad);
         this.targets.clear();
+        this.coverage = undefined;
+        this.blurTargets = undefined;
         for (const texture of this.textures) this.release(texture);
+        this.gl.canvas.width = 0;
+        this.gl.canvas.height = 0;
     }
 }

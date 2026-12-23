@@ -51,6 +51,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         navGeneration++;
         liveLayers?.dispose();
         liveLayers = undefined;
+        gpu?.trim();
         bakedLayers?.dispose();
         bakedLayers = undefined;
         wake();
@@ -161,43 +162,53 @@ export function startPrint(canvas: HTMLCanvasElement) {
     }
 
     const observer = new MutationObserver(records => {
+        let needsLayout = false;
+        let needsFlips = false;
+        let needsHomeWake = false;
+        const dirtyRails = new Set<HTMLElement>();
+        const inkToInvalidate = new Set<HTMLElement>();
+        const inkSubtrees = new Set<Element>();
+        const figuresToInvalidate = new Set<Element>();
         for (const record of records) {
             const target = record.target instanceof Element ? record.target : record.target.parentElement;
             if (!target?.isConnected || host.contains(target) || target.closest("[data-print-movie]")) continue;
             if (locationKey !== location.href) return navigate();
             if (liveLayers) {
+                if (target.closest(".case-video-time-ink")) continue;
                 if (record.attributeName === "data-ink-ready" || record.attributeName === "data-ink-state" ||
-                    record.attributeName === "data-ink-sampling" || record.attributeName === "data-live-ink" ||
+                    record.attributeName === "data-ink-sampling" || record.attributeName === "data-ink-sampling-tone" ||
+                    record.attributeName === "data-live-ink" ||
                     record.attributeName === "data-live-frame" || record.attributeName === "data-live-frame-ready" ||
                     record.attributeName === "data-live-border-hidden" || record.attributeName === "data-live-svg-ready" ||
                     record.attributeName === "data-live-rail-ready" || record.attributeName === "data-live-flip-ready" ||
                     record.attributeName === "data-ink-instant") continue;
                 if (record.attributeName === "style") {
-                    if (target.matches(".case-video-rail")) liveLayers.updateDynamic();
-                    else if (target.closest("[data-print-glass], [data-home-page] > .fixed")) wake();
+                    if (target.matches(".case-video-rail")) dirtyRails.add(target as HTMLElement);
+                    else if (target.closest("[data-print-glass], [data-home-page] > .fixed")) needsHomeWake = true;
                     continue;
                 }
                 if (record.attributeName === "data-flip-from" || record.attributeName === "data-flip-shown" ||
-                    record.attributeName === "data-flip-started") {
-                    liveLayers.updateDynamic();
+                    record.attributeName === "data-flip-started" || target.closest(".rf-flip")) {
+                    needsFlips = true;
                     continue;
                 }
+                const inPhrases = (record.attributeName === "data-enter" || record.attributeName === "aria-hidden") &&
+                    !!target.closest(".ink-phrases");
                 if (record.attributeName === "data-ink" || record.type === "childList" ||
-                    record.attributeName === "data-show" || record.attributeName === "data-enter" ||
-                    record.attributeName === "aria-hidden" || record.attributeName === "aria-pressed" ||
-                    record.attributeName === "inert" ||
-                    record.attributeName === "data-figure-src" || record.attributeName === "class") {
-                    liveLayers.layout();
+                    record.attributeName === "aria-pressed" || record.attributeName === "inert" ||
+                    record.attributeName === "data-figure-src" || record.attributeName === "class" ||
+                    ((record.attributeName === "data-enter" || record.attributeName === "aria-hidden") && !inPhrases)) {
+                    needsLayout = true;
                 }
                 if (record.type === "characterData") {
                     const ink = target.closest<HTMLElement>("[data-ink], [data-live-ink]");
-                    if (ink) liveLayers.invalidateInk(ink);
+                    if (ink) inkToInvalidate.add(ink);
                 } else if (record.attributeName === "data-show" || record.attributeName === "data-enter" ||
                     record.attributeName === "aria-hidden" || record.attributeName === "class") {
-                    liveLayers.invalidateInkSubtree(target);
+                    inkSubtrees.add(target);
                 }
-                if (target.matches("img[data-print-figure]")) liveLayers.invalidate(target);
-                if (target.closest("[data-print-glass], [data-home-page] > .fixed")) wake();
+                if (target.matches("img[data-print-figure]")) figuresToInvalidate.add(target);
+                if (target.closest("[data-print-glass], [data-home-page] > .fixed")) needsHomeWake = true;
                 continue;
             }
             if (record.attributeName === "data-ink-ready") {
@@ -208,6 +219,15 @@ export function startPrint(canvas: HTMLCanvasElement) {
             if (record.type === "childList" || record.attributeName === "class" ||
                 record.attributeName === "aria-pressed" || record.attributeName === "data-figure-src") bakedLayers?.layout();
             if (target.matches("img[data-print-figure]")) bakedLayers?.invalidate(target);
+        }
+        if (liveLayers) {
+            if (needsLayout) liveLayers.layout();
+            if (dirtyRails.size) liveLayers.updateRails(dirtyRails);
+            if (needsFlips) liveLayers.updateFlips();
+            for (const ink of inkToInvalidate) liveLayers.invalidateInk(ink);
+            for (const sub of inkSubtrees) liveLayers.invalidateInkSubtree(sub);
+            for (const fig of figuresToInvalidate) liveLayers.invalidate(fig);
+            if (needsHomeWake) wake();
         }
     });
     observer.observe(document.body, {
@@ -228,7 +248,15 @@ export function startPrint(canvas: HTMLCanvasElement) {
         attributeFilter: ["data-vt-preparing"],
     });
 
-    const resize = new ResizeObserver(() => {
+    let lastBodyW = -1;
+    let lastBodyH = -1;
+    const resize = new ResizeObserver(entries => {
+        const box = entries[0]?.contentRect;
+        if (box) {
+            if (lastBodyW >= 0 && Math.abs(box.width - lastBodyW) <= 0.25 && Math.abs(box.height - lastBodyH) <= 0.25) return;
+            lastBodyW = box.width;
+            lastBodyH = box.height;
+        }
         liveLayers?.layout();
         bakedLayers?.layout();
     });

@@ -26,8 +26,15 @@ export const plateFragment = /* glsl */ `
         vec2 centre = gl_FragCoord.xy / uGrid;
         vec3 rgb = texture2D(uMirror, centre).rgb;
         // Fixed levels 0..1 (no image percentiles or viewport vignette).
-        float sourceLuminance = dot(rgb, vec3(0.299, 0.587, 0.114));
         float mx = max(max(rgb.r, rgb.g), rgb.b), mn = min(min(rgb.r, rgb.g), rgb.b);
+        float white = step(1.0, mn);
+        // Blank grain belongs to the shared tile, never to the transparent
+        // margin of a block. Exit before blur, noise, screen and speck math.
+        if (uAtom && white > 0.5) {
+            gl_FragColor = vec4(0.0, 0.0, 1.0, 0.0);
+            return;
+        }
+        float sourceLuminance = dot(rgb, vec3(0.299, 0.587, 0.114));
         float chroma = mx - mn;
         // For any blur in [0,1], sharpened luminance lies between
         // 1.9*source - .9 and 1.9*source (before clamping). At source <= .08
@@ -41,10 +48,12 @@ export const plateFragment = /* glsl */ `
             float luminance = sourceLuminance;
             // Radius-two box blur. Each LINEAR read halfway between
             // neighbours covers two texels; count the centre only once.
-            float blurred = 0.0;
+            float blurred = sourceLuminance / 25.0;
+            vec2 stepUv = 1.5 / uGrid;
             for (int y = -1; y <= 1; y++) {
                 for (int x = -1; x <= 1; x++) {
-                    vec2 uv = centre + 1.5 * vec2(float(x), float(y)) / uGrid;
+                    if (x == 0 && y == 0) continue;
+                    vec2 uv = centre + stepUv * vec2(float(x), float(y));
                     float weight = (x == 0 ? 1.0 : 2.0) * (y == 0 ? 1.0 : 2.0);
                     blurred += weight * dot(texture2D(uMirror, uv).rgb, vec3(0.299, 0.587, 0.114)) / 25.0;
                 }
@@ -68,21 +77,15 @@ export const plateFragment = /* glsl */ `
         vec2 paper = (documentCell + 0.5) / 1.5;
         float ground = 0.04 * (1.0 + 0.5 * (noise(paper * 0.005 + 7.0) - 0.5));
         d = ground + (1.0 - ground) * d;
-        float angle = radians(17.6);
-        vec2 screen = vec2(cos(angle) * paper.x + sin(angle) * paper.y,
-                          -sin(angle) * paper.x + cos(angle) * paper.y) / 2.5;
+        const float cosA = 0.95319067;
+        const float sinA = 0.30236989;
+        vec2 screen = vec2(cosA * paper.x + sinA * paper.y,
+                          -sinA * paper.x + cosA * paper.y) / 2.5;
         float threshold = 0.5 + 0.25 * (cos(6.28318530718 * screen.x) + cos(6.28318530718 * screen.y));
         float jitter = (hash12(documentCell + 7.0) - 0.5) * 0.12;
 
         // Only an all-white texel is bare paper. R keeps the original screen;
         // A thins the old 78% paper screen and random specks by a quarter.
-        float white = step(1.0, mn);
-        // Blank grain belongs to the shared tile, never to the transparent
-        // margin of a block. Keep neighbouring taps for edge reconstruction.
-        if (uAtom && white > 0.5) {
-            gl_FragColor = vec4(0.0, 0.0, 1.0, 0.0);
-            return;
-        }
         vec2 grain = vec2(1.0, mix(1.0, 0.78 * 0.75, white));
         vec2 ink = step(vec2(threshold), (d + jitter) * grain);
         if (d < 0.08) {
