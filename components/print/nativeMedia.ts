@@ -34,10 +34,9 @@ export class NativeMedia {
 
     private ensureHalftone(wrapper: HTMLElement) {
         if (this.halftoned.has(wrapper)) return;
-        for (const layer of ["burn", "clamp-low", "dodge", "clamp-high"] as const) {
-            if (wrapper.querySelector(`[data-print-video-halftone="${layer}"]`)) continue;
+        if (!wrapper.querySelector("[data-print-video-halftone]")) {
             const el = document.createElement("div");
-            el.dataset.printVideoHalftone = layer;
+            el.dataset.printVideoHalftone = "";
             el.setAttribute("aria-hidden", "true");
             wrapper.append(el);
         }
@@ -139,8 +138,8 @@ export class NativeMedia {
         }
         // In software/baked mode, only ink-only recordings mount a prebaked
         // plate <video>. Colour case videos keep a single native <video> with
-        // plate-matched halftone dodge/burn, blue-ink, and paper layers so two
-        // decoders can never ghost.
+        // a bounded plate-matched halftone overlay, blue-ink film, and paper
+        // layer so two decoders can never ghost or overshoot on Safari.
         if (!inkOnly) {
             const existing = this.motion.get(source);
             if (existing) this.stop(source, existing);

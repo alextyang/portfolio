@@ -121,7 +121,7 @@ const fragmentShader = /* glsl */ `
         float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
         float d = clamp(1.0 - luma, 0.0, 1.0);
         // Protect pure white/black edges from stray dots while screening real tones (including #0a0a0a).
-        float toneMask = smoothstep(0.0, 0.025, d) * smoothstep(1.0, 0.975, d);
+        float toneMask = smoothstep(0.0, 0.025, d) * (1.0 - smoothstep(0.975, 1.0, d));
         if (toneMask <= 0.001) return linearRgb;
 
         // Crisp binary pixel screen matching components/print/plate.ts:
