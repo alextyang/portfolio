@@ -321,10 +321,12 @@ html[data-print]:not([data-bake-ink]) [data-ink]:not([data-ink-ready], [data-ink
 /* Unbaked Genre Project poster proof: keep ink-on-paper in software/proof print
    and before live hardware GL replaces the image with its halftone atom. */
 html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"]:not([data-ink-ready], [data-ink-sampling]) {
-  mix-blend-mode: multiply;
+  isolation: isolate;
+  background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
 }
 html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"]:not([data-ink-ready], [data-ink-sampling]) img {
   filter: grayscale(1) url(#case-print-ink);
+  mix-blend-mode: multiply;
 }
 
 html[data-print]:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }

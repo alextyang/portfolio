@@ -56,6 +56,18 @@ export function GenreProjectPoster() {
     }, [isHovered, posterGlyphRegistry?.active, posterGlyphRegistry]);
 
     useEffect(() => {
+        const resetPointerHover = () => {
+            setIsPointerHovered(false);
+        };
+
+        window.addEventListener("pagehide", resetPointerHover);
+
+        return () => {
+            window.removeEventListener("pagehide", resetPointerHover);
+        };
+    }, []);
+
+    useEffect(() => {
         if (!glyphActive) return;
         const poster = posterRef.current;
         const mediaQuery = window.matchMedia("(max-width: 639px)");
