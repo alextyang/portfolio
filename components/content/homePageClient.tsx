@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import LandingHeader, { type SubPage } from "@/components/content/landingHeader";
 import { CasePoster } from "@/components/content/casePoster";
+import { ExperimentsSection } from "@/components/content/experimentsSection";
 import { GenreProjectPoster } from "@/components/content/genreProjectPoster";
 import { PosterGlyphCanvasHost } from "@/components/content/posterGlyphCanvasHost";
 import BackgroundVideoLoop from "@/components/media/bgVideoLoop";
@@ -117,6 +118,8 @@ export default function HomePageClient({
                                 <CasePoster key={caseStudy.slug} caseStudy={caseStudy} isVideoMode={printVideoMode} />
                             ))}
                         </div>
+
+                        <ExperimentsSection />
 
                     </PosterGlyphCanvasHost>
                 </main>

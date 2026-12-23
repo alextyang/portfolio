@@ -30,16 +30,21 @@ html[data-print] {
   --hover-bg-color: rgb(232, 232, 232);
 }
 
-/* Plain mode restores the pre-print dashed, 30%-opacity Center Centre divider
+/* Plain mode restores the pre-print dashed, 30%-opacity section dividers
    while print mode keeps the full-ink solid 1px rule for halftone continuity. */
-html:not([data-print]) [data-ink="centre"] .border-black {
+html:not([data-print]) [data-ink="centre"] .border-black,
+html:not([data-print]) [data-ink="experiments"] .border-black {
   border-top-style: dashed;
   opacity: 0.3;
 }
 
-/* Plain mode softens the three homepage poster titles and raises their
+html[data-print]:not([data-bake-ink]) [data-ink="experiments"] .border-black {
+  border-color: var(--proof);
+}
+
+/* Plain mode softens the homepage poster titles and raises their
    subtitles from 60% to 85% opacity; print mode stays untouched. */
-html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"]) > h3 {
+html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"], [data-ink="campfire-caption"], [data-ink="emotion-caption"]) > h3 {
   --weight-heading: 450;
 }
 
