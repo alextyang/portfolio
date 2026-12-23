@@ -28,8 +28,25 @@ type Motion = { frame: HTMLElement; file: Recording; radius: number; player: Ret
 export class NativeMedia {
     private readonly stills = new Map<HTMLImageElement, Still>();
     private readonly motion = new Map<HTMLVideoElement, Motion>();
+    private readonly halftoned = new Set<HTMLElement>();
     // One policy switch. Hardware retains source cadence and exact live ink.
     constructor(private host: HTMLElement, private wake: () => void, private preprinted: boolean) {}
+
+    private ensureHalftone(wrapper: HTMLElement) {
+        if (this.halftoned.has(wrapper)) return;
+        if (!wrapper.querySelector("[data-print-video-halftone]")) {
+            const el = document.createElement("div");
+            el.dataset.printVideoHalftone = "";
+            el.setAttribute("aria-hidden", "true");
+            wrapper.append(el);
+        }
+        this.halftoned.add(wrapper);
+    }
+
+    private clearHalftone(wrapper: HTMLElement) {
+        for (const el of wrapper.querySelectorAll("[data-print-video-halftone]")) el.remove();
+        this.halftoned.delete(wrapper);
+    }
 
     hasStill(source: HTMLImageElement) { return this.stills.has(source); }
     stillFrame(source: HTMLImageElement) { return this.stills.get(source)?.frame; }
@@ -100,6 +117,11 @@ export class NativeMedia {
             if (radius === undefined) this.stop(source, item);
             else item.radius = radius;
         }
+        for (const wrapper of this.halftoned) {
+            if (!wrapper.isConnected || wrapper.hasAttribute("data-ink-only")) {
+                this.clearHalftone(wrapper);
+            }
+        }
     }
 
     movie(source: HTMLVideoElement, box?: DOMRect) {
@@ -111,10 +133,13 @@ export class NativeMedia {
             const py = -box.y + "px";
             if (wrapper.style.getPropertyValue("--paper-x") !== px) wrapper.style.setProperty("--paper-x", px);
             if (wrapper.style.getPropertyValue("--paper-y") !== py) wrapper.style.setProperty("--paper-y", py);
+            if (!inkOnly) this.ensureHalftone(wrapper);
+            else if (this.halftoned.has(wrapper)) this.clearHalftone(wrapper);
         }
         // In software/baked mode, only ink-only recordings mount a prebaked
         // plate <video>. Colour case videos keep a single native <video> with
-        // static CSS blue-ink and paper layers so two decoders can never ghost.
+        // a bounded plate-matched halftone overlay, blue-ink film, and paper
+        // layer so two decoders can never ghost or overshoot on Safari.
         if (!inkOnly) {
             const existing = this.motion.get(source);
             if (existing) this.stop(source, existing);
@@ -174,6 +199,7 @@ export class NativeMedia {
     dispose() {
         for (const { frame } of this.stills.values()) frame.remove();
         for (const [source, item] of this.motion) this.stop(source, item);
+        for (const wrapper of this.halftoned) this.clearHalftone(wrapper);
         for (const wrapper of document.querySelectorAll<HTMLElement>(".case-video-colour")) {
             wrapper.style.removeProperty("--paper-x");
             wrapper.style.removeProperty("--paper-y");

@@ -276,10 +276,12 @@ html[data-print]:not([data-bake-ink]) [data-print-foreground] main {
    - Hardware live mode draws both colour (--media-colour) and riso blue ink
      on static paper inside the single overlay canvas from one video sample,
      and hides the native <video> once data-video-ink is active.
-   - Software/baked mode keeps a single colour <video> with static blue ink
-     and document-locked paper overlays (no second plate <video> blended behind
-     it). Ink-only recordings keep a single prebaked plate <video> and hide
-     their source once data-video-ink is active. */
+   - Software/baked mode keeps a single colour <video> with one bounded
+     document-locked plate-matched halftone overlay, subtle blue ink film, and
+     paper multiply (no second plate <video> blended behind it, and no
+     partial-opacity dodge/burn overshoot on Safari). Ink-only recordings keep
+     a single prebaked plate <video> and hide their source once data-video-ink
+     is active. */
 html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only]) {
   position: relative;
   z-index: 2147483647;
@@ -295,15 +297,24 @@ html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink
   position: relative;
   z-index: 0;
 }
-html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only])::before {
-  content: "";
+html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only]) > [data-print-video-halftone] {
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
+  background: url("./halftone-dodge.webp") var(--paper-x, 0px) var(--paper-y, 0px) / 128px 128px repeat;
+  mix-blend-mode: overlay;
+  opacity: 0.34;
+}
+html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
   background: url("./ink-film.webp") var(--paper-x, 0px) var(--paper-y, 0px) / 256px 256px repeat;
   mix-blend-mode: screen;
-  opacity: 0.28;
+  opacity: 0.10;
 }
 html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only])::after,
 html[data-print-gl="hardware"] [data-case-page] .case-video-colour:not([data-ink-only]):not(:has(> video[data-video-ink]))::after {
@@ -314,6 +325,10 @@ html[data-print-gl="hardware"] [data-case-page] .case-video-colour:not([data-ink
   pointer-events: none;
   background: var(--print-paper) var(--media-paper) var(--paper-x, 0px) var(--paper-y, 0px) / 256px 256px;
   mix-blend-mode: multiply;
+}
+html[data-print-gl="software"] [data-case-page] .case-video-colour:not([data-ink-only])::after {
+  z-index: 3;
+  background: var(--print-paper);
 }
 /* In hardware mode (before data-video-ink mounts), keep non-ink-only case
    videos monochrome ink proof so raw colour never leaks while loading. */
