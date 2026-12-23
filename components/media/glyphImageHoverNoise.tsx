@@ -43,7 +43,7 @@ const fragmentShader = /* glsl */ `
     uniform float uStagger;          // 0..1, how spread-out the per-cell stagger is
     uniform float uKeyWhiteToAlpha;  // 1.0 = key out white/near-white backgrounds
     uniform float uRevealDarkPalette; // 1.0 = remap Genre Project revealed layer to dark palette
-    uniform float uPrintTexture;     // 0..1, subtle static print grain anchored to poster pixels
+    uniform float uPrintTexture;     // 0..1, subtle static plate-matched pixel dither anchored to poster pixels
     uniform vec2  uPrintTextureScale; // logical poster coordinates for static print texture
 
     float hash12(vec2 p) {
@@ -55,15 +55,11 @@ const fragmentShader = /* glsl */ `
         return vec2(hash12(p), hash12(p + 19.19));
     }
 
-    float valueNoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-            mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
-            mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
-            u.y
-        );
+    // Match components/print/plate.ts hash so pixel jitter stays crisp and band-free.
+    float plateHash12(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
     }
 
     vec3 linearToSrgb(vec3 c) {
@@ -121,22 +117,28 @@ const fragmentShader = /* glsl */ `
     vec3 applyPrintTexture(vec3 linearRgb, vec2 uv, float mask) {
         if (uPrintTexture <= 0.0 || mask <= 0.001) return linearRgb;
 
-        vec2 p = uv * uPrintTextureScale;
-        vec2 gCell = floor(p);
-        float fineGrain = hash12(gCell) + hash12(gCell + vec2(31.7, 17.3)) - 1.0;
-        float mottle = (valueNoise(p * 0.055 + vec2(7.0, 3.0)) - 0.5) * 0.7
-                     + (valueNoise(p * 0.22 + vec2(19.0, 11.0)) - 0.5) * 0.3;
-
-        // Faint angled fine screen (matches the repo's plate screen angle).
-        const float cosA = 0.95319067;
-        const float sinA = 0.30236989;
-        vec2 sp = vec2(cosA * p.x + sinA * p.y, -sinA * p.x + cosA * p.y) / 4.8;
-        float screen = 0.5 * (cos(6.28318530718 * sp.x) + cos(6.28318530718 * sp.y));
-
         vec3 srgb = clamp(linearToSrgb(linearRgb), 0.0, 1.0);
         float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
-        float midWeight = 0.55 + 0.45 * (1.0 - abs(luma * 2.0 - 1.0));
-        float delta = (fineGrain * 0.030 + mottle * 0.022 + screen * 0.011 * midWeight) * uPrintTexture * mask;
+        float d = clamp(1.0 - luma, 0.0, 1.0);
+        // Protect pure white/black edges from stray dots while screening real tones (including #0a0a0a).
+        float toneMask = smoothstep(0.0, 0.025, d) * smoothstep(1.0, 0.975, d);
+        if (toneMask <= 0.001) return linearRgb;
+
+        // Crisp binary pixel screen matching components/print/plate.ts:
+        // same 17.6 deg angle, 1.875 CSS px pitch at 2x logical raster, and jitter.
+        vec2 cell = floor(uv * uPrintTextureScale);
+        vec2 paper = (cell + 0.5) / 1.5;
+        const float cosA = 0.95319067;
+        const float sinA = 0.30236989;
+        vec2 screen = vec2(cosA * paper.x + sinA * paper.y,
+                          -sinA * paper.x + cosA * paper.y) / 2.5;
+        float threshold = 0.5 + 0.25 * (cos(6.28318530718 * screen.x) + cos(6.28318530718 * screen.y));
+        float jitter = (plateHash12(cell + 7.0) - 0.5) * 0.12;
+        float ink = step(threshold, d + jitter);
+
+        // Compensate the plate threshold CDF so average brightness stays unchanged across tones.
+        float meanInk = clamp(d - 0.068 * sin(6.28318530718 * d), 0.0, 1.0);
+        float delta = (meanInk - ink) * 0.085 * toneMask * uPrintTexture * mask;
         return srgbToLinear(clamp(srgb + delta, 0.0, 1.0));
     }
 
