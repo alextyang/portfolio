@@ -275,6 +275,11 @@ html[data-print-gl] [data-case-page] .case-video-colour:not([data-ink-only])::af
   background: var(--print-paper) var(--media-paper) var(--paper-x, 0px) var(--paper-y, 0px) / 256px 256px;
   mix-blend-mode: multiply;
 }
+/* Keep non-ink-only case videos monochrome ink proof until their riso print
+   is mounted (data-video-ink), then reveal the intended 80% colour blend. */
+html[data-print]:not([data-bake-ink]) [data-case-page] .case-video-colour:not([data-ink-only]):not(:has(> video[data-video-ink])) > video {
+  filter: grayscale(1) url(#case-print-ink);
+}
 /* While an ink-only recording's pre-printed or live-shaded plate is loading
    (or in proof mode), keep the underlying source monochrome ink on paper. */
 html[data-print]:not([data-bake-ink]) [data-case-page] .case-video-colour[data-ink-only] {
@@ -318,15 +323,15 @@ html[data-print]:not([data-bake-ink]) [data-ink]:not([data-ink-ready], [data-ink
   color: var(--proof) !important;
 }
 
-/* Unbaked Genre Project poster proof: keep ink-on-paper in software/proof print
-   and before live hardware GL replaces the image with its halftone atom. */
+/* Keep all homepage posters (CC + Genre) as monochrome proof from first paint
+   through data-ink-ready fade-out so raw colours never leak while loading or fading. */
+html[data-print]:not([data-bake-ink]) [data-print-poster]:not([data-ink-sampling]) img {
+  filter: grayscale(1) url(#case-print-ink);
+  mix-blend-mode: multiply;
+}
 html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"]:not([data-ink-ready], [data-ink-sampling]) {
   isolation: isolate;
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
-}
-html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"]:not([data-ink-ready], [data-ink-sampling]) img {
-  filter: grayscale(1) url(#case-print-ink);
-  mix-blend-mode: multiply;
 }
 
 html[data-print]:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }

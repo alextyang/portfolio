@@ -105,7 +105,7 @@ function isPaperOrWhite(color: string) {
     return r >= 250 && g >= 250 && b >= 250;
 }
 
-const SKIP_ROOT = "[data-page-print-overlay], [data-print-movie], [data-print-halftone-dodge], [data-print-halftone-burn], [data-print-halftone-clamp], [data-print-movie-ink], [data-print-movie-paper], script, style, noscript, .sr-only, .printer-art-stack, [data-print-glass], .ink-window";
+const SKIP_ROOT = "[data-page-print-overlay], [data-print-defs], [data-print-movie], [data-print-halftone-dodge], [data-print-halftone-burn], [data-print-halftone-clamp], [data-print-movie-ink], [data-print-movie-paper], script, style, noscript, .sr-only, .printer-art-stack, [data-print-glass], .ink-window";
 
 function distanceFromViewport(rect: DOMRect) {
     if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth) return -1;

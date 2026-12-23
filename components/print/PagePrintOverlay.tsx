@@ -4,7 +4,6 @@ import { Suspense, useLayoutEffect, useRef } from "react";
 import { preconnect } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { nativeAtoms } from "./nativeAtoms";
-import { inkTables } from "./inkTables";
 import { disablePrintMode, printModeKind, setPrintMode, usePagePrintMode } from "./printMode";
 import {
     handlePopStateTransition,
@@ -14,8 +13,9 @@ import {
 } from "./pageTransitions";
 
 const load = () => import("./printEngine");
-const early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
+let early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
     ? load() : null;
+early?.catch(() => { early = null; });
 
 export function SitePrintOverlay({ atomOrigin = null }: { atomOrigin?: string | null }) {
     return <Suspense fallback={null}><PrintRuntime atomOrigin={atomOrigin} /></Suspense>;
@@ -149,24 +149,6 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
 
     return enabled ? (
         <div data-page-print-overlay aria-hidden="true">
-            <svg width="0" height="0" style={{ position: "absolute" }}>
-                <defs>
-                    <filter id="case-print-ink" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
-                        <feComponentTransfer>
-                            <feFuncR type="table" tableValues={inkTables[0]} />
-                            <feFuncG type="table" tableValues={inkTables[1]} />
-                            <feFuncB type="table" tableValues={inkTables[2]} />
-                        </feComponentTransfer>
-                    </filter>
-                    <filter id="case-print-paper" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
-                        <feComponentTransfer>
-                            <feFuncR type="linear" slope={237 / 255} />
-                            <feFuncG type="linear" slope={238 / 255} />
-                            <feFuncB type="linear" slope={242 / 255} />
-                        </feComponentTransfer>
-                    </filter>
-                </defs>
-            </svg>
             <canvas ref={canvas} data-print-renderer hidden />
         </div>
     ) : null;

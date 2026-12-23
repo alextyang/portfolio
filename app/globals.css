@@ -986,12 +986,12 @@ html[data-print] .case-caption {
 }
 
 /* Print mode on (matches html[data-print] before React hydrates as well). */
-html[data-print] .printer-switch:not([data-anim]) .printer-img-off,
+html[data-print] .printer-switch:not([data-anim]):not([data-state="off"]) .printer-img-off,
 .printer-switch[data-state="on"]:not([data-anim]) .printer-img-off {
   clip-path: inset(0 0 0 100%);
 }
 
-html[data-print] .printer-switch:not([data-anim]) .printer-img-on,
+html[data-print] .printer-switch:not([data-anim]):not([data-state="off"]) .printer-img-on,
 .printer-switch[data-state="on"]:not([data-anim]) .printer-img-on {
   clip-path: inset(0 0 0 0);
 }
