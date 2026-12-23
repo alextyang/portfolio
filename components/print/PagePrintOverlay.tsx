@@ -10,12 +10,26 @@ import {
     navigateWithTransition,
     notifyRouteCommitted,
     registerPrintEngine,
+    registerPrintEnginePreloader,
 } from "./pageTransitions";
 
 const load = () => import("./printEngine");
-let early = typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
-    ? load() : null;
+let early: Promise<typeof import("./printEngine")> | null =
+    typeof document !== "undefined" && document.documentElement.hasAttribute("data-print")
+        ? load() : null;
 early?.catch(() => { early = null; });
+
+function preloadPrintEngine() {
+    if (!early) {
+        early = load();
+        early.catch(() => { early = null; });
+    }
+    void import("./livePrinter").catch(() => {});
+}
+
+if (typeof document !== "undefined") {
+    registerPrintEnginePreloader(preloadPrintEngine);
+}
 
 export function SitePrintOverlay({ atomOrigin = null }: { atomOrigin?: string | null }) {
     return <Suspense fallback={null}><PrintRuntime atomOrigin={atomOrigin} /></Suspense>;
@@ -114,18 +128,22 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
                 if (!next.has(key)) next.set(key, current.get(key)!);
             }
             const query = next.toString();
-            const dest = link.pathname + (query ? "?" + query : "") + link.hash;
+            const targetKey = link.pathname + (query ? "?" + query : "");
+            const dest = targetKey + link.hash;
             const pathChanged = link.pathname !== location.pathname;
             if (!pathChanged && !carry.length) return;
             event.preventDefault();
             if (pathChanged) {
-                navigateWithTransition(link.pathname, () => router.push(dest));
+                navigateWithTransition(link.pathname, () => router.push(dest, { scroll: false }), {
+                    hash: link.hash,
+                    targetKey,
+                });
             } else {
                 router.push(dest);
             }
         };
         const handlePopState = () => {
-            handlePopStateTransition(lastCommittedPath.current);
+            handlePopStateTransition(lastCommittedPath.current, location.pathname, location.pathname + location.search);
         };
         type NavEventLike = Event & { navigationType?: string; destination?: { url: string } };
         const nav = (window as Window & {
@@ -137,8 +155,8 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
         const handleNavigate = (event: NavEventLike) => {
             if (event.navigationType !== "traverse" || !event.destination?.url) return;
             const dest = new URL(event.destination.url);
-            if (dest.origin !== location.origin || dest.pathname === location.pathname) return;
-            handlePopStateTransition(location.pathname, dest.pathname);
+            if (dest.origin !== location.origin) return;
+            handlePopStateTransition(lastCommittedPath.current, dest.pathname, dest.pathname + dest.search);
         };
         document.addEventListener("click", handleInternalLink, true);
         window.addEventListener("popstate", handlePopState, true);

@@ -45,10 +45,16 @@ export function startPrint(canvas: HTMLCanvasElement) {
     }
 
     function wake() {
-        if (frameId || signal.aborted || !started) return;
-        if (document.documentElement.hasAttribute("data-vt-preparing")) {
+        if (signal.aborted || !started) return;
+        const preparing = document.documentElement.hasAttribute("data-vt-preparing");
+        if (frameId) {
+            if (!preparing || frameIsTimer) return;
+            cancelAnimationFrame(frameId);
+            frameId = 0;
+        }
+        if (preparing) {
             frameIsTimer = true;
-            frameId = window.setTimeout(frame, 16);
+            frameId = window.setTimeout(frame, 0);
         } else {
             frameIsTimer = false;
             frameId = requestAnimationFrame(frame);
@@ -250,7 +256,10 @@ export function startPrint(canvas: HTMLCanvasElement) {
     });
 
     const vtObserver = new MutationObserver(() => {
-        if (!document.documentElement.hasAttribute("data-vt-preparing")) {
+        if (document.documentElement.hasAttribute("data-vt-preparing")) {
+            if (frameId && !frameIsTimer) wake();
+            liveLayers?.prepareForTransition();
+        } else {
             liveLayers?.resumeAfterTransition();
         }
     });
@@ -336,7 +345,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
         fonts = true;
         wake();
     };
-    const deadline = window.setTimeout(ready, 1500);
+    const deadline = window.setTimeout(ready, 400);
     void Promise.all([addLiningDigits(), document.fonts.ready]).then(ready);
 
     if (useHardware) {
@@ -365,22 +374,13 @@ export function startPrint(canvas: HTMLCanvasElement) {
             return Promise.resolve();
         }
         const targetGen = navGeneration;
-        let inkReadyAt = 0;
         let bakedReadyAt = 0;
 
         const isReady = () => {
             if (importFailed || signal.aborted || hardware.signal.aborted || waitSignal?.aborted) return true;
             if (useHardware) {
                 if (!gpu || !liveLayers || lastRenderGen < targetGen) return false;
-                if (!liveLayers.isFirstScreenReady()) return false;
-                const subPage = new URLSearchParams(location.search).get("p");
-                const homeVideoActive = !!document.querySelector("[data-home-page] video") &&
-                    subPage !== "resume" && subPage !== "contact";
-                if (homeVideoActive && !host.hasAttribute("data-video-ready")) {
-                    if (!inkReadyAt) inkReadyAt = performance.now();
-                    return performance.now() - inkReadyAt >= 900;
-                }
-                return true;
+                return liveLayers.isFirstScreenReady();
             }
             if (!bakedLayers || lastRenderGen < targetGen || !fonts) return false;
             if (document.documentElement.hasAttribute("data-atoms")) {
@@ -390,7 +390,7 @@ export function startPrint(canvas: HTMLCanvasElement) {
                     const rect = el.getBoundingClientRect();
                     return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight;
                 });
-                if (inViewMissing && performance.now() - bakedReadyAt < 450) return false;
+                if (inViewMissing && performance.now() - bakedReadyAt < 200) return false;
             }
             return true;
         };
@@ -413,19 +413,14 @@ export function startPrint(canvas: HTMLCanvasElement) {
                     finish();
                     return;
                 }
-                if (inkReadyAt && !subTimer) {
+                if (bakedReadyAt && !subTimer) {
                     subTimer = window.setTimeout(() => {
                         subTimer = 0;
                         check();
-                    }, Math.max(0, 910 - (performance.now() - inkReadyAt)));
-                } else if (bakedReadyAt && !subTimer) {
-                    subTimer = window.setTimeout(() => {
-                        subTimer = 0;
-                        check();
-                    }, Math.max(0, 460 - (performance.now() - bakedReadyAt)));
+                    }, Math.max(0, 210 - (performance.now() - bakedReadyAt)));
                 }
             };
-            const maxTimer = window.setTimeout(finish, 3000);
+            const maxTimer = window.setTimeout(finish, 650);
             readyWaiters.add(check);
             waitSignal?.addEventListener("abort", finish, { once: true });
             wake();

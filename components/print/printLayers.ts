@@ -140,6 +140,8 @@ export class PrintLayers {
     private readonly initialTargets = new Set<HTMLElement>();
     private readonly readyListeners = new Set<() => void>();
     private readonly initialApply: Array<() => void> = [];
+    private readonly initialPending: Array<() => void> = [];
+    private initialApplyRaf = 0;
     private metricsListener?: () => void;
     private initialDone = false;
     private initialTimer = 0;
@@ -505,9 +507,16 @@ export class PrintLayers {
             for (const apply of batch) apply();
             return;
         }
-        requestAnimationFrame(() => {
-            if (this.disposed) return;
-            for (const apply of batch) apply();
+        this.initialPending.push(...batch);
+        if (this.initialApplyRaf) return;
+        this.initialApplyRaf = requestAnimationFrame(() => {
+            this.initialApplyRaf = 0;
+            if (this.disposed) {
+                this.initialPending.length = 0;
+                return;
+            }
+            const pending = this.initialPending.splice(0);
+            for (const apply of pending) apply();
         });
     };
 
@@ -732,6 +741,20 @@ export class PrintLayers {
             if (this.distanceFromViewport(entry.rect, true) < 0) return true;
         }
         return false;
+    }
+
+    prepareForTransition() {
+        if (this.disposed) return;
+        if (this.initialApplyRaf) {
+            cancelAnimationFrame(this.initialApplyRaf);
+            this.initialApplyRaf = 0;
+            const pending = this.initialPending.splice(0);
+            for (const apply of pending) apply();
+        }
+        if (this.sliceHandle && this.sliceMode !== "timer") {
+            this.cancelSlice();
+            this.scheduleSlice();
+        }
     }
 
     resumeAfterTransition() {
@@ -1964,6 +1987,11 @@ export class PrintLayers {
         this.cancelSlice();
         clearTimeout(this.initialTimer);
         this.initialTimer = 0;
+        if (this.initialApplyRaf) {
+            cancelAnimationFrame(this.initialApplyRaf);
+            this.initialApplyRaf = 0;
+        }
+        this.initialPending.length = 0;
         this.initialWaiting.clear();
         this.initialTargets.clear();
         this.readyListeners.clear();

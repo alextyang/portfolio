@@ -953,6 +953,22 @@ html[data-print] .case-caption {
   cursor: pointer;
   border: 0;
   color: var(--text-copy);
+  transition: opacity 90ms ease-out;
+}
+
+/* Lightweight dotted tone preview for plain-mode fallback posters while
+   glyph WebGL initializes; never overrides opacity-0, unsupported GL,
+   print, or bake states. */
+html:not([data-print]):not([data-bake-ink]) [data-home-page] [data-glyph-preview] [data-print-poster] img:not(.opacity-0) {
+  opacity: 0.78;
+  -webkit-mask-image: radial-gradient(circle closest-side, #000 0%, #000 45%, transparent 83%);
+  mask-image: radial-gradient(circle closest-side, #000 0%, #000 45%, transparent 83%);
+  -webkit-mask-size: 4px 4px;
+  mask-size: 4px 4px;
+}
+
+.printer-switch:not(:disabled):active {
+  opacity: 0.78;
 }
 
 .printer-switch:focus-visible {
@@ -995,33 +1011,32 @@ html[data-print] .case-caption {
   clip-path: inset(0 100% 0 0);
 }
 
-/* Print mode on (matches html[data-print] before React hydrates as well). */
-html[data-print] .printer-switch:not([data-anim]):not([data-state="off"]) .printer-img-off,
-.printer-switch[data-state="on"]:not([data-anim]) .printer-img-off {
+/* Print mode on strictly tracks html[data-print] so native VT old/new snapshots
+   always capture the true before/after artwork even while aria-pressed updates early. */
+html[data-print] .printer-switch:not([data-anim]) .printer-img-off {
   clip-path: inset(0 0 0 100%);
 }
 
-html[data-print] .printer-switch:not([data-anim]):not([data-state="off"]) .printer-img-on,
-.printer-switch[data-state="on"]:not([data-anim]) .printer-img-on {
+html[data-print] .printer-switch:not([data-anim]) .printer-img-on {
   clip-path: inset(0 0 0 0);
 }
 
-/* Sweep left-to-right (clip-path only, no transform or resampling). */
+/* Non-VT fallback: concurrent left-to-right wipe (clip-path only, no transform or resampling). */
 .printer-switch[data-anim="to-on"] .printer-img-off {
-  animation: printer-sweep-off-out 900ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: printer-sweep-off-out 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .printer-switch[data-anim="to-on"] .printer-img-on {
-  animation: printer-sweep-on-in 900ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: printer-sweep-on-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Sweep right-to-left when turning print mode off. */
+/* Non-VT fallback: concurrent right-to-left wipe when turning print mode off. */
 .printer-switch[data-anim="to-off"] .printer-img-off {
-  animation: printer-sweep-off-in 900ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: printer-sweep-off-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .printer-switch[data-anim="to-off"] .printer-img-on {
-  animation: printer-sweep-on-out 900ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: printer-sweep-on-out 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes printer-sweep-on-in {
@@ -1045,6 +1060,10 @@ html[data-print] .printer-switch:not([data-anim]):not([data-state="off"]) .print
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .printer-switch {
+    transition: none;
+  }
+
   .printer-switch[data-anim] .printer-img-off,
   .printer-switch[data-anim] .printer-img-on {
     animation: none;

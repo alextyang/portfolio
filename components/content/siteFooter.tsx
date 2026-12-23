@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PRINTER_DISPLAY_HEIGHT, PRINTER_DISPLAY_WIDTH } from "./printerArt";
-import { getPrintDisableReason, persistPrintMode, togglePrintMode, usePagePrintMode, usePrintDisableReason } from "../print/printMode";
+import { getPrintDisableReason, togglePrintMode, usePagePrintMode, usePrintDisableReason } from "../print/printMode";
 import printerOff1x from "./footer/printer-off-1x.webp";
 import printerOff2x from "./footer/printer-off-2x.webp";
 import printerOff3x from "./footer/printer-off-3x.webp";
@@ -10,7 +10,7 @@ import printerOn1x from "./footer/printer-on-1x.webp";
 import printerOn2x from "./footer/printer-on-2x.webp";
 import printerOn3x from "./footer/printer-on-3x.webp";
 
-const ANIMATION_MS = 900;
+const FALLBACK_WIPE_MS = 240;
 const NOTE_ID = "print-mode-note";
 
 let hardwareProbe: Promise<boolean | null> | null = null;
@@ -40,9 +40,10 @@ export function SiteFooter() {
     const disableReason = usePrintDisableReason();
 
     const footerRef = useRef<HTMLElement>(null);
-    const timerRef = useRef<number | null>(null);
+    const animTimerRef = useRef<number | null>(null);
     const mountedRef = useRef(true);
-    const togglingRef = useRef(false);
+    const intentRef = useRef<boolean | null>(null);
+    const intentGenRef = useRef(0);
 
     const [hardwareSupported, setHardwareSupported] = useState<boolean | null>(null);
     const [pendingOn, setPendingOn] = useState<boolean | null>(null);
@@ -55,7 +56,6 @@ export function SiteFooter() {
     const unsupported = hardwareUnavailable && printMode !== true && !turningOff;
     const abortPendingOn = hardwareUnavailable && pendingOn === true;
     const effectiveOn = !abortPendingOn && pendingOn !== null ? pendingOn : printMode;
-    const effectiveAnim = !abortPendingOn ? anim : null;
 
     const ensureHardwareCheck = useCallback(async () => {
         if (hardwareSupported !== null) return hardwareSupported;
@@ -65,25 +65,35 @@ export function SiteFooter() {
         return ok;
     }, [hardwareSupported]);
 
+    const clearFallbackAnim = useCallback(() => {
+        if (animTimerRef.current !== null) {
+            window.clearTimeout(animTimerRef.current);
+            animTimerRef.current = null;
+        }
+        setAnim(null);
+    }, []);
+
     useEffect(() => {
         mountedRef.current = true;
         return () => {
             mountedRef.current = false;
-            togglingRef.current = false;
-            if (timerRef.current !== null) {
-                window.clearTimeout(timerRef.current);
-                timerRef.current = null;
+            intentGenRef.current += 1;
+            intentRef.current = null;
+            if (animTimerRef.current !== null) {
+                window.clearTimeout(animTimerRef.current);
+                animTimerRef.current = null;
             }
         };
     }, []);
 
     useEffect(() => {
         if (!abortPendingOn) return;
-        if (timerRef.current !== null) {
-            window.clearTimeout(timerRef.current);
-            timerRef.current = null;
+        intentGenRef.current += 1;
+        intentRef.current = null;
+        if (animTimerRef.current !== null) {
+            window.clearTimeout(animTimerRef.current);
+            animTimerRef.current = null;
         }
-        togglingRef.current = false;
     }, [abortPendingOn]);
 
     // Only probe WebGL when the footer approaches the viewport (or on first interaction).
@@ -104,48 +114,49 @@ export function SiteFooter() {
     }, [ensureHardwareCheck, hardwareSupported]);
 
     const handleToggle = async () => {
-        if (togglingRef.current || unsupported) return;
-        const nextOn = !document.documentElement.hasAttribute("data-print");
-        togglingRef.current = true;
+        if (unsupported) return;
+        const baseOn = intentRef.current ?? document.documentElement.hasAttribute("data-print");
+        const nextOn = !baseOn;
+        const gen = ++intentGenRef.current;
+        intentRef.current = nextOn;
 
-        if (nextOn) {
+        if (nextOn && hardwareSupported !== true) {
             const ok = await ensureHardwareCheck();
-            if (ok !== true || !mountedRef.current || getPrintDisableReason() !== null ||
-                document.documentElement.hasAttribute("data-print")) {
-                togglingRef.current = false;
+            if (!mountedRef.current || gen !== intentGenRef.current) return;
+            if (ok !== true || getPrintDisableReason() !== null) {
+                intentRef.current = null;
+                setPendingOn(null);
                 return;
             }
         }
 
-        // Persist confirmed intent immediately so reloading mid-sweep or before
-        // the View Transition callback runs keeps the visitor's choice.
-        persistPrintMode(nextOn);
-        setPendingOn(nextOn);
+        if (nextOn && getPrintDisableReason() !== null) {
+            intentRef.current = null;
+            setPendingOn(null);
+            return;
+        }
 
+        setPendingOn(nextOn);
         const settle = () => {
-            if (!mountedRef.current) return;
-            togglingRef.current = false;
-            setAnim(null);
+            if (!mountedRef.current || gen !== intentGenRef.current) return;
+            intentRef.current = null;
             setPendingOn(null);
         };
 
         const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        if (reduceMotion) {
-            togglePrintMode(nextOn, { onApplied: settle });
-            return;
+        const hasViewTransitions = typeof document.startViewTransition === "function";
+        if (!hasViewTransitions && !reduceMotion) {
+            clearFallbackAnim();
+            setAnim(nextOn ? "to-on" : "to-off");
+            animTimerRef.current = window.setTimeout(() => {
+                animTimerRef.current = null;
+                if (mountedRef.current && gen === intentGenRef.current) setAnim(null);
+            }, FALLBACK_WIPE_MS);
+        } else if (anim !== null) {
+            clearFallbackAnim();
         }
 
-        setAnim(nextOn ? "to-on" : "to-off");
-        timerRef.current = window.setTimeout(() => {
-            timerRef.current = null;
-            if (!mountedRef.current) return;
-            if (nextOn && getPrintDisableReason() !== null) {
-                settle();
-                return;
-            }
-            // Keep anim and pendingOn latched until applyState() commits the new print mode.
-            togglePrintMode(nextOn, { onApplied: settle });
-        }, ANIMATION_MS);
+        togglePrintMode(nextOn, { onApplied: settle });
     };
 
     return (
@@ -159,7 +170,7 @@ export function SiteFooter() {
                     data-ink-action=""
                     data-print-unavailable={unsupported ? "" : undefined}
                     data-state={effectiveOn === null ? undefined : effectiveOn ? "on" : "off"}
-                    data-anim={effectiveAnim ?? undefined}
+                    data-anim={anim ?? undefined}
                     aria-label="Print mode"
                     aria-pressed={effectiveOn === null ? undefined : effectiveOn}
                     aria-describedby={unsupported ? NOTE_ID : undefined}

@@ -96,15 +96,33 @@ html[data-print]:not([data-bake-ink]) body {
 body:has([data-home-page]) [data-page-print-overlay] {
   z-index: 0;
   opacity: 0;
-  transition: opacity 550ms ease;
+  transition: opacity 360ms ease;
 }
 body:has([data-home-page]) [data-page-print-overlay][data-video-ready] { opacity: 1 }
 body:has([data-home-page]) [data-page-print-overlay] [data-print-live] { animation: none }
 #page-content-container { z-index: 1 }
+/* Match the full mobile print video spacer height and visible header offset
+   before hydration mounts MobileVideoEntry (28px video strip + 64px panel top
+   padding = 92px; static translate reverts as soon as [data-video-entry] exists). */
+@media (max-width: 639.98px) {
+  html[data-print]:not([data-bake-ink]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) {
+    padding-top: calc(100svh - 56px);
+  }
+  html[data-print]:not([data-bake-ink]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) > #page-content-container {
+    padding-top: 4rem;
+    translate: 0 calc(84px - 100svh);
+  }
+}
+
 /* Keep the panel visually seamless with paper on first paint without clearing
-   backdrop-filter or opacity, which PrintLayers.frost() reads on hardware GL. */
+   backdrop-filter or opacity, which PrintLayers.frost() reads on hardware GL.
+   Also prevent GlassBackground's top/height transition from animating layout
+   geometry and triggering CLS shifts on fresh mobile print loads. */
 html[data-print]:not([data-bake-ink]) [data-home-page] [data-print-glass][data-print-glass] {
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
+}
+html[data-print] [data-home-page] [data-print-glass] {
+  transition-property: opacity;
 }
 [data-video-ready] ~ [data-home-page] [data-print-glass] { visibility: hidden }
 html[data-print-gl="hardware"] [data-home-page] > .fixed { clip-path: inset(100%) }
@@ -785,7 +803,7 @@ html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-print-poster
    fades in over it with normal blending, avoiding any blank/transparent dip
    or brightening of light paper tones. */
 ::view-transition-group(root) {
-  animation-duration: 380ms;
+  animation-duration: 180ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 ::view-transition-old(root) {
@@ -794,9 +812,42 @@ html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-print-poster
 }
 ::view-transition-new(root) {
   animation-name: vt-fade-in;
-  animation-duration: 380ms;
+  animation-duration: 180ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   mix-blend-mode: normal;
+}
+html[data-vt-kind^="mode-"]::view-transition-group(root),
+html[data-vt-kind^="mode-"]::view-transition-new(root) {
+  animation-duration: 220ms;
+}
+
+/* During a mode switch, animate the visible printer icon concurrently with
+   the page crossfade using one dedicated VT name and clip-path only. */
+html[data-vt-printer="1"] .printer-art-stack {
+  view-transition-name: printer-switch;
+}
+::view-transition-group(printer-switch) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+::view-transition-old(printer-switch),
+::view-transition-new(printer-switch) {
+  mix-blend-mode: normal;
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-fill-mode: both;
+}
+html[data-vt-kind="mode-to-on"]::view-transition-old(printer-switch) {
+  animation-name: printer-sweep-off-out;
+}
+html[data-vt-kind="mode-to-on"]::view-transition-new(printer-switch) {
+  animation-name: printer-sweep-on-in;
+}
+html[data-vt-kind="mode-to-off"]::view-transition-old(printer-switch) {
+  animation-name: printer-sweep-on-out;
+}
+html[data-vt-kind="mode-to-off"]::view-transition-new(printer-switch) {
+  animation-name: printer-sweep-off-in;
 }
 @keyframes vt-fade-in {
   from { opacity: 0 }
@@ -809,6 +860,7 @@ html[data-print]:not([data-bake-ink]) a[data-print-src]:hover [data-print-poster
 html[data-vt-preparing] [data-ink],
 html[data-vt-preparing] [data-ink] *,
 html[data-vt-preparing] [data-ink-ready]::before,
+html[data-vt-preparing] .case-video-time-live,
 html[data-vt-preparing] [data-print-plate],
 html[data-vt-preparing] [data-print-still],
 html[data-vt-preparing] [data-page-print-overlay],
@@ -826,7 +878,10 @@ html[data-vt-preparing] [data-home-page] > .fixed > div,
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(root),
-  ::view-transition-new(root) {
-    animation-duration: 80ms !important;
+  ::view-transition-new(root),
+  ::view-transition-group(printer-switch),
+  ::view-transition-old(printer-switch),
+  ::view-transition-new(printer-switch) {
+    animation-duration: 0ms !important;
   }
 }
