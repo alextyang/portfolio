@@ -153,10 +153,17 @@ export function startPrint(canvas: HTMLCanvasElement) {
                 lastRenderGen = navGeneration;
             } else if (!useHardware) {
                 if (!bakedLayers || width !== innerWidth || height !== innerHeight) {
+                    const widthChanged = width !== innerWidth;
                     width = innerWidth;
                     height = innerHeight;
-                    bakedLayers?.dispose();
-                    bakedLayers = new BakedLayers(wake, host);
+                    if (!bakedLayers) {
+                        bakedLayers = new BakedLayers(wake, host);
+                    } else if (widthChanged) {
+                        bakedLayers.dispose();
+                        bakedLayers = new BakedLayers(wake, host);
+                    } else {
+                        bakedLayers.layout();
+                    }
                 }
                 bakedLayers.render();
                 lastRenderGen = navGeneration;

@@ -1,6 +1,7 @@
 import { MediaColour } from "./mediaColour";
 import { PageMirror } from "./pageMirror";
 import { mirrorAtom } from "./atomPrinter";
+import { createHardwareGenrePrintGlobe, type GenrePrintGlobeHandle } from "./genrePrintGlobe";
 import { afterImageReady, autoTagLiveInk, encodeCanvas, LiveExtras, revokeIfBlob, snapDoc } from "./liveExtras";
 import { intersect, pad, place, RASTER, type Stats } from "./printBands";
 import type { MediaBox } from "./printGL";
@@ -136,6 +137,7 @@ export class PrintLayers {
     private readonly resizeObserver: ResizeObserver;
     private readonly visibility: IntersectionObserver;
     private readonly extras: LiveExtras;
+    private genreGlobe: GenrePrintGlobeHandle | null = null;
     private readonly initialWaiting = new Set<HTMLElement>();
     private readonly initialTargets = new Set<HTMLElement>();
     private readonly readyListeners = new Set<() => void>();
@@ -174,6 +176,10 @@ export class PrintLayers {
             let queued = 0;
             for (let i = 0; i < targets.length; i++) {
                 const { el, entry } = targets[i];
+                if (this.genreGlobe?.isReady(el)) {
+                    this.genreGlobe.sync();
+                    continue;
+                }
                 const box = boxes[i];
                 if (box.width > 0 && box.height > 0 &&
                     (Math.abs(box.width - entry.width) > 0.25 || Math.abs(box.height - entry.height) > 0.25)) {
@@ -376,6 +382,10 @@ export class PrintLayers {
 
     invalidateInk(el: HTMLElement) {
         if (this.disposed || !el.isConnected || this.host.contains(el)) return;
+        if (this.genreGlobe?.isReady(el)) {
+            this.genreGlobe.sync();
+            return;
+        }
         const entry = this.inkEntries.get(el);
         if (!entry) {
             this.rescan = true;
@@ -421,9 +431,11 @@ export class PrintLayers {
 
     invalidateAllInk() {
         for (const [el, entry] of this.inkEntries) {
+            if (this.genreGlobe?.isReady(el)) continue;
             this.resetInkEntry(el, entry, true);
             this.inkQueue.add(el);
         }
+        this.genreGlobe?.sync();
         this.edgeCache.clear();
         this.scheduleSlice();
     }
@@ -529,6 +541,7 @@ export class PrintLayers {
     private inspect() {
         // 0. Automatically discover untagged visible non-media text nodes in live mode.
         autoTagLiveInk(this.host);
+        this.syncGenreGlobe();
 
         // 1. Static [data-ink] and auto-tagged [data-live-ink] elements.
         const currentInk = new Set<HTMLElement>();
@@ -548,6 +561,10 @@ export class PrintLayers {
                 entry.content !== elementSignature(el)) {
                 this.queueInkReplace(el, entry);
             } else if (!entry.states.has("rest") && !entry.printing.size && !this.inkQueue.has(el)) {
+                if (this.genreGlobe?.isReady(el)) {
+                    this.genreGlobe.sync();
+                    continue;
+                }
                 if (entry.skip === "hidden") {
                     hiddenRetryEls.push(el);
                     toMeasure.push(el);
@@ -692,6 +709,63 @@ export class PrintLayers {
         this.scheduleSlice();
     }
 
+    private syncGenreGlobe() {
+        const el = document.querySelector<HTMLElement>('[data-ink="genre-poster"]');
+        const canvas = el && !this.host.contains(el)
+            ? el.querySelector<HTMLCanvasElement>("[data-genre-print-canvas]")
+            : null;
+        if (!el || !canvas) {
+            this.genreGlobe?.dispose();
+            this.genreGlobe = null;
+            return;
+        }
+        if (this.genreGlobe?.owns(el, canvas)) {
+            this.genreGlobe.sync();
+            return;
+        }
+        this.genreGlobe?.dispose();
+        this.genreGlobe = createHardwareGenrePrintGlobe(
+            this.gpu,
+            el,
+            canvas,
+            (posterEl, meta) => {
+                if (this.disposed) return;
+                const entry = this.inkEntries.get(posterEl);
+                if (entry) {
+                    entry.generation++;
+                    entry.printing.clear();
+                    entry.pendingReplace = false;
+                    entry.skip = null;
+                    entry.failed = false;
+                    entry.origin = meta.origin;
+                    entry.width = meta.width;
+                    entry.height = meta.height;
+                    const urlsToRevoke = new Set<string>();
+                    for (const state of entry.states.values()) {
+                        if (state.kind === "url" && !state.shared) urlsToRevoke.add(state.url);
+                    }
+                    entry.states.clear();
+                    if (entry.staleDisplayed) {
+                        if (!entry.staleDisplayed.shared) urlsToRevoke.add(entry.staleDisplayed.url);
+                        entry.staleDisplayed = undefined;
+                    }
+                    entry.activeState = "rest";
+                    entry.states.set("rest", { kind: "canvas" });
+                    posterEl.style.removeProperty("--live-ink");
+                    if (urlsToRevoke.size) {
+                        requestAnimationFrame(() => {
+                            for (const url of urlsToRevoke) revokeIfBlob(url);
+                        });
+                    }
+                    this.inkQueue.delete(posterEl);
+                    this.settleInitial(posterEl);
+                }
+                this.notifyReady();
+            },
+            (posterEl) => this.inkEntries.get(posterEl)?.origin ?? null,
+        );
+    }
+
     private isPrintable(el: HTMLElement, box: DOMRect) {
         if (box.width <= 0 || box.height <= 0) return false;
         if (el.closest(".case-carousel-slide.is-inactive, .ink-parked")) return false;
@@ -759,6 +833,7 @@ export class PrintLayers {
 
     resumeAfterTransition() {
         if (this.disposed) return;
+        this.genreGlobe?.sync();
         if (this.inkQueue.size || this.stillQueue.size || this.extras.pendingCount) {
             this.scheduleSlice();
         }
@@ -903,6 +978,11 @@ export class PrintLayers {
     }
 
     private printInkElement(el: HTMLElement, requestedState: string, replace = false) {
+        if (this.genreGlobe?.isReady(el)) {
+            this.genreGlobe.sync();
+            this.settleInitial(el);
+            return;
+        }
         const entry = this.inkEntries.get(el);
         if (!entry || !el.isConnected) {
             this.settleInitial(el);
@@ -1998,6 +2078,8 @@ export class PrintLayers {
         this.initialApply.length = 0;
         this.resizeObserver.disconnect();
         this.visibility.disconnect();
+        this.genreGlobe?.dispose();
+        this.genreGlobe = null;
         this.extras.dispose();
         for (const el of document.querySelectorAll<HTMLElement>("[data-live-ink]")) {
             delete el.dataset.liveInk;

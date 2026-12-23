@@ -347,9 +347,45 @@ html[data-print]:not([data-bake-ink]) [data-print-poster]:not([data-ink-sampling
   filter: grayscale(1) url(#case-print-ink);
   mix-blend-mode: multiply;
 }
-html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"]:not([data-ink-ready], [data-ink-sampling]) {
+html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"]:not([data-ink-ready], [data-genre-print-ready], [data-ink-sampling]) {
   isolation: isolate;
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
+}
+
+/* Live rotating Genre Project poster canvas (hardware & zero-WebGL software). */
+.genre-print-layer {
+  display: none;
+  position: absolute;
+  inset: var(--ink-top, -4px) -4px -4px var(--ink-left, -4px);
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  max-width: none;
+  pointer-events: none;
+}
+.genre-print-layer > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.genre-print-layer[data-genre-print-mode="software"] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"][data-genre-print-ready] > .genre-print-layer {
+  display: block;
+}
+html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"][data-genre-print-ready] {
+  background: none;
+}
+html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"][data-genre-print-ready]::before {
+  content: none;
+  background: none;
+}
+html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"][data-genre-print-ready] img {
+  opacity: 0 !important;
+  transition: none !important;
 }
 
 html[data-print]:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }
