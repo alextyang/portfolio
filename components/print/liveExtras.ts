@@ -1,5 +1,6 @@
 import { place, RASTER } from "./printBands";
 import { liningFamily } from "./liningDigits";
+import { calibrateLiveInkOpacity } from "./pageMirror";
 import type { Printer } from "./livePrinter";
 
 const GUTTER = 4;
@@ -316,6 +317,16 @@ class SvgPrinter {
         return parent.parentElement?.matches("[data-ink-action]") ? parent : null;
     }
 
+    private isCaseArrow(svg: SVGSVGElement): boolean {
+        const wrapper = svg.parentElement;
+        return !!wrapper?.matches("[data-case-page] [data-ink-action] > div") &&
+            !!wrapper.nextElementSibling?.matches("[data-ink$='-author'], [data-ink$='-return']");
+    }
+
+    private calibratedSvgOpacity(svg: SVGSVGElement, inkOpacity: number): number {
+        return this.isCaseArrow(svg) ? calibrateLiveInkOpacity(inkOpacity) : inkOpacity;
+    }
+
     private sampleTone<T>(svg: SVGSVGElement, read: () => T): T {
         const marked: HTMLElement[] = [];
         const owner = svg.closest<HTMLElement>("[data-ink-action]");
@@ -482,9 +493,10 @@ class SvgPrinter {
         const w = Math.round(rect.width * RASTER) / RASTER;
         const h = Math.round(rect.height * RASTER) / RASTER;
         if (inkOpacity <= 0.005) return;
+        const drawOpacity = this.calibratedSvgOpacity(svg, inkOpacity);
         const html = svg.innerHTML;
         const key = this.svgKey(svg, w, h, sampled.color, sampled.stroke, sampled.strokeWidth,
-            sampled.strokeLinecap, sampled.strokeLinejoin, sampled.fill, inkOpacity);
+            sampled.strokeLinecap, sampled.strokeLinejoin, sampled.fill, drawOpacity);
         const existing = this.entries.get(svg);
         if (existing && existing.key === key) {
             existing.w = w;
@@ -559,7 +571,7 @@ class SvgPrinter {
                 return;
             }
             ctx.scale(RASTER, RASTER);
-            ctx.globalAlpha = inkOpacity;
+            ctx.globalAlpha = drawOpacity;
             ctx.drawImage(srcImg, GUTTER, GUTTER, w, h);
 
             const originX = snapDoc(rect.left + scrollX - GUTTER);
@@ -618,8 +630,9 @@ class SvgPrinter {
                                 const ew = Math.round(r.width * RASTER) / RASTER;
                                 const eh = Math.round(r.height * RASTER) / RASTER;
                                 const eop = this.readSvgOpacity(el);
+                                const edrawOp = this.calibratedSvgOpacity(el, eop.inkOpacity);
                                 const ekey = this.svgKey(el, ew, eh, s.color, s.stroke, s.strokeWidth,
-                                    s.strokeLinecap, s.strokeLinejoin, s.fill, eop.inkOpacity);
+                                    s.strokeLinecap, s.strokeLinejoin, s.fill, edrawOp);
                                 return { r, ew, eh, color: s.color, tf: s.transform === "none" ? "" : s.transform, eop, ekey };
                             });
                             if (match.ekey === key) {
