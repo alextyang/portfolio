@@ -27,7 +27,7 @@ let registeredEngine: PrintEngineHandle | null = null;
 const engineWaiters = new Set<(engine: PrintEngineHandle) => void>();
 let enginePreloader: (() => void) | null = null;
 
-let routeWaiters = new Set<(pathname: string) => void>();
+const routeWaiters = new Set<(pathname: string) => void>();
 let commitEpoch = 0;
 let lastCommittedPath = "";
 let activeController: AbortController | null = null;
@@ -124,8 +124,9 @@ export function notifyRouteCommitted(pathname: string) {
     }
 
     if (!routeWaiters.size) return;
+    // Keep listeners registered so unrelated commits never drop a pending exact-target waiter;
+    // each listener removes itself in finish() on match, abort, or timeout.
     const waiters = Array.from(routeWaiters);
-    routeWaiters = new Set();
     for (const resolve of waiters) resolve(pathname);
 }
 
