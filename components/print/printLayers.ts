@@ -731,14 +731,23 @@ export class PrintLayers {
                     entry.origin = meta.origin;
                     entry.width = meta.width;
                     entry.height = meta.height;
+                    const urlsToRevoke = new Set<string>();
+                    for (const state of entry.states.values()) {
+                        if (state.kind === "url" && !state.shared) urlsToRevoke.add(state.url);
+                    }
+                    entry.states.clear();
+                    if (entry.staleDisplayed) {
+                        if (!entry.staleDisplayed.shared) urlsToRevoke.add(entry.staleDisplayed.url);
+                        entry.staleDisplayed = undefined;
+                    }
                     entry.activeState = "rest";
                     entry.states.set("rest", { kind: "canvas" });
-                    if (entry.staleDisplayed) {
-                        const stale = entry.staleDisplayed;
-                        entry.staleDisplayed = undefined;
-                        if (!stale.shared) requestAnimationFrame(() => revokeIfBlob(stale.url));
-                    }
                     posterEl.style.removeProperty("--live-ink");
+                    if (urlsToRevoke.size) {
+                        requestAnimationFrame(() => {
+                            for (const url of urlsToRevoke) revokeIfBlob(url);
+                        });
+                    }
                     this.inkQueue.delete(posterEl);
                     this.settleInitial(posterEl);
                 }

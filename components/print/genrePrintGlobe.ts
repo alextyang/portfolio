@@ -100,6 +100,7 @@ export function createHardwareGenrePrintGlobe(
                     uploadKey: nextUploadKey,
                 }],
                 atom: true,
+                pool: true,
             },
             canvas,
         );
@@ -108,9 +109,9 @@ export function createHardwareGenrePrintGlobe(
 
         const wasReady = ready;
         ready = true;
-        el.dataset.inkCanvas = "1";
-        el.dataset.inkReady = "live";
-        el.dataset.genrePrintReady = "live";
+        if (el.dataset.inkCanvas !== "1") el.dataset.inkCanvas = "1";
+        if (el.dataset.inkReady !== "live") el.dataset.inkReady = "live";
+        if (el.dataset.genrePrintReady !== "live") el.dataset.genrePrintReady = "live";
         if (!wasReady || moved) {
             onReady(el, { origin, width, height });
         }
@@ -196,37 +197,42 @@ async function decodeImageData(src: string, size: number): Promise<Uint8ClampedA
 
 function loadSoftwareTiles(): Promise<SoftwareTiles | null> {
     if (cachedTilesPromise) return cachedTilesPromise;
-    cachedTilesPromise = (async () => {
-        const [dodgeMod, burnMod, filmMod] = await Promise.all([
-            import("./halftone-dodge.webp"),
-            import("./halftone-burn.webp"),
-            import("./ink-film.webp"),
-        ]);
-        const [dodgeRgba, burnRgba, filmRgba] = await Promise.all([
-            decodeImageData(dodgeMod.default.src, HALFTONE_SIZE),
-            decodeImageData(burnMod.default.src, HALFTONE_SIZE),
-            decodeImageData(filmMod.default.src, FILM_SIZE),
-        ]);
-        if (!dodgeRgba || !burnRgba || !filmRgba) return null;
+    const promise = (async (): Promise<SoftwareTiles | null> => {
+        try {
+            const [dodgeMod, burnMod, filmMod] = await Promise.all([
+                import("./halftone-dodge.webp"),
+                import("./halftone-burn.webp"),
+                import("./ink-film.webp"),
+            ]);
+            const [dodgeRgba, burnRgba, filmRgba] = await Promise.all([
+                decodeImageData(dodgeMod.default.src, HALFTONE_SIZE),
+                decodeImageData(burnMod.default.src, HALFTONE_SIZE),
+                decodeImageData(filmMod.default.src, FILM_SIZE),
+            ]);
+            if (!dodgeRgba || !burnRgba || !filmRgba) return null;
 
-        const dodge = new Uint8Array(HALFTONE_SIZE * HALFTONE_SIZE);
-        const burn = new Uint8Array(HALFTONE_SIZE * HALFTONE_SIZE);
-        for (let i = 0; i < dodge.length; i++) {
-            dodge[i] = dodgeRgba[i * 4];
-            burn[i] = burnRgba[i * 4];
+            const dodge = new Uint8Array(HALFTONE_SIZE * HALFTONE_SIZE);
+            const burn = new Uint8Array(HALFTONE_SIZE * HALFTONE_SIZE);
+            for (let i = 0; i < dodge.length; i++) {
+                dodge[i] = dodgeRgba[i * 4];
+                burn[i] = burnRgba[i * 4];
+            }
+            const film = new Uint8Array(FILM_SIZE * FILM_SIZE * 3);
+            for (let i = 0; i < FILM_SIZE * FILM_SIZE; i++) {
+                film[i * 3] = filmRgba[i * 4];
+                film[i * 3 + 1] = filmRgba[i * 4 + 1];
+                film[i * 3 + 2] = filmRgba[i * 4 + 2];
+            }
+            return { dodge, burn, film };
+        } catch {
+            return null;
         }
-        const film = new Uint8Array(FILM_SIZE * FILM_SIZE * 3);
-        for (let i = 0; i < FILM_SIZE * FILM_SIZE; i++) {
-            film[i * 3] = filmRgba[i * 4];
-            film[i * 3 + 1] = filmRgba[i * 4 + 1];
-            film[i * 3 + 2] = filmRgba[i * 4 + 2];
-        }
-        return { dodge, burn, film };
     })();
-    cachedTilesPromise.then((res) => {
-        if (!res) cachedTilesPromise = null;
+    cachedTilesPromise = promise;
+    void promise.then((res) => {
+        if (!res && cachedTilesPromise === promise) cachedTilesPromise = null;
     });
-    return cachedTilesPromise;
+    return promise;
 }
 
 // Screen the plate-gray frame using the exact shipped halftone-dodge, halftone-burn,
@@ -338,7 +344,16 @@ export function createSoftwareGenrePrintGlobe(
         const rh = y1 - y0;
         if (rw <= 0 || rh <= 0) return false;
 
-        workCtx.drawImage(source, 0, 0, outW, outH);
+        if (fullPass) {
+            workCtx.drawImage(source, 0, 0, outW, outH);
+        } else {
+            workCtx.save();
+            workCtx.beginPath();
+            workCtx.rect(x0, y0, rw, rh);
+            workCtx.clip();
+            workCtx.drawImage(source, 0, 0, outW, outH);
+            workCtx.restore();
+        }
         const region = workCtx.getImageData(x0, y0, rw, rh);
         screenRegion(region.data, rw, tiles, docRasterX + x0, docRasterY + y0, 0, 0, rw, rh);
         ctx.putImageData(region, x0, y0);
