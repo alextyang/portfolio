@@ -141,6 +141,16 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec2 point = (cell + .5) * uCellSize;
     vec2 uv = (point - vec2(0.0, uContentY)) / uContentSize + .5;
 
+    vec3 ink = vec3(0.0);
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+      ink = pixelArt(cell, uv);
+    }
+    // The glyphs sample the fire alone. Only the dark reveal gets the halo.
+    if (uLightMode > 0.5) {
+      gl_FragColor = vec4(applyLightModeFilter(clamp(ink * 2.2, 0.0, 1.0)), 1.0);
+      return;
+    }
+
     float flicker = vFireFlicker;
     vec2 doc = vec2(point.x + uResolution.x * .5, uFireY - point.y);
     vec2 pixelScreen = vec2(doc.x, uResolution.y - doc.y);
@@ -153,32 +163,17 @@ const FRAGMENT_SHADER = /* glsl */ `
     float wide = exp(-dot(haloPoint / spread, haloPoint / spread) * 1.45);
     vec2 closeSpread = vec2(110.5, 76.5) * (uCellSize / 1.7);
     float close = exp(-dot(haloPoint / closeSpread, haloPoint / closeSpread) * 1.2);
-    float edgePad = uResolution.x * (uLightMode > 0.5 ? 0.16 : 0.06);
+    float edgePad = uResolution.x * 0.06;
     float edgeDist = min(min(doc.x, uResolution.x - doc.x), min(doc.y, uResolution.y - doc.y));
     float fade = smoothstep(0.0, edgePad, edgeDist);
     float haloFlicker = mix(.90, flicker, .35);
-    float glowBoost = uLightMode > 0.5 ? 6.7 : 8.2;
-    float glowLevel = clamp((wide * .088 + close * .034) * haloFlicker * fade * glowBoost, 0.0, 1.0);
+    float glowLevel = clamp((wide * .088 + close * .034) * haloFlicker * fade * 8.2, 0.0, 1.0);
     vec2 haloCell = floor((point + warp) / uCellSize);
     float peakFalloff = wide * wide * wide * wide;
-    float darkHaloIdx = 1.0 + step(0.55, glowLevel) * step(ordered(haloCell + vec2(5.0, 9.0)), clamp((glowLevel - 0.35) * 1.2, 0.0, 1.0));
-    float haloIdx = uLightMode > 0.5 ? 1.0 : darkHaloIdx;
-    float haloOpacity = uLightMode > 0.5
-      ? (.48 + .24 * (vGlowOpacity - .50) * peakFalloff)
-      : (.76 + .20 * (vGlowOpacity - .50) * peakFalloff);
+    float haloIdx = 1.0 + step(0.55, glowLevel) * step(ordered(haloCell + vec2(5.0, 9.0)), clamp((glowLevel - 0.35) * 1.2, 0.0, 1.0));
+    float haloOpacity = .76 + .20 * (vGlowOpacity - .50) * peakFalloff;
     vec3 glow = paint(step(ordered(haloCell), glowLevel) * haloIdx) * haloOpacity;
-
-    vec3 ink = vec3(0.0);
-    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-      ink = pixelArt(cell, uv);
-      ink = clamp(ink * mix(1.0, 2.2, uLightMode), 0.0, 1.0);
-    }
-
-    vec3 color = max(ink, glow);
-    if (uLightMode > 0.5) {
-      color = applyLightModeFilter(color);
-    }
-    gl_FragColor = vec4(color, 1.0);
+    gl_FragColor = vec4(max(ink, glow), 1.0);
   }
 `;
 

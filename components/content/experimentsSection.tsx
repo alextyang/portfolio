@@ -32,7 +32,7 @@ const EXPERIMENTS: readonly ExperimentItem[] = [
     },
     {
         id: "emotion",
-        title: "Generative Abstract Emotive Orb",
+        title: "Generative Abstract Emotive UI",
         href: "https://emotion.alex.garden/",
         glyphPoster: emotionGlyphPoster,
         darkPoster: emotionPoster,
