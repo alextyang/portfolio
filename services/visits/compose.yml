@@ -1,0 +1,63 @@
+# Portfolio visits (Umami). Loopback only: Caddy publishes /api/send, the dashboard is on the private network.
+# Database: portfolio_visits in the host PostgreSQL 16 (127.0.0.1:5432), covered by the nightly pg_dumpall.
+name: portfolio-visits
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:3.5.1
+    container_name: portfolio-visits
+    network_mode: host
+    env_file: /etc/portfolio/secrets/visits.env
+    environment:
+      HOSTNAME: 127.0.0.1
+      PORT: "28795"
+      DISABLE_TELEMETRY: "1"
+      DISABLE_UPDATES: "1"
+      PRIVATE_MODE: "1"
+      CLIENT_IP_HEADER: x-forwarded-for
+      NODE_OPTIONS: --max-old-space-size=384
+    mem_limit: 768m
+    # The image's start-docker.sh forces HOSTNAME=0.0.0.0, which on the host network means every interface.
+    # Same steps, loopback only.
+    command:
+      - sh
+      - -c
+      - export PATH="$$PWD/node_modules/.bin:$$PATH"; node scripts/check-db.js && node scripts/update-tracker.js && export HOSTNAME=127.0.0.1 && exec node server.js
+    init: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "2" }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:28795/api/heartbeat"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+  gateway:
+    image: ghcr.io/umami-software/umami:3.5.1
+    network_mode: host
+    command: ["node", "/etc/portfolio/visits/gateway.mjs"]
+    volumes:
+      - /etc/portfolio/visits/gateway.mjs:/etc/portfolio/visits/gateway.mjs:ro
+    env_file: /etc/portfolio/secrets/visits-gateway.env
+    environment:
+      HOST: 127.0.0.1
+      PORT: "28796"
+      UPSTREAM: http://127.0.0.1:28795
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "2" }
+    depends_on:
+      - umami
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:28796/site-panel',{headers:{Origin:(process.env.PANEL_ORIGINS || 'https://alexya.ng').split(/[ ,]+/)[0]}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
