@@ -4,15 +4,67 @@
  "tasks": [
   {
    "id": "T-01",
-   "title": "Visits are recorded with their company ref and shown in the visits dashboard",
+   "title": "Visits, replays and heatmaps are recorded with their company ref",
    "spec_refs": [
-    "product/spec.md#application-tracking"
+    "product/spec.md#application-tracking",
+    "product/spec.md#visit-replays"
    ],
    "role": "implementer",
    "allow_paths": [
     "app/layout.tsx",
+    "app/globals.css",
     "components/analytics/**",
+    "components/content/siteFooter.tsx",
+    "package.json",
+    "package-lock.json",
     "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p .",
+    "node --experimental-strip-types --test components/analytics/*.test.ts"
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-02",
+   "title": "The private dashboard server signs Alex in and allows embedding by the site only",
+   "spec_refs": [
+    "product/spec.md#private-dashboard"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "services/visits/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "node --test services/visits/*.test.mjs"
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-03",
+   "title": "The live site shows the dashboard panel on Alex's devices only",
+   "spec_refs": [
+    "product/spec.md#dev-panel"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/layout.tsx",
+    "components/dev/**"
    ],
    "locked_test_paths": [],
    "verify_cmds": [
@@ -28,5 +80,5 @@
    "blocked_reason": null
   }
  ],
- "updated_at": 1798427556.375
+ "updated_at": 1798434700.122
 }

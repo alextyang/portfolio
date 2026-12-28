@@ -1,9 +1,9 @@
 ---
 change_id: visit-tracking
 spec_impact: new_delta
-grilled: false
-grilled_at: 
-approved_by: 
+grilled: true
+grilled_at: 2026-12-27
+approved_by: Alex (requests 2026-12-27)
 ---
 
 # Proposal: visit-tracking
@@ -15,14 +15,26 @@ applications led to opens, and rich analytics for sessions. Have an automation t
 macbook downloads, then adjusts the ref param based on the name of the most recent edited resume docx, which should
 always have the company name in it. It should work on any of the url variations"
 
+Alex, 2026-12-27, answering the two open questions: "Actually, a video-like replay would be great for experience design,
+for all human visits. And, add a special dev panel to the actual site but that appears only on my devices, that embeds
+and opens a page of content with a separate .lan webserver with the dashboard"
+
 ## Scope & Non-Goals
-- **In Scope:** a `?ref=` company tag on any portfolio address; session analytics on Alex's own server.
-- **Non-Goals:** changing what the pages look like; tracking other sites (genre.alex.garden, other subdomains); cookies or
-  third-party analytics services. The aliases and the resume PDF tagger are the change `aliases-and-resume-ref`.
+- **In Scope:** a `?ref=` company tag on any portfolio address; session analytics, replays and heatmaps on Alex's own
+  server; a private `.lan` dashboard; a panel on the live site, only on Alex's devices, that embeds and opens it.
+- **Non-Goals:** changing what the pages look like, apart from one footer line and the panel on Alex's devices; tracking
+  other sites (genre.alex.garden, other subdomains); cookies or third-party analytics services. The aliases and the
+  resume PDF tagger are the change `aliases-and-resume-ref`.
 
-## Open decisions
+## Grill Decisions
 
-| # | Question | Recommended | Alternatives |
+| # | Question | Decision | Source |
 |---|---|---|---|
-| 1 | Should the site also record a video-like replay of each visit? | No replays: a timeline of pages, clicks, reading time and scroll per visit | Replays of every visit |
-| 2 | Where should the visits dashboard open? | Only on Alex's own devices, over his private network | From anywhere, behind a login |
+| 1 | Should the site record a video-like replay of each visit? | Yes, every human visit. No sampling. | Alex 2026-12-27: "a video-like replay would be great for experience design, for all human visits" (card 20261227-190615-262ccd, withdrawn as answered here) |
+| 2 | Where does the visits dashboard open? | On a separate private `.lan` server, which only Alex's devices can reach. | Alex 2026-12-27: "a separate .lan webserver with the dashboard" (card 20261227-190601-567fcf, withdrawn as answered here) |
+| 3 | How is it reached from the site? | A panel on the live site, visible only on Alex's devices, embeds the dashboard and opens it as a full page. | Alex 2026-12-27: "a special dev panel to the actual site but that appears only on my devices, that embeds and opens" |
+| 4 | Are visitors told? | Yes, one quiet line in the footer with a way to opt out. | The card Alex answered said replays come with "a notice on the site" |
+| 5 | What counts as human? | Not a known bot or automated browser, and either real input or 10 visible seconds. Link scanners still show as page views, without a replay. | Driver default |
+| 6 | Browsers that ask not to be tracked (GPC, DNT)? | The visit is counted; no replay or heatmap is recorded. | Driver default; reported to Alex as changeable |
+| 7 | Which are Alex's devices? | Ones where Alex has opened `?dev=on` once and which can reach the `.lan` server. Their visits are not recorded. | Driver default |
+| 8 | How long are replays kept? | 180 days, and at most 2 GB with the oldest removed first. Replays saved by name are kept. | Driver default; the server's disk is nearly full |
