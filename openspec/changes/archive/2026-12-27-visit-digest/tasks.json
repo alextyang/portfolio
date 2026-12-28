@@ -19,13 +19,15 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "in_progress",
+   "status": "verified",
    "worker_id": "w-d15d0eee",
-   "verified_sha": null,
-   "verified_by": null,
+   "verified_sha": "fee54c6d50636d9cda24f9a82c42fd596a62ca71",
+   "verified_by": "ops spec reconcile",
    "blocked_reason": null,
-   "updated_at": "2026-12-28T07:51:34.632780Z"
+   "updated_at": "2026-12-28T07:53:25.066608Z",
+   "verified_at": "2026-12-28T07:53:25.066608Z",
+   "reconciled_reason": "Merged and installed; a sample letter reached the hub as sent and its repeat was not sent again"
   }
  ],
- "updated_at": 1798444294.633
+ "updated_at": 1798444446.724
 }
