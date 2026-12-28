@@ -4,6 +4,7 @@ Two registered services run as separate Compose projects: `portfolio-visits`
 (`compose.yml`, Umami on `127.0.0.1:28795`) and `portfolio-visits-gateway`
 (`gateway.compose.yml`, Node 22 gateway on `127.0.0.1:28796`). The private TLS
 site `https://visits.lan` points at **28796**. Keep this dashboard private.
+The public address is https://visits.alexya.ng (Cloudflare in front, Caddy on Oracle), which answers only `/api/send` and `/api/record`, with a 1 MB body limit.
 
 `gateway.mjs` signs same-origin API requests on the server, blocks credential
 issuance, and allows embedding by the four portfolio origins. Signed bodies
