@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { usePagePrintRenderer } from "../print/printMode";
 import genrePoster from "./genre-poster.png";
+import genrePrintPoster from "./genre-print-poster.png";
 import { type PosterGlyphTextureSource, usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
 
 const POSTER_ID = "genre-project";
@@ -158,11 +159,15 @@ export function GenreProjectPoster() {
         };
     }, [glyphActive]);
 
+    const fallbackVars = {
+        "--genre-idle-bg": `url("${genrePoster.src}")`,
+    } as CSSProperties;
+
     return (
         <a
             ref={posterRef}
             data-ink-action=""
-            data-print-src={genrePoster.src}
+            data-print-src={genrePrintPoster.src}
             href={GENRE_PROJECT_URL}
             target="_blank"
             rel="noopener noreferrer"
@@ -173,12 +178,15 @@ export function GenreProjectPoster() {
             <div
                 data-ink="genre-poster"
                 data-print-poster
+                data-genre-glyph-ready={glyphReady ? "1" : undefined}
                 data-glyph-poster={glyphActive ? POSTER_ID : undefined}
+                style={fallbackVars}
                 className="relative z-[2] w-full aspect-[1200/630] mb-3 [html[data-print]_&]:mb-4"
             >
                 <div ref={glyphAnchorRef} className="absolute inset-0">
+                    {/* Single monochrome print-safe image from SSR onward; plain-mode fallback uses CSS. */}
                     <Image
-                        src={genrePoster}
+                        src={genrePrintPoster}
                         alt=""
                         width={1200}
                         height={630}

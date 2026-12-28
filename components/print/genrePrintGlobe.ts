@@ -86,7 +86,7 @@ function createPosterFrames(
         if (!kind) {
             const { createGenreGlobeFrameController } = await import("../content/genreGlobe");
             if (disposed) return;
-            controller = createGenreGlobeFrameController(onFrame, { tone: software ? "plate-gray" : "color" });
+            controller = createGenreGlobeFrameController(onFrame, { tone: "ink" });
             controller?.attachElement(el);
             return;
         }
@@ -403,7 +403,7 @@ function loadSoftwareTiles(): Promise<SoftwareTiles | null> {
     return promise;
 }
 
-// Screen the plate-gray frame using the exact shipped halftone-dodge, halftone-burn,
+// Screen the ink-tone frame using the exact shipped halftone-dodge, halftone-burn,
 // and ink-film tiles in document raster coordinates, writing transparent alpha for
 // pure paper so the poster works without mix-blend-mode across stacking contexts.
 function screenRegion(

@@ -85,6 +85,23 @@ html:not([data-print]) a:is(:hover, :focus-visible) > [data-exp-poster]:not([dat
   }
 }
 
+/* Genre poster keeps a single monochrome print-safe <img> from SSR onward for
+   all html[data-print] modes without hydration mismatch or flash; plain-mode
+   pre-GL/non-GL fallback shows the colour poster via CSS. */
+html:not([data-print]) [data-ink="genre-poster"] img {
+  opacity: 0;
+}
+
+html:not([data-print]) [data-ink="genre-poster"]:not([data-genre-glyph-ready])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--genre-idle-bg);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
 html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"], [data-ink="campfire-caption"], [data-ink="party-game-caption"], [data-ink="emotion-caption"]) > p {
   opacity: 0.85;
 }
@@ -1001,7 +1018,8 @@ html[data-print] .case-caption {
 /* Lightweight dotted tone preview for plain-mode fallback posters while
    glyph WebGL initializes; never overrides opacity-0, unsupported GL,
    print, or bake states. */
-html:not([data-print]):not([data-bake-ink]) [data-home-page] [data-glyph-preview] [data-print-poster] img:not(.opacity-0) {
+html:not([data-print]):not([data-bake-ink]) [data-home-page] [data-glyph-preview] [data-print-poster]:not([data-ink="genre-poster"]) img:not(.opacity-0),
+html:not([data-print]):not([data-bake-ink]) [data-home-page] [data-glyph-preview] [data-ink="genre-poster"]:not([data-genre-glyph-ready])::before {
   opacity: 0.78;
   -webkit-mask-image: radial-gradient(circle closest-side, #000 0%, #000 45%, transparent 83%);
   mask-image: radial-gradient(circle closest-side, #000 0%, #000 45%, transparent 83%);

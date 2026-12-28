@@ -2,6 +2,7 @@ import { geoGraticule, geoOrthographic, geoPath } from "d3-geo";
 import type { Feature, MultiPolygon, Position } from "geojson";
 import * as THREE from "three";
 import landTopologyData from "./genreGlobeLand.json";
+import genreNodesData from "./genreGlobeNodes.json";
 import type { PosterGlyphTextureSource } from "./posterGlyphCanvasHost";
 
 // Real Genre Project SVG globe using d3-geo geoOrthographic + geoPath
@@ -27,37 +28,19 @@ const MAX_DT_SEC = 0.25;
 
 const BG_COLOR = "#ffffff";
 const LINE_COLOR = "#151514";
-const PLATE_LINE_COLOR = "#000000";
 const SPOKE_WIDTH = 4;
-const PILL_HEIGHT = 60;
-const PILL_GAP = 2;
+const PILL_GAP = 2.4;
 
-export type GenreGlobeTone = "color" | "plate-gray";
+const PILL_FONT_SIZE = genreNodesData.fontSize;
+const PILL_PAD_X = genreNodesData.padX;
+const PILL_HEIGHT = genreNodesData.height;
+const PILL_STROKE = genreNodesData.stroke;
+const PILL_BASELINE = genreNodesData.baseline;
 
-// Match plate.ts luminance + chroma density curve so the zero-WebGL software
-// halftone tiles screen colored pills at the same density as PrintGL.
-function plateEquivalentGray(hex: string): string {
-    const r = Number.parseInt(hex.slice(1, 3), 16) / 255;
-    const g = Number.parseInt(hex.slice(3, 5), 16) / 255;
-    const b = Number.parseInt(hex.slice(5, 7), 16) / 255;
-    const sourceLum = 0.299 * r + 0.587 * g + 0.114 * b;
-    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
-    const lightness = Math.pow(sourceLum, 1 / 1.15);
-    const density = Math.min(1, Math.max(0, (1 - lightness) + 0.5 * chroma * lightness));
-    const vEq = Math.round(Math.pow(1 - density, 1.15) * 255);
-    return `rgb(${vEq}, ${vEq}, ${vEq})`;
-}
+export type GenreGlobeTone = "color" | "ink";
 
-// Stationary pill geometry matching components/content/genre-poster.png (1200x630 space).
-const PILLS = [
-    { cx: 842, cy: 86, pw: 138, color: "#2397aa" },
-    { cx: 1050, cy: 214, pw: 186, color: "#aa7a3c" },
-    { cx: 954, cy: 366, pw: 162, color: "#6b63bd" },
-    { cx: 918, cy: 540, pw: 126, color: "#d05db0" },
-    { cx: 300, cy: 94, pw: 126, color: "#d8872d" },
-    { cx: 135, cy: 298, pw: 156, color: "#4d9c4a" },
-    { cx: 255, cy: 534, pw: 204, color: "#c44e35" },
-] as const;
+// Stationary outlined genre nodes matching components/content/genre-poster.png (1200x630 space).
+const PILLS = genreNodesData.nodes;
 
 type LandTopology = {
     transform: { scale: [number, number]; translate: [number, number] };
@@ -157,11 +140,10 @@ function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w
 }
 
 function drawStaticPosterLayer(ctx: CanvasRenderingContext2D, tone: GenreGlobeTone = "color") {
-    const lineColor = tone === "plate-gray" ? PLATE_LINE_COLOR : LINE_COLOR;
     ctx.fillStyle = BG_COLOR;
     ctx.fillRect(0, 0, POSTER_WIDTH, POSTER_HEIGHT);
 
-    ctx.strokeStyle = lineColor;
+    ctx.strokeStyle = LINE_COLOR;
     ctx.lineWidth = SPOKE_WIDTH;
     ctx.lineCap = "butt";
     ctx.beginPath();
@@ -172,30 +154,46 @@ function drawStaticPosterLayer(ctx: CanvasRenderingContext2D, tone: GenreGlobeTo
     }
     ctx.stroke();
 
-    ctx.fillStyle = BG_COLOR;
+    const inset = PILL_STROKE / 2;
+    const outlineHeight = PILL_HEIGHT - PILL_STROKE;
+    const outlineRadius = outlineHeight / 2;
+
     for (const pill of PILLS) {
+        const pillColor = tone === "ink" ? LINE_COLOR : pill.color;
+        const left = pill.cx - pill.pw / 2;
+        const top = pill.cy - PILL_HEIGHT / 2;
+
+        ctx.fillStyle = BG_COLOR;
         traceRoundedRect(
             ctx,
-            pill.cx - pill.pw / 2 - PILL_GAP,
-            pill.cy - PILL_HEIGHT / 2 - PILL_GAP,
+            left - PILL_GAP,
+            top - PILL_GAP,
             pill.pw + PILL_GAP * 2,
             PILL_HEIGHT + PILL_GAP * 2,
             PILL_HEIGHT / 2 + PILL_GAP,
         );
         ctx.fill();
-    }
 
-    for (const pill of PILLS) {
-        ctx.fillStyle = tone === "plate-gray" ? plateEquivalentGray(pill.color) : pill.color;
         traceRoundedRect(
             ctx,
-            pill.cx - pill.pw / 2,
-            pill.cy - PILL_HEIGHT / 2,
-            pill.pw,
-            PILL_HEIGHT,
-            PILL_HEIGHT / 2,
+            left + inset,
+            top + inset,
+            pill.pw - PILL_STROKE,
+            outlineHeight,
+            outlineRadius,
         );
+        ctx.fillStyle = BG_COLOR;
         ctx.fill();
+        ctx.strokeStyle = pillColor;
+        ctx.lineWidth = PILL_STROKE;
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(left + PILL_PAD_X, pill.cy + PILL_BASELINE);
+        ctx.scale(PILL_FONT_SIZE, PILL_FONT_SIZE);
+        ctx.fillStyle = pillColor;
+        ctx.fill(new Path2D(pill.path));
+        ctx.restore();
     }
 }
 
@@ -252,9 +250,7 @@ function createGenreGlobeRunner({
         return null;
     }
 
-    const lineColor = tone === "plate-gray" ? PLATE_LINE_COLOR : LINE_COLOR;
-
-    // Draw stationary spokes and pills once; animated frames composite only the 420x420 SVG globe.
+    // Draw stationary spokes and outlined nodes once; animated frames composite only the 420x420 SVG globe.
     drawStaticPosterLayer(staticCtx, tone);
     ctx.drawImage(staticCanvas, 0, 0);
 
@@ -330,7 +326,7 @@ function createGenreGlobeRunner({
         if (disposed || decodeInFlight) return;
         clearTimer();
 
-        const svg = buildGenreGlobeSvg(targetLon, lineColor);
+        const svg = buildGenreGlobeSvg(targetLon, LINE_COLOR);
         const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const img = new Image();

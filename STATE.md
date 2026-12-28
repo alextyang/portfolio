@@ -115,6 +115,9 @@
   The Genre globe and three experiment posters move in print mode through `MovingPrintPosters`.
   Hardware print uses the live controllers; software print uses Canvas2D for the globe and the
   game's asterisk, and lazy-loaded prebaked 3-second, 8 fps proof loops for campfire and emotion.
+  The Genre poster draws outlined nodes with vector genre names (`genreGlobeNodes.json`): plain
+  mode uses the `"color"` tone and `genre-poster.png`, while both print renderers use the
+  monochrome `"ink"` tone and `genre-print-poster.png`.
   The game poster is a 2D pixel asterisk in plain and print modes. Regenerate the experiment
   loops with `node scripts/bake-experiment-loops.mjs` on a machine with hardware WebGL.
   Interactive hover/focus/active states print on first use using the element's locked resting
