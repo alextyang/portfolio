@@ -1,0 +1,60 @@
+{
+ "schema": "ops.spec.tasks/v1",
+ "change_id": "aliases-and-visits",
+ "tasks": [
+  {
+   "id": "T-01",
+   "title": "alex.garden defaults to print, /portfolio defaults to plain, and visits are recorded with their company ref",
+   "spec_refs": [
+    "product/spec.md#portfolio-aliases",
+    "product/spec.md#application-tracking"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/layout.tsx",
+    "app/portfolio/**",
+    "components/analytics/**",
+    "components/print/**",
+    "components/content/mobileVideoEntry.tsx",
+    "components/content/casePoster.tsx",
+    "next.config.ts",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  },
+  {
+   "id": "T-02",
+   "title": "Newly exported resume PDFs get the company's ref on their portfolio links",
+   "spec_refs": [
+    "product/spec.md#automatic-resume-tagging"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "scripts/resume-ref/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "python3 scripts/resume-ref/test_resume_ref.py"
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  }
+ ],
+ "updated_at": 1798427150.822
+}
