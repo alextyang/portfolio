@@ -3194,3 +3194,37 @@ html[data-print] .case-disclosure-toggle {
     transition: none;
   }
 }
+
+/* Both choices reserve the same footer space before hydration. */
+.visits-notice { display: grid; width: 100%; }
+.visits-notice > p { grid-area: 1 / 1; margin: 0; }
+
+/* Replay-only native paint. data-print remains for identical line breaks and
+   geometry; live GL/atom readiness is removed from the serialized DOM. */
+html[data-replay] [data-print-poster] img,
+html[data-replay] [data-exp-poster] img {
+  opacity: 1 !important;
+  visibility: visible !important;
+  mask: none !important;
+  -webkit-mask: none !important;
+}
+html[data-replay] [data-print-poster]::before,
+html[data-replay] [data-print-poster]::after,
+html[data-replay] [data-exp-poster]::before,
+html[data-replay] [data-exp-poster]::after,
+html[data-replay] [data-ink]::before,
+html[data-replay] [data-ink]::after { content: none !important; }
+html[data-replay] [data-glyph-canvas],
+html[data-replay] [data-page-print-overlay],
+html[data-replay] [data-print-plate],
+html[data-replay] [data-print-still],
+html[data-replay] [data-print-poster] canvas { visibility: hidden !important; }
+html[data-replay] .case-video-time-ink { display: none !important; }
+html[data-replay] :is(img, video) { filter: none !important; }
+html[data-replay] .genre-print-layer { display: none !important; }
+html[data-replay] .case-image img[data-figure-src] {
+  object-position: center !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  display: block !important;
+}
