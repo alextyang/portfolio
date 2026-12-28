@@ -119,7 +119,7 @@ function PrintRuntime({ atomOrigin }: { atomOrigin: string | null }) {
             const link = event.target.closest<HTMLAnchorElement>("a[href]");
             if (!link || link.origin !== location.origin ||
                 link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
-            const isInternalPage = link.pathname === "/" || link.pathname.startsWith("/case/");
+            const isInternalPage = link.pathname === "/" || link.pathname === "/portfolio" || link.pathname.startsWith("/case/");
             if (!isInternalPage) return;
             const current = new URLSearchParams(location.search);
             const carry = ["print", "stats"].filter(key => current.has(key));

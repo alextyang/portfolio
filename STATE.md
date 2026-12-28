@@ -1,7 +1,12 @@
 # Portfolio state
 
 - Production is https://alexya.ng, deployed by Vercel from `main` and fronted by Cloudflare.
-- **Plain default (current default):** Every page renders as the plain, unfiltered site by default:
+- **Address defaults:** `alex.garden` and `www.alex.garden` default to live print on every path;
+  all other hosts default to plain. Explicit `?print=` modes win over saved `print-mode` choices
+  (`on` or `off`), then the host default. `/portfolio` reuses the homepage at its own address,
+  including Resume/Contact query panels; `/portfolio/` permanently redirects to `/portfolio`.
+  Canonical remains `https://alexya.ng/`. Unknown query parameters remain in the landing URL.
+- **Plain server HTML:** Every page renders host-independent, plain server HTML:
   server HTML emits no `data-print` and no `data-atoms` on `<html>` (pages stay static), with no
   preconnect to the print asset host, no `printEngine` import, no atom image requests, and no print
   WebGL context. The only WebGL context in plain mode is the homepage poster glyph shader
@@ -12,8 +17,8 @@
   homepage cards; `225`-weight `60%` captions and video controls); the heavier/darker values and
   print-added rules/outlines apply only under `html[data-print]` (see
   [docs/reports/2026-12-19-plain-type-tone.md](docs/reports/2026-12-19-plain-type-tone.md)). Print
-  mode is opt-in via `?print=` URL parameters (`components/print/printMode.ts`):
-  - no param or `?print=off` → plain.
+  mode is selected via host default, saved choice, or `?print=` URL parameters (`components/print/printMode.ts`):
+  - `?print=off`, saved `off`, or no choice on other hosts → plain.
   - Switch ON, saved `localStorage["print-mode"] === "on"` (no `?print=` override), `?print=on`,
     `?print=gpu`, or `?print=gpu-main` → **live hardware WebGL shader** (`data-print="1"`,
     `data-print-gl="hardware"`, no `data-atoms`). No worker, no bands, no tiers, no governor.
@@ -22,7 +27,8 @@
   - `?print=proof` → DOM proof without atoms (`data-print="1"`, `data-print-gl="software"`).
   - A tiny inline `<head>` script applies the matching `data-print` attributes before first paint
     when a `?print=` opt-in param is present or when `localStorage["print-mode"] === "on"` with no
-    explicit `?print=` URL override; `print` and `stats` params carry across internal links.
+    explicit `?print=` URL override, or on the exact garden hosts with no saved choice;
+    `print` and `stats` params carry across internal links.
 - **Universal footer & printer switch:** Every page renders `components/content/siteFooter.tsx`
   from `app/layout.tsx` after page content: centred in the page column with generous vertical
   padding (`py-20 sm:py-28`), no divider rule above, and no copyright line. The switch wraps the

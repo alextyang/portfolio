@@ -56,7 +56,7 @@ export function savePrintMode(enabled: boolean) {
 }
 
 // Single source of truth for which print mode should be active.
-// An explicit ?print= URL value wins over the saved localStorage choice.
+// An explicit ?print= URL value wins over the saved choice, then the host default.
 export function printModeKind(): PrintModeKind {
     if (process.env.NEXT_PUBLIC_BAKE_PRINT === "1") return "bake";
     const override = printOverride();
@@ -64,7 +64,10 @@ export function printModeKind(): PrintModeKind {
     if (override === "proof") return "proof";
     if (override === "off") return "off";
     if (override === "on" || override === "gpu" || override === "gpu-main") return "live";
-    return savedPrintMode() === "on" ? "live" : "off";
+    const saved = savedPrintMode();
+    if (saved !== null) return saved === "on" ? "live" : "off";
+    const host = typeof location === "undefined" ? "" : location.hostname;
+    return host === "alex.garden" || host === "www.alex.garden" ? "live" : "off";
 }
 
 export function printRequested(): boolean {

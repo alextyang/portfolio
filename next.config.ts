@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        source: "/portfolio/",
+        destination: "/portfolio",
+        permanent: true,
+      },
+      {
         source: "/about/:path*",
         destination: "https://assets.alexya.ng/about/:path*",
         permanent: true,

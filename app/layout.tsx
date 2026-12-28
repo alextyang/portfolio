@@ -112,10 +112,9 @@ async function inkAvailable() {
   return false;
 }
 
-// Set print attributes before first paint when a ?print= opt-in param is present
-// or the visitor previously saved "on" in localStorage["print-mode"].
-// Server HTML stays plain so pages remain static and default visits have zero print CSS.
-const PRINT_BOOT_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search).get("print");var on=p==="on"||p==="baked"||p==="cpu"||p==="no-gpu"||p==="software"||p==="gpu"||p==="gpu-main"||p==="proof";if(!on&&p!=="off"){try{on=localStorage.getItem("print-mode")==="on"}catch(e){}}if(on){var r=document.documentElement;r.dataset.print="1";var baked=p==="baked"||p==="cpu"||p==="no-gpu"||p==="software";if(baked||p==="proof"){r.dataset.printGl="software";if(baked&&r.hasAttribute("data-atoms-available"))r.dataset.atoms=""}else{r.dataset.printGl="hardware"}}}catch(e){}})()`;
+// Apply URL override, saved choice, then the exact alex.garden host default before paint.
+// Keep this precedence in step with printModeKind(); server HTML stays host-independent.
+const PRINT_BOOT_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search).get("print");var on=p==="on"||p==="baked"||p==="cpu"||p==="no-gpu"||p==="software"||p==="gpu"||p==="gpu-main"||p==="proof";if(!on&&p!=="off"){var saved=null;try{saved=localStorage.getItem("print-mode")}catch(e){}on=saved==="on"||(saved!=="off"&&(location.hostname==="alex.garden"||location.hostname==="www.alex.garden"))}if(on){var r=document.documentElement;r.dataset.print="1";var baked=p==="baked"||p==="cpu"||p==="no-gpu"||p==="software";if(baked||p==="proof"){r.dataset.printGl="software";if(baked&&r.hasAttribute("data-atoms-available"))r.dataset.atoms=""}else{r.dataset.printGl="hardware"}}}catch(e){}})()`;
 
 export default async function RootLayout({
   children,
