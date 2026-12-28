@@ -39,52 +39,40 @@ Verify: `node --test services/visits/*.test.mjs`.
 ## Daily visit letter
 
 Install `digest.py`, `digest.sql` and executable `run-digest.sh` together in
-`/etc/portfolio/visits`. Requires Python **3.10+** (standard library only), timezone
-data and `psql`. The script reads `DATABASE_URL` from `visits.env` and parses
-`RESEND_API_KEY`, `DIGEST_FROM`, `DIGEST_TO` from
-`/etc/portfolio/secrets/visits-digest.env` as literal `NAME=value` lines, without
-shell expansion or quotes. Keep both settings files mode 0600. Addresses and
-credentials belong only on the server. Nothing is deployed or scheduled by
-adding these files.
+`/etc/portfolio/visits`, with Python 3.10+, timezone data, `psql`, and the hub's
+`ops` command. Run as `ubuntu` on Oracle. Only the database's `DATABASE_URL`
+in `/etc/portfolio/secrets/visits.env` is needed (0600); the assistant hub fixes
+the recipient and handles its own credentials. This repository installs nothing.
 
-The scheduler should run `run-digest.sh --due` every 15 minutes and run
-`run-digest.sh` when that exits 0; exit 1 means not due. The send command is a
-quiet success when not due. The cutoff is 21:00 America/Los_Angeles, including
-DST; a new installation waits until nine, and its first window is the preceding 24 hours. Later windows start at the
-last completed window. Empty and bots-only windows advance the state after a
-successful database read, without sending mail or reading mail settings.
-The next email does not mention those quiet windows. Run previews with
-`run-digest.sh --preview letter.html --since 2026-12-25T05:00:00Z --until 2026-12-26T05:00:00Z`:
-this reads the database, prints plain text, writes HTML, needs no mail settings,
-and changes no delivery state. An empty preview prints that no email would be
-sent and writes no HTML. Treat a real preview as private visitor data.
+Check `run-digest.sh --due` every 15 minutes; exit 0 means run `run-digest.sh`,
+exit 1 means not due. The cutoff is 21:00 America/Los_Angeles, including DST.
+A new installation waits until nine and starts with the preceding 24 hours.
+Quiet and bots-only windows advance state after a successful read without mail.
+The read-only SQL considers visits complete after 30 minutes of inactivity,
+keeps their page order and cumulative reading times, and returns at most 40
+application stories and 12 others, by attention. All remaining visits are counted
+and marked as told. If necessary fewer stories keep text plus HTML within 200 KiB.
+The delivered-id ledger catches late arrivals and prevents repeat stories.
 
-The fixed SQL opens a read-only transaction. A visit is considered complete
-30 minutes after its last recorded event, so activity near nine waits for the
-following email. This is an inactivity rule; the collector has no explicit
-visit-ended event. A private delivered-id ledger prevents a revived visit
-being told twice and admits late-arriving visits from the first window onward.
-It counts all visits before selecting at most 200 human visits and the first
-200 events per visit; applications get priority, then attention, with cumulative
-read totals counted once per page view. It tells at most 12 other visitors and
-counts the rest. More than 200 application visits stops the send without
-advancing state, requiring operator handling rather than silently dropping one.
+The hub adapter invokes `ops personal self-email portfolio-visits --key
+portfolio-visits-YYYY-MM-DD --subject TEXT --text-file PATH --html-file PATH --json`
+without a shell; the key uses the window end's UTC date. Bodies live briefly in
+0600 files inside a fresh 0700 directory, removed even on failure. Timeout: 180s.
+A file lock serializes runs. Preserve the private, atomically written
+`digest-state.json` and `digest-state.pending.json` across restarts.
 
-An advisory file lock prevents overlapping sends. A mode-0600, atomically
-written `digest-state.pending.json` freezes the letter and cutoff before POST;
-retries reuse both the body and the cutoff-based idempotency key. Only a 2xx
-response advances `digest-state.json` for a human-visit window; a quiet window
-advances it after its successful database read. Both writes are atomic.
-The multi-day coverage note appears only after a recorded send failure. Preserve both files and
-the delivered-id ledger across restarts; the outbox contains private visit text.
-An ambiguous pending request older than 24 hours stops for reconciliation
-because the mail provider's idempotency guarantee expires. Check delivery in
-the provider before recovering; do not blindly delete state and resend.
-Windows are deliberately not truncated after seven days: the governing no-loss
-requirement takes precedence over the design note's seven-day limit.
+Exit 0 from the hub commits the window. Definite non-delivery (`unsent`) retries
+the same letter and key; at the next cutoff, or when its key expires, it rebuilds
+from the old start. Refused input waits for the next cutoff before rebuilding.
+An unclear result, including a crash during submission, always keeps the same
+letter and key; an expired unclear key stops for reconciliation. Keys must be
+within one UTC day of today. Hub output and private letter content are never logged.
 
-Verify without live services:
-`python3 -m unittest discover -s services/visits -p 'test_digest.py' -v`.
-All test visits are invented, and HTTP/database calls are mocked. Replay URLs
-use Umami's `/websites/[websiteId]/replays/[replayId]` page with `visit_id`, and
-are included only when the database has a replay for that visit.
+`run-digest.sh --preview letter.html --since 2026-12-25T05:00:00Z --until 2026-12-26T05:00:00Z`
+reads the database, writes HTML and prints plain text without sending or changing
+state. A quiet preview prints that no email would be sent and creates no HTML.
+Treat real previews and the outbox as private visitor data. Replay links need
+Alex's own network. Windows retain visits even after delays longer than seven days.
+
+Verify: `python3 -m unittest discover -s services/visits -p 'test_digest.py' -v`.
+Tests use invented visits, a fake hub executable, and no live database or delivery.

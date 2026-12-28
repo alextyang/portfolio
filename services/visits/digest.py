@@ -11,9 +11,11 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import shutil
+import tempfile
 import sys
 import unicodedata
-from urllib import parse, request
+from urllib import parse
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -620,19 +622,21 @@ def story(visit, since, company_visits=1):
     return heading, ' · '.join(metadata), body, replay
 
 
-def render(data, since, until, previous_send_failed=False):
+def _render(data, since, until, previous_send_failed=False, app_limit=40, other_limit=12):
     if not number(data.get('human_count', len(data.get('visits', []))), 10**9):
         return None
-    visits = data.get('visits', [])[:200]
+    visits = data.get('visits', [])
     applications = [v for v in visits if company_name(v.get('company'))]
     others = [v for v in visits if not company_name(v.get('company'))]
-    if number(data.get('application_count', len(applications))) > len(applications):
-        raise DigestError('application safety limit exceeded; window has not advanced')
     order = lambda v: (-attention(v), v['started_at'], v.get('visit_id', ''))
     applications.sort(key=order)
     others.sort(key=order)
-    counts = Counter(company_name(v.get('company')) for v in applications)
-    companies = list(dict.fromkeys(company_name(v.get('company')) for v in applications))
+    raw_counts = data.get('company_counts', Counter(v.get('company') for v in applications))
+    counts = Counter()
+    for name, count in raw_counts.items():
+        counts[company_name(name)] += number(count, 10**9)
+    application_count = number(data.get('application_count', len(applications)), 10**9)
+    companies = list(dict.fromkeys([company_name(v.get('company')) for v in applications] + list(counts)))
     human_count = number(data.get('human_count', len(visits)), 10**9)
     bots = number(data.get('bot_count'), 10**9)
     if companies:
@@ -654,7 +658,7 @@ def render(data, since, until, previous_send_failed=False):
     if previous_send_failed and (until.astimezone(PACIFIC).date() - since.astimezone(PACIFIC).date()).days > 1:
         paragraph('Covering ' + since.astimezone(PACIFIC).strftime('%B %d') + ' through ' + until.astimezone(PACIFIC).strftime('%B %d, %Y') + '.', True)
     told_companies = set()
-    for group, label in ((applications, None), (others[:12], 'Other visitors' if applications else None)):
+    for group, label in ((applications[:app_limit], None), (others[:other_limit], 'Other visitors' if applications else None)):
         if group and label:
             paragraph(label, True)
         for v in group:
@@ -666,15 +670,42 @@ def render(data, since, until, previous_send_failed=False):
                 first = body[:180]
             texts.append(heading + ' · ' + meta + '\n' + body + ('\nWatch the replay: ' + replay if replay else ''))
             blocks.append('<div style="margin:0 0 36px"><p style="margin:0 0 8px"><strong>' + html.escape(heading) + '</strong></p><p style="margin:0 0 12px;font:13px/1.5 Arial,sans-serif;color:#555">' + html.escape(meta) + '</p><p style="margin:0 0 12px">' + html.escape(body) + '</p>' + ('<a style="color:#222;text-decoration:underline" href="' + replay + '">Watch the replay</a>' if replay else '') + '</div>')
-    remaining = max(0, human_count - len(applications) - min(len(others), 12))
+    shown_apps = applications[:app_limit]
+    remaining_apps = max(0, application_count - len(shown_apps))
+    if remaining_apps:
+        shown_counts = Counter(v.get('company') for v in shown_apps)
+        remaining_companies = sum(number(count, 10**9) > shown_counts[name] for name, count in raw_counts.items())
+        if remaining_companies:
+            paragraph(f'{remaining_apps} more visits for {remaining_companies} ' + ('company is' if remaining_companies == 1 else 'companies are') + ' on the dashboard.')
+        else:
+            paragraph(f'{remaining_apps} more application visits are on the dashboard.')
+    remaining = max(0, human_count - application_count - min(len(others), other_limit))
     if remaining:
         paragraph(f'{remaining} other ' + ('person also visited.' if remaining == 1 else 'people also visited.'))
     if bots:
         paragraph(f'{bots} ' + ('link scanner or bot also opened the site.' if bots == 1 else 'link scanners and bots also opened the site.'), True)
-    if any(v.get('replay') for v in applications + others[:12]):
+    if any(v.get('replay') for v in applications[:app_limit] + others[:other_limit]):
         paragraph('Replay links work only on your own network.', True)
     document = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head><body style="margin:0;background:#fff;color:#171717"><div style="display:none;max-height:0;overflow:hidden">' + html.escape(first or subject) + '</div><div style="box-sizing:border-box;max-width:560px;margin:0 auto;padding:32px 20px;font:17px/1.55 Georgia,\'Times New Roman\',serif">' + ''.join(blocks) + '</div></body></html>'
     return {'subject': subject, 'html': document, 'text': '\n\n'.join(texts)}
+
+
+BODY_LIMIT = 200 * 1024
+HUB_TIMEOUT = 180
+
+
+def render(data, since, until, previous_send_failed=False):
+    app_limit, other_limit = 40, 12
+    while True:
+        letter = _render(data, since, until, previous_send_failed, app_limit, other_limit)
+        if letter is None or sum(len(letter[key].encode('utf-8')) for key in ('text', 'html')) <= BODY_LIMIT:
+            return letter
+        if other_limit:
+            other_limit = 0
+        elif app_limit:
+            app_limit //= 2
+        else:
+            raise DigestError('cannot prepare letter')
 
 
 def settings(path):
@@ -734,29 +765,59 @@ def load(path):
         return None
 
 
-class NoRedirect(request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        # A mail-service redirect must never forward visitor data or credentials.
-        return None
+def find_ops():
+    for path in ('/usr/local/bin/ops', '/home/ubuntu/.local/bin/ops'):
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return shutil.which('ops')
 
 
-def send(letter, until, values):
-    if any(not values.get(key) for key in ('RESEND_API_KEY', 'DIGEST_FROM', 'DIGEST_TO')):
-        raise DigestError('mail settings are incomplete')
-    if any('\r' in values[key] or '\n' in values[key] for key in values):
-        raise DigestError('invalid mail settings')
-    payload = dict(letter, **{'from': values['DIGEST_FROM'], 'to': [values['DIGEST_TO']]})
-    key = 'portfolio-visits-' + until.astimezone(UTC).strftime('%Y%m%dT%H%M%SZ')
-    req = request.Request('https://api.resend.com/emails', data=json.dumps(payload).encode(),
-                          headers={'Authorization': 'Bearer ' + values['RESEND_API_KEY'],
-                                   'Content-Type': 'application/json', 'Idempotency-Key': key}, method='POST')
+def hub_key(until):
+    return 'portfolio-visits-' + until.astimezone(UTC).date().isoformat()
+
+
+def key_valid(until, now):
+    return abs((until.astimezone(UTC).date() - now.astimezone(UTC).date()).days) <= 1
+
+
+def hub_command(executable, letter, until, text_path, html_path):
+    return [executable, 'personal', 'self-email', 'portfolio-visits', '--key', hub_key(until),
+            '--subject', letter['subject'], '--text-file', str(text_path),
+            '--html-file', str(html_path), '--json']
+
+
+def send(letter, until):
+    executable = find_ops()
+    if not executable:
+        return 'unsent'
+    if sum(len(letter[key].encode('utf-8')) for key in ('text', 'html')) > 256 * 1024:
+        return 'refused'
+    started = False
     try:
-        opener = request.build_opener(request.ProxyHandler({}), NoRedirect())
-        with opener.open(req, timeout=20) as response:
-            if not 200 <= response.status < 300:
-                raise DigestError('mail delivery failed; retry later')
-    except Exception:
-        raise DigestError('mail delivery failed; retry later') from None
+        with tempfile.TemporaryDirectory(prefix='portfolio-digest-') as folder:
+            directory = Path(folder)
+            os.chmod(directory, 0o700)
+            paths = []
+            for key in ('text', 'html'):
+                path = directory / ('letter.' + key)
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, 'wb') as output:
+                    output.write(letter[key].encode('utf-8'))
+                paths.append(path)
+            try:
+                result = subprocess.run(hub_command(executable, letter, until, *paths),
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        timeout=HUB_TIMEOUT, check=False)
+                started = True
+            except subprocess.TimeoutExpired:
+                started = True
+                return 'unclear'
+            except OSError:
+                return 'unsent'
+            return {0: 'sent', 1: 'unsent', 2: 'refused'}.get(result.returncode, 'unclear')
+    except OSError:
+        return 'unclear' if started else 'unsent'
 
 
 def run(now, state_path=STATE):
@@ -769,40 +830,55 @@ def run(now, state_path=STATE):
         state = load(state_path)
         pending_path = state_path.with_suffix('.pending.json')
         pending = load(pending_path)
-        # Recover a crash after committing success but before removing the outbox.
         if pending and state and stamp(state['until']) >= stamp(pending['until']):
             pending_path.unlink()
             pending = None
-        if pending is None:
-            if not is_due(now, state):
+        rebuild = False
+        if pending:
+            end = stamp(pending['until'])
+            outcome = pending.get('outcome', 'unclear')
+            if outcome == 'unclear' and not key_valid(end, now):
+                raise DigestError('unclear delivery key expired; reconciliation required')
+            rebuild = outcome in ('unsent', 'refused') and (
+                latest_cutoff(now) > end or (outcome == 'unsent' and not key_valid(end, now)))
+            if outcome == 'refused' and not rebuild:
+                raise DigestError('hub refused delivery; waiting for next window')
+        if pending is None or rebuild:
+            if pending is None and not is_due(now, state):
                 return
             since, until = window(now, state)
+            if pending:
+                since = stamp(pending['since'])
             if since >= until:
                 return
-            origin = stamp(state.get('origin', state['until'])) if state else since
+            origin = stamp(pending['origin']) if pending else (stamp(state.get('origin', state['until'])) if state else since)
             delivered = state.get('delivered', []) if state else []
             facts = query(origin, until, delivered, since)
-            letter = render(facts, since, until, bool(state and state.get('previous_send_failed')))
+            failed = rebuild or bool(state and state.get('previous_send_failed'))
+            letter = render(facts, since, until, failed)
             next_ids = sorted(set(delivered) | {str(UUID(str(value))) for value in facts.get('processed_ids', [])})
             if letter is None:
-                atomic(state_path, {'until': until.isoformat(), 'origin': origin.isoformat(),
-                                    'delivered': next_ids})
+                atomic(state_path, {'until': until.isoformat(), 'origin': origin.isoformat(), 'delivered': next_ids})
+                if pending_path.exists():
+                    pending_path.unlink()
                 return
-            pending = {'since': since.isoformat(), 'until': until.isoformat(),
-                       'prepared_at': now.isoformat(), 'letter': letter,
-                       'origin': origin.isoformat(), 'delivered': next_ids}
+            pending = {'since': since.isoformat(), 'until': until.isoformat(), 'letter': letter,
+                       'origin': origin.isoformat(), 'delivered': next_ids,
+                       'outcome': 'unclear', 'send_failed': failed}
             atomic(pending_path, pending)
-        # Resend retains idempotency keys for 24h. Ambiguous old requests require
-        # reconciliation instead of risking a second delivery with an expired key.
-        if now - stamp(pending['prepared_at']) >= timedelta(hours=24):
-            raise DigestError('pending delivery needs reconciliation; window has not advanced')
-        try:
-            send(pending['letter'], stamp(pending['until']), settings(SECRETS / 'visits-digest.env'))
-        except DigestError:
+        # Persist ambiguity before starting: a crash can never authorize a new key.
+        pending['outcome'] = 'unclear'
+        atomic(pending_path, pending)
+        outcome = send(pending['letter'], stamp(pending['until']))
+        if outcome != 'sent':
+            pending['outcome'] = outcome
             pending['send_failed'] = True
             atomic(pending_path, pending)
-            raise
-        atomic(state_path, {'until': pending['until'], 'origin': pending.get('origin', pending['since']),
+            messages = {'unsent': 'hub did not send; retry later',
+                        'unclear': 'hub delivery unclear; retry with the same key',
+                        'refused': 'hub refused delivery; waiting for next window'}
+            raise DigestError(messages[outcome])
+        atomic(state_path, {'until': pending['until'], 'origin': pending['origin'],
                             'delivered': pending.get('delivered', []),
                             'previous_send_failed': pending.get('send_failed', False)})
         pending_path.unlink()

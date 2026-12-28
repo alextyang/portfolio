@@ -31,8 +31,9 @@ WITH visits AS MATERIALIZED (
   ) views), 0) AS attention
   FROM eligible v WHERE human
 ), selected AS MATERIALIZED (
-  SELECT * FROM ranked
-  ORDER BY (company IS NOT NULL) DESC, attention DESC, started_at, visit_id LIMIT 200
+  SELECT * FROM (SELECT ranked.*, row_number() OVER (
+    PARTITION BY (company IS NOT NULL) ORDER BY attention DESC, started_at, visit_id) AS position
+    FROM ranked) r WHERE position <= CASE WHEN company IS NOT NULL THEN 40 ELSE 12 END
 ), stories AS (
   SELECT v.visit_id, jsonb_build_object(
     'session_id', v.session_id, 'visit_id', v.visit_id, 'started_at', v.started_at,
@@ -59,6 +60,8 @@ SELECT jsonb_build_object(
   'processed_ids', (SELECT coalesce(jsonb_agg(visit_id ORDER BY visit_id), '[]'::jsonb) FROM eligible),
   'human_count', (SELECT count(*) FROM eligible WHERE human),
   'application_count', (SELECT count(*) FROM eligible WHERE human AND company IS NOT NULL),
+  'company_counts', (SELECT coalesce(jsonb_object_agg(company, visits), '{}'::jsonb)
+    FROM (SELECT company, count(*) AS visits FROM eligible WHERE human AND company IS NOT NULL GROUP BY company) c),
   'bot_count', (SELECT count(*) FROM eligible WHERE NOT human),
   'visits', (SELECT coalesce(jsonb_agg(story ORDER BY visit_id), '[]'::jsonb) FROM stories)
 );

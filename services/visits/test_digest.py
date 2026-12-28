@@ -7,14 +7,12 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
 
 import digest as d
 
 SINCE = d.stamp('2026-12-26T05:00:00Z')
 UNTIL = d.stamp('2026-12-27T05:00:00Z')
-VALUES = {'RESEND_API_KEY': 'example-test-key', 'DIGEST_FROM': 'sender@example.com',
-          'DIGEST_TO': 'reader@example.com'}
+
 
 
 def event(name=None, path='/', **data):
@@ -318,8 +316,8 @@ class Stories(unittest.TestCase):
         v['event_count'] = 300
         self.assertEqual(len(d.steps(v)), 200)
         self.assertIn('first 200', d.story(v, SINCE)[2])
-        with self.assertRaises(d.DigestError):
-            d.render(data([visit('acme')], application_count=201), SINCE, UNTIL)
+        self.assertIn('200 more application visits',
+                      d.render(data([visit('acme')], application_count=201), SINCE, UNTIL)['text'])
 
     def test_subjects_and_extended_window(self):
         self.assertEqual(d.render(data([visit()]), SINCE, UNTIL)['subject'], '1 visit today')
@@ -347,7 +345,7 @@ class Delivery(unittest.TestCase):
         self.assertFalse(d.is_due(before, None))
         self.assertTrue(d.is_due(UNTIL, None))
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
-            with patch.object(d, 'query') as query, patch.object(d, 'send') as send:
+            with patch.object(d, 'query') as query, patch.object(d, 'send', return_value='sent') as send:
                 d.run(before, Path(folder) / 'state.json')
                 query.assert_not_called()
                 send.assert_not_called()
@@ -356,15 +354,15 @@ class Delivery(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             state = Path(folder) / 'state.json'
             with patch.object(d, 'query', return_value=data([visit('acme')])) as query, \
-                 patch.object(d, 'settings', return_value=VALUES), \
-                 patch.object(d, 'send', side_effect=d.DigestError('mail delivery failed')) as send:
+                 patch.object(d, 'settings', return_value={}), \
+                 patch.object(d, 'send', return_value='unsent') as send:
                 with self.assertRaises(d.DigestError):
                     d.run(UNTIL, state)
                 self.assertFalse(state.exists())
                 pending = d.load(state.with_suffix('.pending.json'))
                 self.assertEqual(pending['until'], UNTIL.isoformat())
-            with patch.object(d, 'query') as query, patch.object(d, 'settings', return_value=VALUES), \
-                 patch.object(d, 'send') as send:
+            with patch.object(d, 'query') as query, patch.object(d, 'settings', return_value={}), \
+                 patch.object(d, 'send', return_value='sent') as send:
                 d.run(UNTIL + timedelta(minutes=15), state)
                 query.assert_not_called()
                 self.assertEqual(send.call_args.args[0], pending['letter'])
@@ -381,7 +379,7 @@ class Delivery(unittest.TestCase):
                 bot_id = visit(ident=7)['visit_id']
                 facts = data(bots=bots, processed_ids=[bot_id] if bots else [])
                 with patch.object(d, 'query', return_value=facts) as query, \
-                     patch.object(d, 'settings') as settings, patch.object(d, 'send') as send:
+                     patch.object(d, 'settings') as settings, patch.object(d, 'send', return_value='sent') as send:
                     d.run(UNTIL, state)
                     self.assertEqual(d.load(state)['until'], UNTIL.isoformat())
                     self.assertEqual(d.load(state)['delivered'], facts['processed_ids'])
@@ -402,7 +400,7 @@ class Delivery(unittest.TestCase):
             with patch.object(d, 'run', side_effect=lambda now: run(now, state)), \
                  patch.object(d, 'clock_now', return_value=UNTIL), \
                  patch.object(d, 'query', side_effect=d.DigestError('database read failed')), \
-                 patch.object(d, 'send') as send, redirect_stderr(output):
+                 patch.object(d, 'send', return_value='sent') as send, redirect_stderr(output):
                 self.assertEqual(d.main([]), 1)
                 send.assert_not_called()
             self.assertEqual(output.getvalue(), 'visits digest: database read failed\n')
@@ -419,7 +417,7 @@ class Delivery(unittest.TestCase):
             v = visit('acme')
             v['started_at'] = (UNTIL + timedelta(hours=8)).isoformat()
             with patch.object(d, 'query', side_effect=[data(bots=4, processed_ids=[old_id]), data([v])]) as query, \
-                 patch.object(d, 'settings', return_value=VALUES), patch.object(d, 'send') as send:
+                 patch.object(d, 'settings', return_value={}), patch.object(d, 'send', return_value='sent') as send:
                 d.run(UNTIL, state)
                 self.assertEqual(d.load(state)['until'], UNTIL.isoformat())
                 d.run(UNTIL + timedelta(days=1), state)
@@ -438,7 +436,7 @@ class Delivery(unittest.TestCase):
             for bots in (0, 4):
                 output = io.StringIO()
                 with self.subTest(bots=bots), patch.object(d, 'query', return_value=data(bots=bots)), \
-                     patch.object(d, 'send') as send, patch.object(d, 'atomic') as atomic, \
+                     patch.object(d, 'send', return_value='sent') as send, patch.object(d, 'atomic') as atomic, \
                      patch('sys.stdout', new=output):
                     self.assertEqual(d.main(['--preview', str(path), '--since', SINCE.isoformat(),
                                              '--until', UNTIL.isoformat()]), 0)
@@ -451,8 +449,8 @@ class Delivery(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             state = Path(folder) / 'state.json'
             d.atomic(state.with_suffix('.pending.json'), {'prepared_at': SINCE.isoformat(),
-                     'until': SINCE.isoformat(), 'letter': {}})
-            with patch.object(d, 'send') as send:
+                     'until': (SINCE - timedelta(days=2)).isoformat(), 'letter': {}})
+            with patch.object(d, 'send', return_value='sent') as send:
                 with self.assertRaises(d.DigestError):
                     d.run(UNTIL, state)
                 send.assert_not_called()
@@ -464,34 +462,10 @@ class Delivery(unittest.TestCase):
             state = Path(folder) / 'state.json'
             d.atomic(state, {'until': UNTIL.isoformat()})
             d.atomic(state.with_suffix('.pending.json'), {'until': UNTIL.isoformat()})
-            with patch.object(d, 'send') as send:
+            with patch.object(d, 'send', return_value='sent') as send:
                 d.run(UNTIL, state)
                 send.assert_not_called()
             self.assertFalse(state.with_suffix('.pending.json').exists())
-
-    def test_http_idempotency_timeout_and_non_2xx(self):
-        letter = d.render(data([visit()]), SINCE, UNTIL)
-        with patch.object(d.request, 'build_opener') as builder:
-            urlopen = builder.return_value.open
-            urlopen.return_value.__enter__.return_value.status = 202
-            d.send(letter, UNTIL, VALUES)
-            req = urlopen.call_args.args[0]
-            self.assertEqual(req.get_header('Idempotency-key'), 'portfolio-visits-20261227T050000Z')
-            self.assertEqual(urlopen.call_args.kwargs['timeout'], 20)
-            self.assertEqual(json.loads(req.data)['to'], ['reader@example.com'])
-            for failure in (TimeoutError('example-test-key'), HTTPError(req.full_url, 503, 'reader@example.com', {}, None)):
-                urlopen.side_effect = failure
-                with self.assertRaisesRegex(d.DigestError, '^mail delivery failed; retry later$'):
-                    d.send(letter, UNTIL, VALUES)
-            urlopen.side_effect = None
-            failure.close()
-            urlopen.return_value.__enter__.return_value.status = 300
-            with self.assertRaises(d.DigestError):
-                d.send(letter, UNTIL, VALUES)
-
-    def test_redirects_cannot_forward_visits(self):
-        self.assertIsNone(d.NoRedirect().redirect_request(None, None, 302, '', {},
-                                                        'https://example.com'))
 
     def test_due_needs_no_secrets_or_database(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
@@ -512,7 +486,7 @@ class Delivery(unittest.TestCase):
                              'delivered': [old_id]})
             facts = data([visit('acme', ident=2)], processed_ids=[new_id])
             with patch.object(d, 'query', return_value=facts) as query, \
-                 patch.object(d, 'settings', return_value=VALUES), patch.object(d, 'send') as send:
+                 patch.object(d, 'settings', return_value={}), patch.object(d, 'send', return_value='sent') as send:
                 d.run(UNTIL + timedelta(hours=8), state)
                 self.assertEqual(query.call_args.args,
                                  (SINCE-timedelta(days=2), UNTIL, [old_id], SINCE))
@@ -537,7 +511,7 @@ class Delivery(unittest.TestCase):
             state = Path(folder) / 'state.json'
             with state.with_suffix('.lock').open('a') as lock:
                 d.fcntl.flock(lock, d.fcntl.LOCK_EX | d.fcntl.LOCK_NB)
-                with patch.object(d, 'query') as query, patch.object(d, 'send') as send:
+                with patch.object(d, 'query') as query, patch.object(d, 'send', return_value='sent') as send:
                     d.run(UNTIL, state)
                     query.assert_not_called()
                     send.assert_not_called()
@@ -545,16 +519,203 @@ class Delivery(unittest.TestCase):
     def test_preview_and_errors_never_expose_secrets(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             path = Path(folder) / 'preview.html'
-            with patch.object(d, 'query', return_value=data([visit()])), patch.object(d, 'send') as send, \
+            with patch.object(d, 'query', return_value=data([visit()])), patch.object(d, 'send', return_value='sent') as send, \
                  patch.object(d, 'atomic') as atomic, patch('sys.stdout', new=io.StringIO()):
                 self.assertEqual(d.main(['--preview', str(path), '--since', SINCE.isoformat(), '--until', UNTIL.isoformat()]), 0)
                 self.assertTrue(path.exists())
                 send.assert_not_called()
                 atomic.assert_not_called()
         output = io.StringIO()
-        with patch.object(d, 'run', side_effect=ValueError('example-test-key reader@example.com')), redirect_stderr(output):
+        with patch.object(d, 'run', side_effect=ValueError('private-test-marker')), redirect_stderr(output):
             self.assertEqual(d.main([]), 1)
         self.assertEqual(output.getvalue(), 'visits digest: operation failed\n')
+
+
+class HubDelivery(unittest.TestCase):
+    def fake_hub(self, folder, code=0, pause=0):
+        import sys
+        path = Path(folder) / 'fake-ops'
+        log = Path(folder) / 'calls.jsonl'
+        path.write_text('#!' + sys.executable + '\n' +
+            'import json, pathlib, sys, os, stat, time\n'
+            'args=sys.argv[1:]\n'
+            'text=pathlib.Path(args[args.index("--text-file")+1])\n'
+            'html=pathlib.Path(args[args.index("--html-file")+1])\n'
+            'entry={"args":args,"text":text.read_text(),"html":html.read_text(),'
+            '"modes":[stat.S_IMODE(p.stat().st_mode) for p in (text,html,text.parent)]}\n'
+            'with open(' + repr(str(log)) + ',"a") as out: out.write(json.dumps(entry)+"\\n")\n'
+            'print("private-test-marker"); print("private-test-marker",file=sys.stderr)\n'
+            'time.sleep(' + str(pause) + ')\n'
+            'sys.exit(' + str(code) + ')\n')
+        path.chmod(0o700)
+        return path, log
+
+    def test_real_command_exit_codes_privacy_and_cleanup(self):
+        for code, outcome in ((0,'sent'), (1,'unsent'), (2,'refused'), (4,'unclear'), (3,'unclear'), (9,'unclear')):
+            with self.subTest(code=code), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                executable, log = self.fake_hub(folder, code)
+                state = Path(folder) / 'state.json'
+                output, error = io.StringIO(), io.StringIO()
+                with patch.object(d, 'find_ops', return_value=str(executable)), \
+                     patch.object(d, 'query', return_value=data([visit('acme')])), \
+                     patch('sys.stdout', output), redirect_stderr(error):
+                    if code:
+                        with self.assertRaises(d.DigestError): d.run(UNTIL, state)
+                        self.assertFalse(state.exists())
+                        self.assertEqual(d.load(state.with_suffix('.pending.json'))['outcome'], outcome)
+                    else:
+                        d.run(UNTIL, state)
+                        self.assertEqual(d.load(state)['until'], UNTIL.isoformat())
+                        self.assertFalse(state.with_suffix('.pending.json').exists())
+                self.assertEqual(output.getvalue()+error.getvalue(), '')
+                entry = json.loads(log.read_text())
+                self.assertEqual(entry['modes'], [0o600,0o600,0o700])
+                self.assertEqual(entry['args'][:3], ['personal','self-email','portfolio-visits'])
+                self.assertEqual(entry['args'][entry['args'].index('--key')+1], 'portfolio-visits-2026-12-27')
+                for option in ('--text-file','--html-file'):
+                    self.assertFalse(Path(entry['args'][entry['args'].index(option)+1]).exists())
+                self.assertFalse(Path(entry['args'][entry['args'].index('--text-file')+1]).parent.exists())
+
+    def test_retry_reuses_letter_and_key_and_success_advances_once(self):
+        for code in (1,4):
+            with self.subTest(code=code), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                executable, log = self.fake_hub(folder, code)
+                state = Path(folder) / 'state.json'
+                with patch.object(d, 'find_ops', return_value=str(executable)), \
+                     patch.object(d, 'query', return_value=data([visit('acme')])) as query:
+                    with self.assertRaises(d.DigestError): d.run(UNTIL, state)
+                    self.fake_hub(folder, 0)
+                    d.run(UNTIL + timedelta(minutes=15), state)
+                    self.assertEqual(query.call_count, 1)
+                    d.run(UNTIL + timedelta(minutes=30), state)
+                entries = [json.loads(line) for line in log.read_text().splitlines()]
+                self.assertEqual(len(entries),2)
+                for field in ('text','html'):
+                    self.assertEqual(entries[0][field].encode(),entries[1][field].encode())
+                self.assertEqual(entries[0]['args'][4], entries[1]['args'][4])
+
+    def test_unsent_and_refused_rebuild_at_new_cutoff(self):
+        for code in (1,2):
+            with self.subTest(code=code), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                executable, log = self.fake_hub(folder,code)
+                state = Path(folder) / 'state.json'
+                with patch.object(d, 'find_ops', return_value=str(executable)), \
+                     patch.object(d, 'query', return_value=data([visit('acme')])) as query:
+                    with self.assertRaises(d.DigestError): d.run(UNTIL,state)
+                    if code == 2:
+                        with self.assertRaises(d.DigestError): d.run(UNTIL+timedelta(minutes=15),state)
+                        self.assertEqual(len(log.read_text().splitlines()),1)
+                    self.fake_hub(folder,0)
+                    d.run(UNTIL+timedelta(days=1),state)
+                    self.assertEqual(query.call_args.args[3], SINCE)
+                    self.assertEqual(query.call_args.args[1], UNTIL+timedelta(days=1))
+                    self.assertEqual(d.load(state)['until'], (UNTIL+timedelta(days=1)).isoformat())
+                entries=[json.loads(line) for line in log.read_text().splitlines()]
+                self.assertEqual(len(entries),2)
+                self.assertIn('Covering December 25 through December 27, 2026.', entries[1]['text'])
+                self.assertEqual(entries[1]['args'][4], 'portfolio-visits-2026-12-28')
+
+    def test_failed_rebuild_preserves_unsent_outbox(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            executable, log = self.fake_hub(folder, 1)
+            state = Path(folder) / 'state.json'
+            with patch.object(d, 'find_ops', return_value=str(executable)), \
+                 patch.object(d, 'query', return_value=data([visit('acme')])):
+                with self.assertRaises(d.DigestError): d.run(UNTIL, state)
+            pending_path = state.with_suffix('.pending.json')
+            original = pending_path.read_bytes()
+            with patch.object(d, 'query', side_effect=d.DigestError('database read failed')):
+                with self.assertRaises(d.DigestError): d.run(UNTIL + timedelta(days=1), state)
+            self.assertEqual(pending_path.read_bytes(), original)
+            self.assertFalse(state.exists())
+            self.assertEqual(len(log.read_text().splitlines()), 1)
+
+    def test_unclear_never_rebuilds_and_expired_key_stops(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            executable, log=self.fake_hub(folder,4)
+            state=Path(folder)/'state.json'
+            with patch.object(d,'find_ops',return_value=str(executable)), \
+                 patch.object(d,'query',return_value=data([visit('acme')])) as query:
+                for now in (UNTIL, UNTIL+timedelta(days=1)):
+                    with self.assertRaises(d.DigestError): d.run(now,state)
+                with self.assertRaisesRegex(d.DigestError,'expired'):
+                    d.run(UNTIL+timedelta(days=2),state)
+                self.assertEqual(query.call_count,1)
+            entries=[json.loads(line) for line in log.read_text().splitlines()]
+            self.assertEqual(len(entries),2)
+            self.assertEqual(entries[0]['args'][4],entries[1]['args'][4])
+            self.assertEqual(entries[0]['text'],entries[1]['text'])
+
+    def test_crash_before_outcome_is_unclear(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            state=Path(folder)/'state.json'
+            with patch.object(d,'query',return_value=data([visit('acme')])), \
+                 patch.object(d,'send',side_effect=RuntimeError('crash')):
+                with self.assertRaises(RuntimeError): d.run(UNTIL,state)
+            pending=d.load(state.with_suffix('.pending.json'))
+            self.assertEqual(pending['outcome'],'unclear')
+            pending.pop('outcome')
+            d.atomic(state.with_suffix('.pending.json'),pending)
+            with patch.object(d,'query') as query:
+                with self.assertRaisesRegex(d.DigestError,'expired'):
+                    d.run(UNTIL+timedelta(days=2),state)
+                query.assert_not_called()
+
+    def test_missing_executable_timeout_and_file_cleanup(self):
+        letter=d.render(data([visit()]),SINCE,UNTIL)
+        for path in (None, '/nonexistent-portfolio-hub-command'):
+            with patch.object(d,'find_ops',return_value=path):
+                self.assertEqual(d.send(letter,UNTIL),'unsent')
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            executable,log=self.fake_hub(folder,0,pause=30)
+            with patch.object(d,'find_ops',return_value=str(executable)),patch.object(d,'HUB_TIMEOUT',5):
+                self.assertEqual(d.send(letter,UNTIL),'unclear')
+            entry=json.loads(log.read_text())
+            self.assertFalse(Path(entry['args'][entry['args'].index('--text-file')+1]).parent.exists())
+
+    def test_counted_companies_include_partly_told_companies(self):
+        visits = [visit('acme', ident=index+1) for index in range(45)]
+        visits += [visit('notion', ident=index+46) for index in range(12)]
+        visits += [visit(None, ident=index+60) for index in range(15)]
+        letter = d.render(data(visits), SINCE, UNTIL)
+        self.assertEqual(letter['text'].count('Watch the replay:'), 52)
+        self.assertIn('17 more visits for 2 companies are on the dashboard.', letter['text'])
+        self.assertIn('3 other people also visited.', letter['text'])
+        # SQL can hydrate just the selected stories and supply aggregate counts.
+        limited = data(visits[:40] + visits[-12:], application_count=57, human_count=72,
+                       company_counts={'acme':45, 'notion':12})
+        self.assertIn('17 more visits for 2 companies are on the dashboard.',
+                      d.render(limited, SINCE, UNTIL)['text'])
+
+    def test_five_thousand_hostile_visits_and_body_limits(self):
+        visits=[]
+        for index in range(5000):
+            v=visit('<script>company-'+str(index)+'-https://evil.example',ident=index+1)
+            v['events']=[event(),event('click',label='<img src=x> https://evil.example '*20)]
+            visits.append(v)
+        facts=data(visits)
+        letter=d.render(facts,SINCE,UNTIL)
+        self.assertEqual(letter['text'].count('Watch the replay:'),40)
+        self.assertIn('4960 more visits for 4960 companies are on the dashboard.',letter['text'])
+        self.assertLessEqual(sum(len(letter[k].encode()) for k in ('text','html')),200*1024)
+        for bad in ('<img','<script','<form','<link','url(','http://','evil.example'):
+            self.assertNotIn(bad,letter['html'])
+        facts['processed_ids'] = [v['visit_id'] for v in visits]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            executable, log = self.fake_hub(folder, 0)
+            state = Path(folder) / 'state.json'
+            with patch.object(d, 'find_ops', return_value=str(executable)), \
+                 patch.object(d, 'query', return_value=facts), patch.object(d, 'render', return_value=letter):
+                d.run(UNTIL, state)
+            self.assertEqual(set(d.load(state)['delivered']), set(facts['processed_ids']))
+            self.assertEqual(len(log.read_text().splitlines()), 1)
+        huge=[visit('company-'+str(index),ident=index+1) for index in range(52)]
+        for v in huge:
+            v['events']=[event()]+[event('click',label=('x'*59)+str(i%10)) for i in range(199)]
+        letter=d.render(data(huge),SINCE,UNTIL)
+        self.assertLess(letter['text'].count('Watch the replay:'),40)
+        self.assertLessEqual(sum(len(letter[k].encode()) for k in ('text','html')),200*1024)
+
 
 
 if __name__ == '__main__':
