@@ -4,7 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
     COLLECTOR, HOSTS, WEBSITE, canCollect, normalizeRef, normalizeUrl,
-    rememberedRef, recordingBody, replayChunks, sanitizeReplay, type ReplayEvent,
+    trackingOff, rememberedRef, recordingBody, replayChunks, sanitizeReplay, type ReplayEvent,
 } from "./helpers";
 
 import { BUFFER_BYTES, BUFFER_EVENTS, createTransport } from "./transport";
@@ -13,7 +13,16 @@ const OFF_KEY = "visits-off";
 const REF_KEY = "visits-ref";
 const CACHE_KEY = "visits-cache";
 const CHOICE_EVENT = "visits-choice";
-let deviceOff = false;
+let deviceChoice: boolean | undefined;
+let appliedChoice: string | undefined;
+// DevPanelGate removes ?dev before effects run. Capture it before hydration;
+// explicit choices remain effective for this document, including blocked storage.
+const landingChoice = typeof location === "undefined" ? "" : location.search;
+function choiceSearch() {
+    const params = new URLSearchParams(landingChoice);
+    for (const [key, value] of new URLSearchParams(location.search)) params.set(key, value);
+    return params.toString();
+}
 function read(key: string, session = false): string | null {
     try { return (session ? sessionStorage : localStorage).getItem(key); } catch { return null; }
 }
@@ -24,18 +33,22 @@ function write(key: string, value: string | null, session = false) {
     } catch { /* Storage may be blocked. The in-memory choice still takes effect. */ }
 }
 function off() {
-    const params = new URLSearchParams(location.search);
-    return deviceOff || read(OFF_KEY) === "1" || params.get("dev") === "on";
+    let cookie = "";
+    try { cookie = document.cookie; } catch { /* Cookies may be unavailable. */ }
+    return trackingOff(choiceSearch(), cookie, read(OFF_KEY) === "1", deviceChoice);
 }
 function applyChoice() {
-    const before = off();
-    const params = new URLSearchParams(location.search);
-    if (params.get("dev") === "on" || params.get("track") === "off") {
-        deviceOff = true; write(OFF_KEY, "1");
-    } else if (params.get("track") === "on") {
-        deviceOff = false; write(OFF_KEY, null);
+    const params = new URLSearchParams(choiceSearch());
+    const key = JSON.stringify([params.get("track"), params.get("dev")]);
+    if (key !== appliedChoice) {
+        appliedChoice = key;
+        if (params.get("track") === "on") write(OFF_KEY, null);
+        else if (params.get("track") === "off") write(OFF_KEY, "1");
+        else if (params.get("dev") === "off") write(OFF_KEY, null);
+        else if (params.get("dev") === "on") write(OFF_KEY, "1");
     }
-    if (before !== off()) window.dispatchEvent(new Event(CHOICE_EVENT));
+    // The earlier dev gate can change storage without issuing an event.
+    window.dispatchEvent(new Event(CHOICE_EVENT));
 }
 function captureRef() {
     const params = new URLSearchParams(location.search);
@@ -57,13 +70,13 @@ export function VisitsNotice() {
     return (
         <div className="visits-notice sans small mt-2! mb-0! text-center opacity-60">
             {[false, true].map(value => (
-                <p key={String(value)} className="sans small" style={{ visibility: disabled === value ? "visible" : "hidden" }}>
-                    <span data-ink={value ? "visits-off-note" : "visits-notice"}>{value ? "Your visits aren’t recorded." : "This site records visits, including scrolling and clicks, to improve its design."}</span>{" "}
+                <p key={String(value)} data-ink={value ? "visits-off-note" : "visits-notice"} className="sans small" style={{ visibility: disabled === value ? "visible" : "hidden" }}>
+                    <span>{value ? "Your visits aren’t recorded." : "This site records visits, including scrolling and clicks, to improve its design."}</span>{" "}
                     <button type="button" data-ink-action="" className="cursor-pointer underline underline-offset-2" onClick={() => {
-                        deviceOff = !value;
-                        write(OFF_KEY, deviceOff ? "1" : null);
+                        deviceChoice = !value;
+                        write(OFF_KEY, deviceChoice ? "1" : null);
                         window.dispatchEvent(new Event(CHOICE_EVENT));
-                    }}><span data-ink={value ? "visits-undo" : "visits-choice"}>{value ? "Undo" : "Don’t record mine"}</span></button>
+                    }}><span>{value ? "Undo" : "Don’t record mine"}</span></button>
                 </p>
             ))}
         </div>
@@ -79,7 +92,7 @@ function createVisit(initialRef: string) {
     let application = initialRef;
     let cache = read(CACHE_KEY, true) ?? "";
     let ended = false, collectorFailed = false, unloading = false;
-    let page = "", previous = document.referrer;
+    let page = "", pageTitle = document.title, previous = document.referrer, departing = false;
     let human = false, visibleSeconds = 0;
     const started = Date.now();
     let lastInput = started, lastActiveInput = 0, tickAt = started;
@@ -87,7 +100,7 @@ function createVisit(initialRef: string) {
     let seconds = 0, sentSeconds = -1, scroll = 0, section = "", sectionY = -Infinity;
     let replay: ReplayEvent[] = [], heldBytes = 0, heatmap: Heat[] = [];
     let lastChunk = 0, recording = false, paused = false;
-    let backpressured = false;
+    let backpressured = false, awaitingSnapshot = false;
     let stopRecord: (() => void) | undefined;
     let recorder: typeof import("@rrweb/record").record | undefined;
     const blocked = new Set<number>();
@@ -130,7 +143,7 @@ function createVisit(initialRef: string) {
         if (!allowed()) return;
         post("send", JSON.stringify({ type, payload: {
             website: WEBSITE, hostname: location.hostname, screen: `${screen.width}x${screen.height}`,
-            language: navigator.language, title: document.title, url, tag: application || undefined,
+            language: navigator.language, title: pageTitle, url, tag: application || undefined,
             ...(type === "event" ? { referrer: previous, ...(name ? { name: name.slice(0, 50) } : {}) } : {}),
             ...(data ? { data } : {}),
         } }));
@@ -162,7 +175,7 @@ function createVisit(initialRef: string) {
     function tick() {
         const now = Date.now();
         const delta = Math.max(0, now - tickAt);
-        if (wasVisible) {
+        if (wasVisible && !departing) {
             visibleSeconds += delta / 1000;
             seconds += Math.max(0, Math.min(now, lastActiveInput + 30_000) - tickAt) / 1000;
         }
@@ -176,11 +189,16 @@ function createVisit(initialRef: string) {
         const root = document.documentElement;
         return { pageW: Math.max(root.scrollWidth, innerWidth), pageH: Math.max(root.scrollHeight, innerHeight), viewportW: innerWidth, viewportH: innerHeight };
     }
+    let pageMetrics = metrics();
+    const pagePath = () => new URL(page || location.href, location.origin).pathname;
     function measure() {
-        const { pageH } = metrics();
+        if (departing || (page && pagePath() !== location.pathname)) return;
+        pageMetrics = metrics();
+        const { pageH } = pageMetrics;
         scroll = Math.max(scroll, Math.min(100, Math.round((scrollY + innerHeight) / pageH * 100)));
     }
     const headings = new IntersectionObserver(entries => {
+        if (departing || (page && pagePath() !== location.pathname)) return;
         for (const entry of entries) {
             const y = entry.boundingClientRect.top + scrollY;
             if (entry.isIntersecting && y >= sectionY) {
@@ -194,23 +212,38 @@ function createVisit(initialRef: string) {
     }
     function leave() {
         if (!page) return;
-        tick(); measure();
+        if (!departing) { tick(); measure(); }
         if (sentSeconds < 0 || seconds - sentSeconds >= 5) {
             send("event", "read", { page, seconds: Math.round(seconds), scroll, section }); sentSeconds = seconds;
             if (replayAllowed()) {
-                heatmap.push({ type: "scroll", url: location.origin + page, scrollPct: scroll, ...metrics(), timestamp: Date.now() });
+                heatmap.push({ type: "scroll", url: location.origin + page, scrollPct: scroll, ...pageMetrics, timestamp: Date.now() });
             }
         }
         flush();
     }
-    function route() {
+    function prepareLeave() {
+        if (!page || departing) return;
+        // These are the leaving document's last measurements. A later commit
+        // or scroll restoration must never sample its replacement's geometry.
+        tick(); measure(); departing = true; headings.disconnect();
+    }
+    function signalRoute() {
+        if (page && pagePath() !== location.pathname) prepareLeave();
+        else { departing = false; route(); }
+    }
+    function route(committedPath?: string) {
         if (!allowed()) return;
+        if (page && pagePath() !== location.pathname && committedPath !== location.pathname) { prepareLeave(); return; }
         const next = normalizeUrl(location.href);
-        application = captureRef();
-        if (page === next) return;
+        application = captureRef() || application;
+        if (page === next) { if (committedPath) observeHeadings(); return; }
         const first = !page;
-        if (page) { leave(); previous = location.origin + page; }
-        page = next; seconds = 0; sentSeconds = -1; scroll = 0; section = ""; sectionY = -Infinity;
+        if (page) {
+            if (pagePath() !== location.pathname) prepareLeave();
+            leave(); previous = location.origin + page;
+        }
+        page = next; pageTitle = document.title; departing = false; tickAt = Date.now();
+        seconds = 0; sentSeconds = -1; scroll = 0; section = ""; sectionY = -Infinity;
         send("event");
         if (first) {
             if (application) identify();
@@ -224,8 +257,10 @@ function createVisit(initialRef: string) {
         measure(); observeHeadings();
     }
     function beginRecording() {
+        const pending = transport.stats();
+        if (backpressured && !pending.waiting && pending.events === 0) backpressured = false;
         if (!recorder || !replayAllowed() || backpressured || recording || document.visibilityState !== "visible") return;
-        paused = false; recording = true;
+        paused = false; recording = true; awaitingSnapshot = false;
         try {
             stopRecord = recorder({
                 emit(raw) {
@@ -245,14 +280,34 @@ function createVisit(initialRef: string) {
                             if (node instanceof Element && node.matches(REPLAY_OMIT)) omitted.add(add.node.id);
                         }
                     }
-                    const event = sanitizeReplay(raw as unknown as ReplayEvent, blocked, sources, location.origin, omitted);
-                    if (!event) return;
+                    const event = sanitizeReplay(raw as unknown as ReplayEvent, blocked, sources, location.href, omitted, id => {
+                        let node = recorder!.mirror.getNode(id)?.nextSibling;
+                        while (node) {
+                            const nextId = recorder!.mirror.getId(node);
+                            const hidden = node instanceof Element && !!node.closest(REPLAY_OMIT);
+                            if (nextId >= 0 && !blocked.has(nextId) && !omitted.has(nextId) && !hidden) return nextId;
+                            node = node.nextSibling;
+                        }
+                        return null;
+                    });
+                    if (!event || (awaitingSnapshot && event.type !== 2 && event.type !== 4)) return;
                     // A fresh snapshot bounds memory while waiting for human input
                     // or a slow cache response. Keep only a complete replay prefix.
-                    if (!human && event.type === 2) { replay = replay.filter(item => item.type === 4).slice(-1); heldBytes = 0; }
+                    if (!human && event.type === 2) { replay = replay.filter(item => item.type === 4).slice(-1); heldBytes = replay.reduce((n, item) => n + JSON.stringify(item).length * 2, 0); awaitingSnapshot = false; }
                     const size = JSON.stringify(event).length * 2;
                     const pending = transport.stats();
                     if (heldBytes + pending.bytes + size > BUFFER_BYTES || replay.length + pending.events >= BUFFER_EVENTS) {
+                        if (!human) {
+                            // Do not retain mutations after throwing away their
+                            // base. Retake a complete snapshot in the next turn.
+                            replay = replay.filter(item => item.type === 4).slice(-1);
+                            heldBytes = replay.reduce((n, item) => n + JSON.stringify(item).length * 2, 0);
+                            if (event.type !== 2 && !awaitingSnapshot) {
+                                awaitingSnapshot = true;
+                                queueMicrotask(() => { if (recording && !human && replayAllowed()) { try { recorder?.takeFullSnapshot(); } catch { /* Recording is optional. */ } } });
+                            }
+                            return;
+                        }
                         transport.dropRecordings();
                         // emit can run synchronously before rrweb returns its stop
                         // function, so complete teardown after that call returns.
@@ -284,7 +339,7 @@ function createVisit(initialRef: string) {
         // homePageClient passes history.state (__NA), which Next 16 explicitly
         // bypasses in its history adapter. Read the URL after its click handler
         // as a fallback, without replacing either global history method.
-        queueMicrotask(route);
+        queueMicrotask(signalRoute);
         const click = event as MouseEvent;
         if (click.isTrusted && replayAllowed()) {
             heatmap.push({ type: "click", url: location.origin + page, x: Math.round(click.clientX), y: Math.round(click.clientY), pageX: Math.round(click.pageX), pageY: Math.round(click.pageY), ...metrics(), timestamp: Date.now() });
@@ -297,6 +352,7 @@ function createVisit(initialRef: string) {
         if (href) {
             try {
                 const url = new URL(href, location.href);
+                if (url.origin === location.origin && url.pathname !== pagePath() && !/\.[a-z0-9]+$/i.test(url.pathname) && !element.hasAttribute("download") && element.getAttribute("target") !== "_blank" && !click.metaKey && !click.ctrlKey && !click.shiftKey && !click.altKey) prepareLeave();
                 if (url.pathname === "/AlexanderYang_Resume.pdf" && url.host === location.host) {
                     send("event", element.hasAttribute("download") ? "download-resume" : "open-resume"); return;
                 }
@@ -314,9 +370,9 @@ function createVisit(initialRef: string) {
         if (on !== printOn) { printOn = on; send("event", "print-mode", { on: on ? "yes" : "no" }); }
         route();
     });
-    listen(window, "popstate", route);
+    listen(window, "popstate", signalRoute);
     const navigation = (window as Window & { navigation?: EventTarget }).navigation;
-    if (navigation) listen(navigation, "currententrychange", () => { queueMicrotask(route); });
+    if (navigation) listen(navigation, "currententrychange", () => { queueMicrotask(signalRoute); });
     listen(window, "pagehide", () => { unloading = true; leave(); });
     listen(window, "pageshow", () => { unloading = false; tickAt = Date.now(); if (paused && Date.now() - lastInput < 60_000) beginRecording(); });
     listen(document, "visibilitychange", () => {
@@ -360,7 +416,7 @@ export function Visits() {
         const idle = "requestIdleCallback" in window;
         const id = idle ? window.requestIdleCallback(start, { timeout: 2000 }) : window.setTimeout(start, 0);
         const choice = (event?: Event) => {
-            if (event?.type === "storage") deviceOff = read(OFF_KEY) === "1";
+            if (event?.type === "storage") deviceChoice = undefined;
             if (off()) { current.current?.stop(); current.current = null; }
             else if (!current.current) start();
         };
@@ -374,7 +430,7 @@ export function Visits() {
     useEffect(() => {
         applyChoice();
         if (off()) { current.current?.stop(); current.current = null; }
-        else current.current?.route();
+        else current.current?.route(pathname);
     }, [pathname, searchParams]);
     return null;
 }

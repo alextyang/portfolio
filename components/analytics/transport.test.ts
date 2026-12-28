@@ -160,3 +160,14 @@ test("event-count backpressure applies even to tiny chunks", async () => {
     assert.ok(h.transport.stats().bytes < 1000);
     h.transport.stop();
 });
+
+test("exhausted hidden flush leaves no backpressure and a later replay can be sent", async () => {
+    let calls = 0;
+    const h = setup(async () => { calls++; return response(calls >= 2 && calls <= 4 ? 503 : 200); });
+    h.transport.enqueue("send", "handshake"); await settle();
+    h.hidden(true); h.transport.enqueue("record", "old", 1, true); await settle(); await h.retry(); await h.retry();
+    assert.equal(h.state().fatal, 0);
+    assert.equal(h.transport.stats().events, 0); assert.equal(h.transport.stats().waiting, false);
+    h.hidden(false); h.transport.enqueue("record", "fresh full snapshot"); await settle();
+    assert.equal(calls, 5); assert.equal(h.state().successes, 2);
+});

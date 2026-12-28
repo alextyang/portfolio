@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // @ts-expect-error Node strip-types requires the source extension; the app uses bundler resolution.
-import { normalizeRef, normalizeUrl, rememberedRef, REF_LIFETIME, replayChunks, sanitizeReplay, type ReplayEvent } from "./helpers.ts";
+import { trackingOff, normalizeRef, normalizeUrl, rememberedRef, REF_LIFETIME, replayChunks, sanitizeReplay, type ReplayEvent } from "./helpers.ts";
 
 test("application refs are normalized and limited", () => {
     assert.equal(normalizeRef("  ACME  Corp! "), "acme-corp");
@@ -14,6 +14,7 @@ test("recorded URLs preserve only page, p and normalized ref in stable order", (
     assert.equal(normalizeUrl("https://alex.garden/portfolio?ref=acme&p=resume&print=off"), "/portfolio?p=resume&ref=acme");
     assert.equal(normalizeUrl("/?p=contact"), "/?p=contact");
     assert.equal(normalizeUrl("/?print=on"), "/");
+    assert.equal(normalizeUrl("/case/cache?ref=---"), "/case/cache");
 });
 test("remembered ref expires at 90 days and rejects invalid storage", () => {
     const raw = JSON.stringify({ ref: "ACME", date: 100 });
@@ -67,4 +68,38 @@ test("blocked print roots are removed even when rrweb emits only size placeholde
     ] } } }, new Set(), new Map(), "https://alex.garden", new Set([2]))!;
     assert.equal((clean.data.node as { childNodes: { id: number }[] }).childNodes.length, 1);
     assert.equal((clean.data.node as { childNodes: { id: number }[] }).childNodes[0].id, 3);
+});
+
+
+test("tracking choice handles dev cookies, stripped parameters and explicit overrides", () => {
+    assert.equal(trackingOff("?track=off", "", false), true);
+    assert.equal(trackingOff("?track=on", "dev-panel=1", true), false);
+    assert.equal(trackingOff("?dev=on", "", false), true);
+    assert.equal(trackingOff("?dev=off", "dev-panel=1", true), false);
+    assert.equal(trackingOff("", "other=1; dev-panel=1; theme=dark", false), true);
+    assert.equal(trackingOff("", "not-dev-panel=1", false), false);
+    assert.equal(trackingOff("?track=off", "dev-panel=1", true, false), false);
+    assert.equal(trackingOff("?track=on", "dev-panel=1", false, true), true);
+});
+test("fitted render attributes and colour plates do not blank replay figures", () => {
+    const clean = sanitizeReplay({ type: 2, timestamp: 1, data: { node: { id: 1, type: 2, attributes: {
+        "data-fitted": "riso", style: '--fitted: url("/fitted.webp"); --colour: url("/colour.png"); width: 100%'
+    } } } }, new Set())!;
+    assert.deepEqual((clean.data.node as { attributes: object }).attributes, { style: "width: 100%" });
+});
+test("mutation anchors skip stripped siblings, with null as a safe fallback", () => {
+    const event: ReplayEvent = { type: 3, timestamp: 1, data: { source: 0, adds: [{ parentId: 1, nextId: 2, node: { id: 4, type: 2, tagName: "p", attributes: {} } }] } };
+    const fallback = sanitizeReplay(event, new Set([2]))!;
+    assert.equal((fallback.data.adds as { nextId: number | null }[])[0].nextId, null);
+    const resolved = sanitizeReplay(event, new Set([2]), undefined, undefined, undefined, id => id === 2 ? 3 : null)!;
+    assert.equal((resolved.data.adds as { nextId: number | null }[])[0].nextId, 3);
+});
+test("snapshot and mutation resource URLs remain on the captured page origin", () => {
+    const attrs = { src: "images/a.png", href: "/styles/main.css", poster: "../poster.png", srcset: "/one.png 1x, images/two.png 2x", style: 'background: url("../tile.png"); mask: url(#ink)' };
+    const blocked = new Set<number>();
+    const clean = sanitizeReplay({ type: 2, timestamp: 1, data: { node: { id: 1, type: 2, attributes: attrs } } }, blocked, undefined, "https://alex.garden/case/emails")!;
+    const expected = { src: "https://alex.garden/case/images/a.png", href: "https://alex.garden/styles/main.css", poster: "https://alex.garden/poster.png", srcset: "https://alex.garden/one.png 1x, https://alex.garden/case/images/two.png 2x", style: 'background: url("https://alex.garden/tile.png"); mask: url("https://alex.garden/case/emails#ink")' };
+    assert.deepEqual((clean.data.node as { attributes: object }).attributes, expected);
+    const mutation = sanitizeReplay({ type: 3, timestamp: 2, data: { source: 0, attributes: [{ id: 1, attributes: attrs }] } }, blocked, undefined, "https://alex.garden/case/emails")!;
+    assert.deepEqual((mutation.data.attributes as { attributes: object }[])[0].attributes, expected);
 });

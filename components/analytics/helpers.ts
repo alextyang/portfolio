@@ -17,7 +17,10 @@ export function normalizeUrl(value: string): string {
     const query = new URLSearchParams();
     for (const key of ["p", "ref"]) {
         const value = url.searchParams.get(key);
-        if (value !== null) query.set(key, key === "ref" ? normalizeRef(value) : value);
+        if (value !== null) {
+            const normalized = key === "ref" ? normalizeRef(value) : value;
+            if (key !== "ref" || normalized) query.set(key, normalized);
+        }
     }
     return url.pathname + (query.size ? `?${query}` : "");
 }
@@ -38,9 +41,9 @@ export type ReplayEvent = { type: number | string; timestamp: number; data: Reco
 
 // data-print controls responsive layout and font metrics, so keep it. Only the
 // rendering machinery is removed; data-replay restores native painting in CSS.
-const renderAttribute = /^(data-(?:atoms(?:-.*)?|ink-ready|ink-sampling|ink-instant|genre-print-ready|genre-print-mode|print-gl|vt-preparing|live-(?:ink|frame|frame-ready|border-hidden|svg-ready|rail-ready|flip-ready)))$/;
+const renderAttribute = /^(data-(?:fitted|atoms(?:-.*)?|ink-ready|ink-sampling|ink-instant|genre-print-ready|genre-print-mode|print-gl|vt-preparing|live-(?:ink|frame|frame-ready|border-hidden|svg-ready|rail-ready|flip-ready)))$/;
 const overlayAttribute = /^(data-(?:page-print-overlay|glyph-canvas|print-(?:defs|plate|still|movie|movie-ink|movie-paper|halftone-.+)))$/;
-const renderStyle = /^(?:--(?:live-ink|live-frame|figure-proof|fitted|ink-image|paper-x|paper-y|ink-left|ink-top))$/;
+const renderStyle = /^(?:--(?:colour|live-ink|live-frame|figure-proof|fitted|ink-image|paper-x|paper-y|ink-left|ink-top))$/;
 function cleanStyle(value: unknown): unknown {
     if (value && typeof value === "object") {
         return Object.fromEntries(Object.entries(value).filter(([key]) => !renderStyle.test(key)));
@@ -66,7 +69,46 @@ export function cleanAttributes(attributes: NonNullable<ReplayNode["attributes"]
     return Object.fromEntries(Object.entries(attributes).filter(([key]) => !renderAttribute.test(key)).map(([key, value]) => [key, key === "style" ? cleanStyle(value) : value]).filter(([key, value]) => !(key === "style" && value && typeof value === "object" && Object.keys(value).length === 0))) as NonNullable<ReplayNode["attributes"]>;
 }
 
-export function sanitizeReplay(event: ReplayEvent, blocked: Set<number>, sources = new Map<number, string>(), origin = "https://alexya.ng", omitted = new Set<number>()): ReplayEvent | null {
+export function trackingOff(search: string, cookie: string, stored: boolean, choice?: boolean): boolean {
+    if (choice !== undefined) return choice;
+    const params = new URLSearchParams(search);
+    const track = params.get("track"), dev = params.get("dev");
+    if (track === "on") return false;
+    if (track === "off") return true;
+    if (dev === "off") return false;
+    return dev === "on" || stored || /(?:^|;\s*)dev-panel=1(?:;|$)/.test(cookie);
+}
+
+function absoluteUrl(value: string, base: string) {
+    try { return new URL(value, base).href; } catch { return value; }
+}
+function absoluteStyle(value: unknown, base: string): unknown {
+    if (typeof value === "string") return value.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi,
+        (_match, double, single, bare) => `url("${absoluteUrl((double ?? single ?? bare).trim(), base).replace(/"/g, "%22")}")`);
+    if (Array.isArray(value)) return value.map(item => absoluteStyle(item, base));
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, absoluteStyle(item, base)]));
+    return value;
+}
+function absoluteSrcset(value: string, base: string): string {
+    // Follow srcset's URL-token/descriptor split; commas inside data URLs are
+    // part of the URL, while trailing commas end descriptorless candidates.
+    const result: string[] = [];
+    let remaining = value.trim();
+    while (remaining) {
+        remaining = remaining.replace(/^[,\s]+/, "");
+        if (!remaining) break;
+        const token = remaining.match(/^\S+/)![0];
+        remaining = remaining.slice(token.length);
+        if (token.endsWith(",")) { result.push(absoluteUrl(token.replace(/,+$/, ""), base)); continue; }
+        const end = remaining.indexOf(",");
+        const descriptor = (end < 0 ? remaining : remaining.slice(0, end)).trim();
+        result.push(absoluteUrl(token, base) + (descriptor ? " " + descriptor : ""));
+        remaining = end < 0 ? "" : remaining.slice(end + 1);
+    }
+    return result.join(", ");
+}
+
+export function sanitizeReplay(event: ReplayEvent, blocked: Set<number>, sources = new Map<number, string>(), origin = "https://alexya.ng", omitted = new Set<number>(), nextKeptSibling?: (id: number) => number | null): ReplayEvent | null {
     function restoreSource(id: number, attributes: NonNullable<ReplayNode["attributes"]>) {
         if (typeof attributes["data-figure-src"] === "string") {
             sources.set(id, new URL(attributes["data-figure-src"], origin).href);
@@ -76,6 +118,11 @@ export function sanitizeReplay(event: ReplayEvent, blocked: Set<number>, sources
             // Native image must replace the live printer's transparent spacer.
             attributes["data-print-figure"] = null;
             attributes["data-figure-proof"] = null;
+        }
+        for (const [key, value] of Object.entries(attributes)) {
+            if (typeof value === "string" && ["src", "href", "poster", "xlink:href"].includes(key)) attributes[key] = absoluteUrl(value, origin);
+            else if (typeof value === "string" && key === "srcset") attributes[key] = absoluteSrcset(value, origin);
+            else if (key === "style") attributes[key] = absoluteStyle(value, origin) as typeof value;
         }
         return attributes;
     }
@@ -94,12 +141,13 @@ export function sanitizeReplay(event: ReplayEvent, blocked: Set<number>, sources
         return { ...event, data: { ...event.data, node: clean(event.data.node as ReplayNode) } };
     }
     if (event.type === 3 && event.data.source === 0) {
-        type Add = { parentId: number; node: ReplayNode };
+        type Add = { parentId: number; node: ReplayNode; nextId?: number | null };
         type Mutation = { id: number; attributes?: NonNullable<ReplayNode["attributes"]> };
         const adds = ((event.data.adds ?? []) as Add[]).flatMap(add => {
             const node = clean(add.node, blocked.has(add.parentId));
             return node ? [{ ...add, node }] : [];
-        });
+        }).map(add => ({ ...add, ...(add.nextId != null && (blocked.has(add.nextId) || omitted.has(add.nextId))
+            ? { nextId: nextKeptSibling?.(add.nextId) ?? null } : {}) }));
         const attributes = ((event.data.attributes ?? []) as Mutation[]).flatMap(item => {
             if (blocked.has(item.id)) return [];
             const attributes = restoreSource(item.id, cleanAttributes(item.attributes ?? {}));
