@@ -5,6 +5,7 @@ import manifest from "@/components/print/atoms.json";
 import { SitePrintOverlay } from "@/components/print/PagePrintOverlay";
 import { inkTables } from "@/components/print/inkTables";
 import { SiteFooter } from "@/components/content/siteFooter";
+import { DevPanelGate } from "@/components/dev/DevPanelGate";
 import type { Metadata, Viewport } from "next";
 
 import { createTheme, mantineHtmlProps, MantineProvider } from "@mantine/core";
@@ -135,6 +136,7 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: PRINT_BOOT_SCRIPT }} />
       </head>
       <body className="antialiased">
+        <DevPanelGate />
         <svg width="0" height="0" aria-hidden="true" data-print-defs="" style={{ position: "absolute", overflow: "hidden", pointerEvents: "none" }}>
           <defs>
             <filter id="case-print-ink" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
