@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
+import struct
 import sys
 import tempfile
 import time
@@ -47,6 +49,61 @@ def fixture(path, uris=None, shared=False, signed=False, encrypted=False):
         writer.write(output)
 
 
+def compressed_fixture(path, hybrid=False):
+    """One link annotation lives only inside /ObjStm, not as a direct object."""
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 5 0 R /Annots [4 0 R] >>",
+        5: b"<< /Length 0 >>\nstream\n\nendstream",
+        7: b"<< /Producer (Compressed fixture) >>",
+    }
+    compressed = b"4 0 << /Type /Annot /Subtype /Link /Rect [10 10 200 30] /A << /S /URI /URI (https://alexya.ng/) >> >>"
+    objects[6] = (b"<< /Type /ObjStm /N 1 /First 4 /Length " + str(len(compressed)).encode() + b" >>\nstream\n" + compressed + b"\nendstream")
+    output = io.BytesIO(b"%PDF-1.5\n")
+    output.seek(0, 2)
+    offsets = {}
+    for number, body in sorted(objects.items()):
+        offsets[number] = output.tell()
+        output.write(("%d 0 obj\n" % number).encode() + body + b"\nendobj\n")
+    offsets[8] = output.tell()
+    entries = []
+    for number in range(9):
+        if number == 4:
+            entries.append(struct.pack(">BQH", 2, 6, 0))
+        elif number in offsets:
+            entries.append(struct.pack(">BQH", 1, offsets[number], 0))
+        else:
+            entries.append(struct.pack(">BQH", 0, 0, 65535))
+    xref_data = b"".join(entries)
+    output.write(b"8 0 obj\n<< /Type /XRef /Size 9 /Root 1 0 R /Info 7 0 R /ID [(fixture-id) (fixture-id)] /W [1 8 2] /Index [0 9] /Length " + str(len(xref_data)).encode() + b" >>\nstream\n" + xref_data + b"\nendstream\nendobj\n")
+    newest = offsets[8]
+    if hybrid:
+        newest = output.tell()
+        output.write(b"xref\n0 1\n0000000000 65535 f \n")
+        for number, offset in sorted(offsets.items()):
+            output.write(("%d 1\n%010d 00000 n \n" % (number, offset)).encode())
+        output.write(("trailer\n<< /Size 9 /Root 1 0 R /Info 7 0 R /XRefStm %d >>\n" % offsets[8]).encode())
+    output.write(("startxref\n%d\n%%%%EOF\n" % newest).encode())
+    path.write_bytes(output.getvalue())
+
+
+PDFKIT_SCRIPT = r'''ObjC.import('Foundation'); ObjC.import('PDFKit');
+function run(argv) {
+    var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
+    if (doc.isNil()) throw Error('PDFKit could not open PDF');
+    var urls = [];
+    for (var p = 0; p < doc.pageCount; p++) {
+        var annotations = doc.pageAtIndex(p).annotations;
+        for (var i = 0; i < annotations.count; i++) {
+            var url = annotations.objectAtIndex(i).URL;
+            if (!url.isNil()) urls.push(ObjC.unwrap(url.absoluteString));
+        }
+    }
+    return JSON.stringify(urls);
+}'''
+
+
 def links(path):
     return [ref.uri_text(a["/URI"]) for a in ref.link_actions(pypdf.PdfReader(path))]
 
@@ -62,7 +119,7 @@ class Names(unittest.TestCase):
             "Alex Yang Resume CV Final.docx": "",
             "Alexander_Yang_Resume_ACME_2026-12-27_v2_updated.docx": "acme",
             "Alex-Yang_Resume_Acme (1) copy 2 20261227 final.docx": "acme",
-            "Alexander Yang Resume New.Co & Sons Draft.docx": "co-sons",
+            "Alexander Yang Resume New.Co & Sons Draft.docx": "new-co-sons",
             "AlexanderYang_Resume_" + "A" * 70 + ".docx": "a" * 50,
             "AlexanderYang_Resume___ACME---Corp__revision.docx": "acme-corp",
             "AlexanderYang_Resume_Acme_copy_2_12-27-2026_v2.docx": "acme",
@@ -70,6 +127,15 @@ class Names(unittest.TestCase):
             "AlexanderYang_Resume_Acme_December_27_2026_v2.1.docx": "acme",
             "AlexanderYang_Resume_Acme_27th-Dec-2026_version_2.docx": "acme",
             "AlexanderYang_Resume_Acme_2026-12.docx": "acme",
+            "AlexanderYang_Resume_New Relic.docx": "new-relic",
+            "AlexanderYang_Resume_Scale AI final2.docx": "scale-ai",
+            "AlexanderYang_Resume_before_chronology.docx": "",
+            "AlexanderYang_Resume_BASE.docx": "",
+            "AlexanderYang_Resume_new.docx": "",
+            "AlexanderYang_Resume_IDme.docx": "idme",
+            "AlexanderYang_Resume_draft3_Acme_copy2_rev3_v2.docx": "acme",
+            "AlexanderYang_Resume_New_final2.docx": "",
+            "AlexanderYang_Resume_Acme_new_ideas_final.docx": "acme-new-ideas",
         }
         for name, expected in cases.items():
             with self.subTest(name=name):
@@ -108,7 +174,7 @@ class Integration(unittest.TestCase):
         self.pdf = self.downloads / "AlexanderYang_Resume.pdf"
         self.doc = self.downloads / "AlexanderYang_Resume_IDME_tailored.docx"
         self.doc.touch()
-        self.args = ["--downloads", str(self.downloads), "--docx-dir", str(self.docs), "--state", str(self.state), "--no-notify", "--stable-seconds", "0.01", "--timeout", "0.4"]
+        self.args = ["--downloads", str(self.downloads), "--docx-dir", str(self.docs), "--state", str(self.state), "--no-notify", "--stable-seconds", "0.01", "--timeout", "2.0"]
 
     def tearDown(self):
         self.temp.cleanup()
@@ -198,7 +264,8 @@ class Integration(unittest.TestCase):
         else:
             os.setxattr(self.pdf, attr, b"preserve me")
         before = self.pdf.stat()
-        self.run_tagger("--file", str(self.pdf))
+        self.assertIn("ref=idme", self.run_tagger("--file", str(self.pdf)))
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/?ref=idme")
         after = self.pdf.stat()
         self.assertEqual(before.st_ino, after.st_ino)
         if sys.platform == "darwin":
@@ -219,7 +286,7 @@ class Integration(unittest.TestCase):
     def test_incomplete_export_not_handled(self):
         self.run_tagger()
         self.pdf.write_bytes(b"%PDF-incomplete")
-        self.assertIn("not ready", self.run_tagger())
+        self.assertIn("not ready", self.run_tagger("--timeout", "0.15"))
         self.assertNotIn(str(self.pdf), json.loads(self.state.read_text())["handled"])
         fixture(self.pdf)
         self.assertIn("ref=idme", self.run_tagger())
@@ -298,6 +365,166 @@ class Integration(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "simulated"):
                 ref.write_in_place(self.pdf, original, original + b"modified", sig)
         self.assertEqual(self.pdf.read_bytes(), original)
+
+    def test_explicit_then_first_folder_scan_seeds_older_files(self):
+        older = self.downloads / "Older_Resume.pdf"
+        fixture(older)
+        old_bytes = older.read_bytes()
+        fixture(self.pdf)
+        self.assertIn("ref=idme", self.run_tagger("--file", str(self.pdf)))
+        self.assertFalse(json.loads(self.state.read_text())["seeded"])
+        self.assertEqual(self.run_tagger(), "")
+        state = json.loads(self.state.read_text())
+        self.assertTrue(state["seeded"])
+        self.assertEqual(old_bytes, older.read_bytes())
+        self.assertIn(str(self.pdf.resolve()), state["handled"])
+        self.assertIn(str(older.resolve()), state["handled"])
+        self.assertEqual(self.run_tagger(), "")
+
+    def test_explicit_file_canonical_parent_and_symlink_refused(self):
+        fixture(self.pdf)
+        alias = self.root / "alias"
+        alias.symlink_to(self.downloads, target_is_directory=True)
+        self.run_tagger("--file", str(alias / self.pdf.name))
+        self.assertIn(str(self.pdf.resolve()), json.loads(self.state.read_text())["handled"])
+        link = self.downloads / "Link_Resume.pdf"
+        link.symlink_to(self.pdf)
+        with contextlib.redirect_stderr(io.StringIO()):
+            with mock.patch.object(sys, "argv", ["resume_ref.py"] + self.args + ["--file", str(link)]):
+                self.assertEqual(ref.main(), 1)
+
+    def test_compressed_object_and_hybrid_incremental_formats(self):
+        for hybrid in (False, True):
+            with self.subTest(hybrid=hybrid):
+                compressed_fixture(self.pdf, hybrid)
+                reader = pypdf.PdfReader(self.pdf)
+                self.assertIn(4, reader.xref_objStm)
+                self.assertEqual(ref.newest_xref_is_stream(reader, pypdf), not hybrid)
+                original = self.pdf.read_bytes()
+                self.assertIn("ref=idme", self.run_tagger("--file", str(self.pdf)))
+                self.assertTrue(self.pdf.read_bytes().startswith(original))
+                reader = pypdf.PdfReader(self.pdf, strict=True)
+                self.assertEqual(ref.newest_xref_is_stream(reader, pypdf), not hybrid)
+                self.assertEqual(links(self.pdf), ["https://alexya.ng/?ref=idme"])
+                self.assertEqual(reader.metadata.producer, "Compressed fixture")
+                if not hybrid:
+                    stream = reader.stream
+                    stream.seek(reader._startxref)
+                    number, _ = reader.read_object_header(stream)
+                    section = pypdf.generic.read_object(stream, reader)
+                    self.assertEqual(section["/W"], [1, 8, 2])
+                    self.assertIn(number, section["/Index"][::2])
+                    self.assertNotIn("/Filter", section)
+                    self.assertNotIn("/XRefStm", section)
+
+    @unittest.skipUnless(sys.platform == "darwin" and Path("/usr/bin/osascript").exists(), "macOS JXA unavailable")
+    def test_pdfkit_reads_classic_stream_and_hybrid_links(self):
+        probe = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", "ObjC.import('PDFKit'); 'ready'"], capture_output=True, text=True)
+        if probe.returncode:
+            self.skipTest("PDFKit/JXA unavailable: " + probe.stderr)
+        for kind in ("classic", "stream", "hybrid"):
+            with self.subTest(kind=kind):
+                if kind == "classic":
+                    fixture(self.pdf)
+                    expected = ["https://alexya.ng/?ref=idme", "https://github.com/alextyang"] * 2
+                else:
+                    compressed_fixture(self.pdf, hybrid=kind == "hybrid")
+                    expected = ["https://alexya.ng/?ref=idme"]
+                self.assertIn("ref=idme", self.run_tagger("--file", str(self.pdf)))
+                result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", PDFKIT_SCRIPT, str(self.pdf)], capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), expected)
+
+    def test_deep_outline_signature_scan_is_iterative(self):
+        fixture(self.pdf)
+        reader = pypdf.PdfReader(self.pdf)
+        outlines = DictionaryObject()
+        reader.trailer["/Root"][NameObject("/Outlines")] = outlines
+        for _ in range(1500):
+            item = DictionaryObject({NameObject("/Title"): TextStringObject("outline")})
+            outlines[NameObject("/Next")] = item
+            outlines = item
+        self.assertFalse(ref.is_signed(reader))
+        outlines[NameObject("/FT")] = NameObject("/Sig")
+        self.assertTrue(ref.is_signed(reader))
+
+    def test_settled_unreadable_export_stays_quiet_until_changed(self):
+        self.run_tagger()
+        self.pdf.write_bytes(b"%PDF-truncated")
+        self.assertIn("not ready", self.run_tagger("--timeout", "0.15"))
+        state = json.loads(self.state.read_text())
+        self.assertEqual(state["pending"][str(self.pdf.resolve())]["pdf"], ref.signature(self.pdf))
+        with mock.patch.object(ref, "stable_pdf", side_effect=AssertionError("must not retry")):
+            self.assertEqual(self.run_tagger(), "")
+        fixture(self.pdf)
+        self.assertIn("ref=idme", self.run_tagger())
+
+    def test_still_growing_export_retries_next_invocation(self):
+        self.run_tagger()
+        self.pdf.write_bytes(b"%PDF-growing")
+        real_signature = ref.signature
+        calls = []
+        def growing(path):
+            value = real_signature(path)
+            if path == self.pdf.resolve():
+                calls.append(None)
+                return [value[0] + len(calls), value[1]]
+            return value
+        with mock.patch.object(ref, "signature", side_effect=growing):
+            self.assertIn("not ready", self.run_tagger("--timeout", "0.08"))
+        self.assertNotIn(str(self.pdf.resolve()), json.loads(self.state.read_text())["pending"])
+        fixture(self.pdf)
+        self.assertIn("ref=idme", self.run_tagger())
+
+    def test_settled_signature_used_for_deterministic_skip(self):
+        self.run_tagger()
+        fixture(self.pdf)
+        real_stable = ref.stable_pdf
+        def settled(path, *args):
+            fixture(path, signed=True)
+            return real_stable(path, *args)
+        with mock.patch.object(ref, "stable_pdf", side_effect=settled):
+            self.assertIn("signed PDF", self.run_tagger())
+        state = json.loads(self.state.read_text())
+        self.assertEqual(state["pending"][str(self.pdf.resolve())]["pdf"], ref.signature(self.pdf))
+        self.assertEqual(self.run_tagger(), "")
+
+    def test_second_export_arriving_during_pass_is_handled(self):
+        self.run_tagger()
+        fixture(self.pdf)
+        second = self.downloads / "Second_Resume.pdf"
+        real_update = ref.updated_pdf
+        def arriving(*args):
+            if not second.exists():
+                fixture(second)
+            return real_update(*args)
+        with mock.patch.object(ref, "updated_pdf", side_effect=arriving):
+            output = self.run_tagger()
+        self.assertIn("Second_Resume.pdf: 2 portfolio links tagged ref=idme", output)
+        self.assertEqual(links(second)[0], "https://alexya.ng/?ref=idme")
+        self.assertEqual(self.run_tagger(), "")
+
+    def test_build_replaces_stale_vendor_and_preserves_it_on_failure(self):
+        folder = self.root / "build"
+        folder.mkdir()
+        source = Path(__file__).resolve().parent
+        shutil.copy(source / "build.sh", folder / "build.sh")
+        (folder / "requirements.txt").touch()
+        vendor = folder / "vendor"
+        vendor.mkdir()
+        (vendor / "stale").touch()
+        fake = folder / "fake-python"
+        fake.write_text('#!/usr/bin/python3\nimport os,sys\nfrom pathlib import Path\nif os.environ.get("FAIL_BUILD"): sys.exit(1)\np=Path(sys.argv[sys.argv.index("--target")+1]); p.mkdir(); (p/"fresh").touch()\n')
+        fake.chmod(0o755)
+        env = dict(os.environ, RESUME_REF_BUILD_PYTHON=str(fake), FAIL_BUILD="1")
+        result = subprocess.run(["/bin/sh", str(folder / "build.sh")], env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((vendor / "stale").exists())
+        env.pop("FAIL_BUILD")
+        subprocess.run(["/bin/sh", str(folder / "build.sh")], env=env, check=True)
+        self.assertFalse((vendor / "stale").exists())
+        self.assertTrue((vendor / "fresh").exists())
+        self.assertEqual(list(folder.glob(".vendor-build.*")), [])
 
     def test_notification_argument_is_not_script(self):
         message = 'ACME "quoted" \\ company'

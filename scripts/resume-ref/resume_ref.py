@@ -5,10 +5,12 @@ import contextlib
 import fcntl
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import re
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,7 +28,7 @@ def company_from_name(name):
     stem = re.sub(r"resume", " ", stem, flags=re.I)
     stem = re.sub(r"(?i)(?<![a-z])cv(?![a-z])", " ", stem)
     stem = re.sub(r"\(\s*\d+\s*\)", " ", stem)
-    stem = re.sub(r"(?i)(?<![a-z])copy[\W_]*\d+(?![a-z0-9])", " ", stem)
+    stem = re.sub(r"(?i)(?<![a-z])copy[\W_]+(\d+)(?![a-z0-9])", r" copy\1 ", stem)
     # Full calendar dates, compact dates, years, and numeric month/day dates.
     stem = re.sub(r"(?<!\d)(?:19|20)\d{2}[-_. /]?[01]\d[-_. /]?[0-3]\d(?!\d)", " ", stem)
     stem = re.sub(r"(?<!\d)[01]?\d[-_. /][0-3]?\d[-_. /](?:\d{4}|\d{2})(?!\d)", " ", stem)
@@ -35,10 +37,19 @@ def company_from_name(name):
     stem = re.sub(r"(?i)(?<![a-z])" + months + r"[\W_]+\d{1,2}(?:st|nd|rd|th)?(?!\d)", " ", stem)
     stem = re.sub(r"(?i)(?<!\d)\d{1,2}(?:st|nd|rd|th)?[\W_]+" + months + r"(?![a-z])", " ", stem)
     stem = re.sub(r"(?<!\d)(?:19|20)\d{2}(?!\d)", " ", stem)
-    stem = re.sub(r"(?i)(?<![a-z0-9])(?:v|version[\W_]+)\d+(?:[._]\d+)*(?![a-z0-9])", " ", stem)
+    stem = re.sub(r"(?i)(?<![a-z0-9])(?:v|version[\W_]+)(\d+)(?:[._]\d+)*(?![a-z0-9])", r" v\1 ", stem)
     words = re.split(r"[^a-z0-9]+", stem.lower())
     working = set("resume cv tailored final draft updated update new edited edit copy export base before after chronology latest revised revision".split())
-    words = [w for w in words if w and w not in working and not re.fullmatch(r"v\d+", w)]
+    words = [w for w in words if w]
+    working_pattern = r"(?:" + "|".join(sorted(working | {"rev"})) + r")\d*|v\d+"
+    def is_working(word):
+        return re.fullmatch(working_pattern, word) is not None
+    if all(is_working(word) for word in words):
+        return ""
+    while words and is_working(words[-1]):
+        words.pop()
+    while words and words[0] != "new" and is_working(words[0]):
+        words.pop(0)
     return "-".join(words)[:50].strip("-")
 
 
@@ -92,6 +103,7 @@ def newest_docx(folders):
 def pdf_library():
     sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
     import pypdf
+    logging.getLogger("pypdf").setLevel(logging.CRITICAL + 1)
     return pypdf
 
 
@@ -137,11 +149,18 @@ def save_state(path, state):
             os.unlink(name)
 
 
+class ExportNotReady(ValueError):
+    def __init__(self, message, settled_signature=None):
+        super().__init__(message)
+        self.settled_signature = settled_signature
+
+
 def stable_pdf(path, timeout=30.0, stable_seconds=1.0):
     deadline = time.monotonic() + timeout
     previous = None
     since = time.monotonic()
     error = "export has not settled"
+    failed_signature = None
     while time.monotonic() < deadline:
         try:
             current = signature(path)
@@ -154,6 +173,7 @@ def stable_pdf(path, timeout=30.0, stable_seconds=1.0):
                 if signature(path) != current or (info.st_ino, info.st_dev) != (after.st_ino, after.st_dev):
                     previous = None
                     continue
+                failed_signature = current
                 reader = pdf_library().PdfReader(io.BytesIO(data), strict=True)
                 if not reader.is_encrypted:
                     # Force the page tree and page dictionaries to parse as well.
@@ -162,28 +182,34 @@ def stable_pdf(path, timeout=30.0, stable_seconds=1.0):
                 return data, reader, current + [info.st_dev, info.st_ino]
         except Exception as exc:
             error = str(exc)
-        time.sleep(min(0.2, max(0, deadline - time.monotonic())))
-    raise ValueError("export not ready after %.1fs: %s" % (timeout, error))
+        time.sleep(min(0.2, max(0.01, stable_seconds), max(0, deadline - time.monotonic())))
+    settled = None
+    try:
+        current = signature(path)
+        if current == failed_signature == previous and time.monotonic() - since >= stable_seconds:
+            settled = current
+    except (OSError, ValueError):
+        pass
+    raise ExportNotReady("export not ready after %.1fs: %s" % (timeout, error), settled)
 
 
 def is_signed(reader):
     seen = set()
-
-    def visit(obj):
+    stack = [reader.trailer["/Root"]]
+    while stack:
+        obj = stack.pop()
         obj = obj.get_object() if hasattr(obj, "get_object") else obj
         identity = id(obj)
         if identity in seen:
-            return False
+            continue
         seen.add(identity)
         if isinstance(obj, dict):
             if obj.get("/Type") == "/Sig" or obj.get("/FT") == "/Sig" or "/ByteRange" in obj or "/DocMDP" in obj:
                 return True
-            return any(visit(value) for value in obj.values())
-        if isinstance(obj, (list, tuple)):
-            return any(visit(value) for value in obj)
-        return False
-
-    return visit(reader.trailer["/Root"])
+            stack.extend(obj.values())
+        elif isinstance(obj, (list, tuple)):
+            stack.extend(obj)
+    return False
 
 
 def link_actions(reader):
@@ -218,14 +244,30 @@ def uri_bytes(value):
         return str(value).encode("utf-8")
 
 
+def newest_xref_is_stream(reader, pypdf):
+    # pypdf 6.21 strips /Type from its merged trailer. Inspect the actual newest
+    # section, not /Type or /XRefStm inherited from an earlier revision.
+    stream = reader.stream
+    previous_position = stream.tell()
+    try:
+        stream.seek(reader._startxref)
+        if stream.read(4) == b"xref":
+            return False  # Includes hybrid tables with /XRefStm.
+        stream.seek(reader._startxref)
+        reader.read_object_header(stream)
+        section = pypdf.generic.read_object(stream, reader)
+        return section.get("/Type") == "/XRef" and "/XRefStm" not in section
+    finally:
+        stream.seek(previous_position)
+
+
 def incremental_writer(pypdf, original):
-    class QuartzWriter(pypdf.PdfWriter):
+    class CompatibleWriter(pypdf.PdfWriter):
         def _write_increment(self, stream):
-            # pypdf's default xref stream triggers Quartz repair warnings on
-            # these exports. A traditional incremental xref table works with
-            # both Quartz's PDF 1.3 output and Word, without rewriting any page.
-            # This is the only private hook; keep it covered when updating the pin.
+            # Keep the source's newest xref format: Quartz needs classic tables
+            # for classic/hybrid sources, and streams for compressed-object PDFs.
             generic = pypdf.generic
+            use_stream = newest_xref_is_stream(self._reader, pypdf)
             stream.write(b"\n")
             positions = []
             for reference in self.list_objects_in_increment():
@@ -234,23 +276,37 @@ def incremental_writer(pypdf, original):
                 reference.get_object().write_to_stream(stream)
                 stream.write(b"\nendobj\n")
             xref = stream.tell()
-            stream.write(b"xref\n0 1\n0000000000 65535 f \n")
-            for number, generation, offset in positions:
-                stream.write(("%d 1\n%010d %05d n \n" % (number, offset, generation)).encode("ascii"))
+            next_number = max(int(self._reader.trailer["/Size"]), max(n for n, _, _ in positions) + 1)
             trailer = generic.DictionaryObject({
-                generic.NameObject("/Size"): generic.NumberObject(max(
-                    int(self._reader.trailer["/Size"]), max(n for n, _, _ in positions) + 1)),
+                generic.NameObject("/Size"): generic.NumberObject(next_number + int(use_stream)),
                 generic.NameObject("/Root"): self.root_object.indirect_reference,
                 generic.NameObject("/Prev"): generic.NumberObject(self._reader._startxref),
             })
             for key in ("/Info", "/ID"):
                 if key in self._reader.trailer:
                     trailer[generic.NameObject(key)] = self._reader.trailer.raw_get(key)
-            stream.write(b"trailer\n")
-            trailer.write_to_stream(stream)
+            if use_stream:
+                positions.append((next_number, 0, xref))
+                positions.sort()
+                section = generic.DecodedStreamObject()
+                section.update(trailer)
+                section[generic.NameObject("/Type")] = generic.NameObject("/XRef")
+                section[generic.NameObject("/W")] = generic.ArrayObject([generic.NumberObject(n) for n in (1, 8, 2)])
+                section[generic.NameObject("/Index")] = generic.ArrayObject([
+                    generic.NumberObject(n) for number, _, _ in positions for n in (number, 1)])
+                section.set_data(b"".join(struct.pack(">BQH", 1, offset, generation) for _, generation, offset in positions))
+                stream.write(("%d 0 obj\n" % next_number).encode("ascii"))
+                section.write_to_stream(stream)
+                stream.write(b"\nendobj\n")
+            else:
+                stream.write(b"xref\n0 1\n0000000000 65535 f \n")
+                for number, generation, offset in positions:
+                    stream.write(("%d 1\n%010d %05d n \n" % (number, offset, generation)).encode("ascii"))
+                stream.write(b"trailer\n")
+                trailer.write_to_stream(stream)
             stream.write(("\nstartxref\n%d\n%%%%EOF\n" % xref).encode("ascii"))
 
-    return QuartzWriter(io.BytesIO(original), incremental=True)
+    return CompatibleWriter(io.BytesIO(original), incremental=True)
 
 
 def updated_pdf(original, reader, company):
@@ -341,53 +397,69 @@ def run(args):
     with locked(state_path, args.dry_run) as acquired:
         if acquired is False:
             return 0
-        state = json.loads(state_path.read_text()) if state_path.exists() else None
-        files = [args.file.expanduser().absolute()] if args.file else resume_files(downloads, ".pdf")
-        if state is None:
-            state = {"handled": {}, "pending": {}}
-            if not args.file:
-                state["handled"] = {str(p): signature(p) for p in files}
-                if not args.dry_run:
-                    save_state(state_path, state)
+        existing_state = state_path.exists()
+        state = json.loads(state_path.read_text()) if existing_state else {"handled": {}, "pending": {}, "seeded": False}
+        if not args.file and not state.get("seeded", False):
+            files = resume_files(downloads, ".pdf")
+            for path in files:
+                state["handled"].setdefault(str(path), signature(path))
+            state["seeded"] = True
+            if not args.dry_run:
+                save_state(state_path, state)
+            if not existing_state:
                 print("Initial scan: recorded %d existing resume PDF(s); no files changed" % len(files))
-                return 0
-        candidates = [p for p in files if args.file or state["handled"].get(str(p)) != signature(p)]
-        if not candidates:
             return 0
-        docx = newest_docx(folders)
-        doc_key = [str(docx), signature(docx)] if docx else None
+        state.setdefault("seeded", False)
+        explicit = args.file.expanduser() if args.file else None
+        if explicit:
+            explicit = explicit.parent.resolve() / explicit.name
+        failed_this_run = set()
         changed = False
-        for path in candidates:
-            key = str(path)
-            attempt = {"pdf": signature(path), "docx": doc_key}
-            if not args.file and state["pending"].get(key) == attempt:
-                continue
-            try:
-                company = company_from_name(docx.name) if docx else ""
-                if not company:
-                    raise ValueError("no company in newest resume docx (%s)" % (docx.name if docx else "none found"))
-                original, reader, sig = stable_pdf(path, args.timeout, args.stable_seconds)
-                replacement, count = updated_pdf(original, reader, company)
-                handled_signature = sig[:2]
-                if replacement is not None and replacement != original and not args.dry_run:
-                    handled_signature = write_in_place(path, original, replacement, sig)
-                if count:
-                    message = "%d portfolio link%s tagged ref=%s (from %s)" % (count, "s" if count != 1 else "", company, docx.name)
-                else:
-                    message = "no portfolio links; left unchanged"
-                print(path.name + ": " + ("[dry-run] " if args.dry_run else "") + message)
-                notify(path.name + ": " + message, not args.no_notify and not args.dry_run)
-                state["handled"][key] = handled_signature
-                state["pending"].pop(key, None)
-            except Exception as exc:
-                message = str(exc)
-                print(path.name + ": " + message)
-                notify(path.name + ": " + message, not args.no_notify and not args.dry_run)
-                # Only deterministic failures are suppressed until PDF/docx changes.
-                # An unfinished export or transient IO failure always retries.
-                if message.startswith(("no company", "signed PDF", "encrypted PDF")):
-                    state["pending"][key] = attempt
-            changed = True
+        while True:
+            files = [explicit] if explicit else resume_files(downloads, ".pdf")
+            candidates = [p for p in files if str(p) not in failed_this_run and
+                          (explicit or state["handled"].get(str(p)) != signature(p))]
+            if not candidates:
+                break
+            docx = newest_docx(folders)
+            doc_key = [str(docx), signature(docx)] if docx else None
+            attempted = False
+            for path in candidates:
+                key = str(path)
+                attempt = {"pdf": signature(path), "docx": doc_key}
+                if not explicit and state["pending"].get(key) == attempt:
+                    continue
+                attempted = changed = True
+                try:
+                    company = company_from_name(docx.name) if docx else ""
+                    if not company:
+                        raise ValueError("no company in newest resume docx (%s)" % (docx.name if docx else "none found"))
+                    original, reader, sig = stable_pdf(path, args.timeout, args.stable_seconds)
+                    attempt["pdf"] = sig[:2]
+                    replacement, count = updated_pdf(original, reader, company)
+                    handled_signature = sig[:2]
+                    if replacement is not None and replacement != original and not args.dry_run:
+                        handled_signature = write_in_place(path, original, replacement, sig)
+                    if count:
+                        message = "%d portfolio link%s tagged ref=%s (from %s)" % (count, "s" if count != 1 else "", company, docx.name)
+                    else:
+                        message = "no portfolio links; left unchanged"
+                    print(path.name + ": " + ("[dry-run] " if args.dry_run else "") + message)
+                    notify(path.name + ": " + message, not args.no_notify and not args.dry_run)
+                    state["handled"][key] = handled_signature
+                    state["pending"].pop(key, None)
+                except Exception as exc:
+                    message = str(exc)
+                    print(path.name + ": " + message)
+                    notify(path.name + ": " + message, not args.no_notify and not args.dry_run)
+                    if isinstance(exc, ExportNotReady) and exc.settled_signature is not None:
+                        attempt["pdf"] = exc.settled_signature
+                        state["pending"][key] = attempt
+                    elif message.startswith(("no company", "signed PDF", "encrypted PDF")):
+                        state["pending"][key] = attempt
+                    failed_this_run.add(key)
+            if explicit or not attempted:
+                break
         if changed and not args.dry_run:
             save_state(state_path, state)
     return 0
