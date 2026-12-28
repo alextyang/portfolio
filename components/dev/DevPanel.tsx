@@ -13,11 +13,13 @@ import {
 import { createPortal } from "react-dom";
 import {
   IFRAME_TIMEOUT_MS,
+  PROBE_PROMPT_TIMEOUT_MS,
   PROBE_TIMEOUT_MS,
   RETRY_COOLDOWN_MS,
   SITE_PANEL_URL,
   TAB_STORAGE_KEY,
   parseSitePanelResponse,
+  queryLocalNetworkPermissions,
   type PanelPage,
 } from "./panelConfig";
 import { PANEL_SHADOW_CSS } from "./panelStyles";
@@ -71,24 +73,50 @@ export default function DevPanel() {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const wasOpenRef = useRef(false);
 
-  // Probe https://visits.lan/site-panel silently; retry on visible/online at most once per minute.
+  // Probe https://visits.lan/site-panel silently; extend timeout to 2 min while
+  // local-network permission is in "prompt", re-probe immediately on "granted",
+  // and otherwise retry on visible/online at most once per minute.
   useEffect(() => {
     let disposed = false;
     let loaded = false;
     let inFlight = false;
+    let pendingGrantedRetry = false;
     let lastAttemptAt = 0;
     let controller: AbortController | null = null;
     let timeoutId: number | null = null;
+    let watchingPermission = false;
+    let stopWatchingPermission: (() => void) | null = null;
+
+    const triggerGrantedProbe = () => {
+      if (disposed || loaded) return;
+      if (inFlight) {
+        pendingGrantedRetry = true;
+        return;
+      }
+      void probe();
+    };
 
     const probe = async () => {
       if (disposed || loaded || inFlight) return;
       inFlight = true;
+      pendingGrantedRetry = false;
       lastAttemptAt = Date.now();
-      controller = new AbortController();
-      const current = controller;
-      timeoutId = window.setTimeout(() => current.abort(), PROBE_TIMEOUT_MS);
 
       try {
+        const permission = await queryLocalNetworkPermissions();
+        if (disposed || loaded) return;
+
+        if (!watchingPermission) {
+          watchingPermission = true;
+          stopWatchingPermission = permission.watchGranted(triggerGrantedProbe);
+        }
+
+        const timeoutMs =
+          permission.state === "prompt" ? PROBE_PROMPT_TIMEOUT_MS : PROBE_TIMEOUT_MS;
+        controller = new AbortController();
+        const current = controller;
+        timeoutId = window.setTimeout(() => current.abort(), timeoutMs);
+
         const res = await fetch(SITE_PANEL_URL, {
           credentials: "omit",
           cache: "no-store",
@@ -99,6 +127,8 @@ export default function DevPanel() {
         const valid = parseSitePanelResponse(json);
         if (!disposed && valid.length > 0) {
           loaded = true;
+          stopWatchingPermission?.();
+          stopWatchingPermission = null;
           setActiveId(readSavedTab(valid));
           setPages(valid);
         }
@@ -109,8 +139,12 @@ export default function DevPanel() {
           window.clearTimeout(timeoutId);
           timeoutId = null;
         }
-        if (controller === current) controller = null;
+        controller = null;
         inFlight = false;
+        if (!disposed && !loaded && pendingGrantedRetry) {
+          pendingGrantedRetry = false;
+          void probe();
+        }
       }
     };
 
@@ -132,6 +166,8 @@ export default function DevPanel() {
       disposed = true;
       if (timeoutId !== null) window.clearTimeout(timeoutId);
       controller?.abort();
+      stopWatchingPermission?.();
+      stopWatchingPermission = null;
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("online", maybeRetry);
     };
@@ -219,7 +255,7 @@ export default function DevPanel() {
     const onError = () => setFrameStatus("error");
     frame.addEventListener("error", onError);
     return () => frame.removeEventListener("error", onError);
-  }, [hasOpened, reloadNonce, pages]);
+  }, [hasOpened, activeId, reloadNonce, pages]);
 
   // Mark frame as failed if it never finishes loading within the timeout.
   useEffect(() => {
@@ -386,7 +422,7 @@ export default function DevPanel() {
               aria-labelledby={activeTabDomId}
             >
               <iframe
-                key={reloadNonce}
+                key={`${activePage.id}:${reloadNonce}`}
                 ref={iframeRef}
                 className="dp-frame"
                 src={activePage.url}

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isAllowedPanelUrl, parseSitePanelResponse } from "./panelConfig.ts";
+import {
+  isAllowedPanelUrl,
+  parseSitePanelResponse,
+  queryLocalNetworkPermissions,
+} from "./panelConfig.ts";
 
 test("isAllowedPanelUrl accepts only https://visits.lan URLs", () => {
   assert.equal(isAllowedPanelUrl("https://visits.lan/"), true);
@@ -43,4 +47,49 @@ test("parseSitePanelResponse handles malformed payloads", () => {
   assert.deepEqual(parseSitePanelResponse(null), []);
   assert.deepEqual(parseSitePanelResponse({}), []);
   assert.deepEqual(parseSitePanelResponse({ pages: "nope" }), []);
+});
+
+test("queryLocalNetworkPermissions handles prompt, fallback name, unknown errors, and granted change", async () => {
+  class FakeStatus extends EventTarget {
+    state;
+    constructor(state) {
+      super();
+      this.state = state;
+    }
+  }
+
+  // Fallback to older "local-network" name when "local-network-access" throws
+  const legacyStatus = new FakeStatus("prompt");
+  const handle = await queryLocalNetworkPermissions({
+    async query({ name }) {
+      if (name === "local-network-access") throw new TypeError("unknown permission");
+      if (name === "local-network") return legacyStatus;
+      throw new TypeError("unexpected");
+    },
+  });
+  assert.equal(handle.state, "prompt");
+
+  let grantedCalls = 0;
+  const stop = handle.watchGranted(() => {
+    grantedCalls += 1;
+  });
+  legacyStatus.state = "denied";
+  legacyStatus.dispatchEvent(new Event("change"));
+  assert.equal(grantedCalls, 0);
+
+  legacyStatus.state = "granted";
+  legacyStatus.dispatchEvent(new Event("change"));
+  assert.equal(grantedCalls, 1);
+
+  stop();
+  legacyStatus.dispatchEvent(new Event("change"));
+  assert.equal(grantedCalls, 1);
+
+  // Browser throwing on all unknown names falls back to "unknown"
+  const unknown = await queryLocalNetworkPermissions({
+    async query() {
+      throw new TypeError("unsupported");
+    },
+  });
+  assert.equal(unknown.state, "unknown");
 });
