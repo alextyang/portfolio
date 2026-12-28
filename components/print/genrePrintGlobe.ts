@@ -73,6 +73,9 @@ function createPosterFrames(
     let started = false;
     let controller: GenreGlobeFrameController | null = null;
     let unsubscribe: (() => void) | undefined;
+    let trailingTimer = 0;
+    let frameVisibility: IntersectionObserver | null = null;
+    let visibilityChange: (() => void) | undefined;
     const kind = el.dataset.expPoster;
     const converted = document.createElement("canvas");
     const ctx = converted.getContext("2d", { willReadFrequently: true });
@@ -85,6 +88,12 @@ function createPosterFrames(
             if (disposed) return;
             controller = createGenreGlobeFrameController(onFrame, { tone: software ? "plate-gray" : "color" });
             controller?.attachElement(el);
+            return;
+        }
+        if (software && (kind === "campfire" || kind === "emotion")) {
+            const { createSoftwarePosterLoop } = await import("./softwarePosterLoop");
+            if (disposed) return;
+            controller = createSoftwarePosterLoop(el, kind, onFrame, onLost);
             return;
         }
         const created = kind === "emotion"
@@ -103,13 +112,31 @@ function createPosterFrames(
         let version = -1;
         let lastDraw = -Infinity;
         const wake = () => {
-            if (disposed || !el.isConnected || document.hidden) return;
+            if (disposed || !el.isConnected || document.hidden) {
+                window.clearTimeout(trailingTimer);
+                trailingTimer = 0;
+                return;
+            }
             const box = el.getBoundingClientRect();
-            if (box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth) return;
+            if (box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth) {
+                window.clearTimeout(trailingTimer);
+                trailingTimer = 0;
+                return;
+            }
             const now = performance.now();
             source.onFrameConsumed?.(now);
             const next = source.getVersion();
-            if (!next || next === version || now - lastDraw < (software ? 125 : 0)) return;
+            if (!next || next === version) return;
+            const remaining = (software ? 125 : 0) - (now - lastDraw);
+            if (remaining > 0) {
+                if (!trailingTimer) trailingTimer = window.setTimeout(() => {
+                    trailingTimer = 0;
+                    wake();
+                }, remaining);
+                return;
+            }
+            window.clearTimeout(trailingTimer);
+            trailingTimer = 0;
             if (!ctx) return;
             if (converted.width !== raw.width) converted.width = raw.width;
             if (converted.height !== raw.height) converted.height = raw.height;
@@ -119,22 +146,14 @@ function createPosterFrames(
                 ctx.fillRect(0, 0, converted.width, converted.height);
             }
             ctx.drawImage(raw, 0, 0);
-            if (kind !== "party-game" && (kind === "emotion" || software)) {
+            if (kind === "emotion") {
                 const image = ctx.getImageData(0, 0, converted.width, converted.height);
                 const data = image.data;
                 for (let i = 0; i < data.length; i += 4) {
                     const r = data[i] / 255, g = data[i + 1] / 255, b = data[i + 2] / 255;
                     const lum = .299 * r + .587 * g + .114 * b;
                     const v = 1 - Math.min(1, 2 * Math.pow(lum, .9));
-                    if (software) {
-                        // Software stills use a transparent proof, rather than the GPU's plate screen.
-                        // Campfire still/idle mean density ratio: .04648 / .04284.
-                        const alpha = kind === "emotion" ? 1 - v : Math.min(1, (1 - lum) * 1.085);
-                        data[i] = data[i + 1] = data[i + 2] = 0;
-                        data[i + 3] = Math.round(alpha * 255);
-                    } else {
-                        data[i] = data[i + 1] = data[i + 2] = Math.round(v * 255);
-                    }
+                    data[i] = data[i + 1] = data[i + 2] = Math.round(v * 255);
                 }
                 ctx.putImageData(image, 0, 0);
             }
@@ -142,6 +161,10 @@ function createPosterFrames(
             lastDraw = now;
             onFrame(converted, { version });
         };
+        visibilityChange = wake;
+        document.addEventListener("visibilitychange", visibilityChange);
+        frameVisibility = new IntersectionObserver(() => wake());
+        frameVisibility.observe(el);
         created.attachElement(el);
         unsubscribe = source.subscribeWake(wake);
     };
@@ -160,6 +183,9 @@ function createPosterFrames(
             disposed = true;
             observer?.disconnect();
             unsubscribe?.();
+            window.clearTimeout(trailingTimer);
+            frameVisibility?.disconnect();
+            if (visibilityChange) document.removeEventListener("visibilitychange", visibilityChange);
             controller?.dispose();
             converted.width = converted.height = 0;
         },

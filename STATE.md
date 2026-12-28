@@ -112,6 +112,11 @@
   and prebaked print modes no glyph canvas mounts or runs, and both posters print directly from
   `poster-keyed.png` with the `1e3f830` hover card (`hover-tile.webp`). `glyphBridge.ts`,
   `renderGlyphPosters`, `<canvas data-print-glyph>`, and `preserveDrawingBuffer: true` were removed.
+  The Genre globe and three experiment posters move in print mode through `MovingPrintPosters`.
+  Hardware print uses the live controllers; software print uses Canvas2D for the globe and the
+  game's asterisk, and lazy-loaded prebaked 3-second, 8 fps proof loops for campfire and emotion.
+  The game poster is a 2D pixel asterisk in plain and print modes. Regenerate the experiment
+  loops with `node scripts/bake-experiment-loops.mjs` on a machine with hardware WebGL.
   Interactive hover/focus/active states print on first use using the element's locked resting
   document origin (so grain never shifts) and are cached. Case screenshots (including carousel slides)
   print once from their originals via `riso.ts` (skipping `.riso-W.png` in hardware mode) into
