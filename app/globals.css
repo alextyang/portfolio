@@ -44,7 +44,7 @@ html[data-print]:not([data-bake-ink]) [data-ink="experiments"] .border-black {
 
 /* Plain mode softens the homepage poster titles and raises their
    subtitles from 60% to 85% opacity; print mode stays untouched. */
-html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"], [data-ink="campfire-caption"], [data-ink="emotion-caption"]) > h3 {
+html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"], [data-ink="campfire-caption"], [data-ink="party-game-caption"], [data-ink="emotion-caption"]) > h3 {
   --weight-heading: 450;
 }
 

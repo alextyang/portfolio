@@ -9,6 +9,30 @@ const nextConfig: NextConfig = {
         ["@/components/print/" + sheet + ".css", "./components/print/widths.css"])
     ) : {},
   },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "query", key: "dev", value: "on" }],
+        headers: [
+          {
+            key: "Set-Cookie",
+            value: "dev-panel=1; Path=/; Max-Age=34560000; Secure; SameSite=Lax",
+          },
+        ],
+      },
+      {
+        source: "/:path*",
+        has: [{ type: "query", key: "dev", value: "off" }],
+        headers: [
+          {
+            key: "Set-Cookie",
+            value: "dev-panel=; Path=/; Max-Age=0; Secure; SameSite=Lax",
+          },
+        ],
+      },
+    ];
+  },
   async redirects() {
     return [
       {

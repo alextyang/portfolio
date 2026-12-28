@@ -16,8 +16,8 @@ and SHALL send nothing when tracking is switched off on the device or the collec
 
 ### Requirement: Visit replays
 Every human visit SHALL be recorded as a replay that plays back in the dashboard and shows the page, scrolling, pointer
-and clicks in both plain and print mode. Typed text SHALL be masked. Automated visits, and visitors whose browser asks
-not to be tracked, SHALL NOT be replayed. The footer SHALL say that visits are recorded and offer to switch it off.
+and clicks in both plain and print mode. Typed text SHALL be masked. Automated visits SHALL NOT be replayed. Browser
+do-not-track signals SHALL be ignored. The footer SHALL say that visits are recorded and offer to switch it off.
 
 #### Scenario: Watching a print-mode visit
 - **WHEN** a person scrolls and clicks through alex.garden in print mode
