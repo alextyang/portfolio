@@ -1,0 +1,32 @@
+[data-dev-panel-root] {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  background: transparent;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  view-transition-name: dev-panel;
+}
+
+::view-transition-group(dev-panel) {
+  animation: none;
+  z-index: 2147483647;
+}
+
+::view-transition-old(dev-panel) {
+  display: none;
+  animation: none;
+}
+
+::view-transition-new(dev-panel) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+@media print {
+  [data-dev-panel-root] {
+    display: none !important;
+  }
+}
