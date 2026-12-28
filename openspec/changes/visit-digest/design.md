@@ -9,6 +9,8 @@
   7 days back. A visit still going on at the cut-off belongs to the next email, whole.
 - **Once only:** the window is saved in `state.json` after the mail service accepts it; the send carries an idempotency key
   made from the window's end.
+- **Quiet day:** a due window without human visits is saved as done without sending, once the database has been read
+  successfully.
 - **Mail:** Resend's HTTP API from the already verified `alexya.ng` domain. Key, sender and recipient come from
   `/etc/portfolio/secrets/visits-digest.env` (0600), never from the repository or the command line.
 - **Untrusted text:** the collector is public, so every stored value is untrusted: known paths map to known titles, everything
