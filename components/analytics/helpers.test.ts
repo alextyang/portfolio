@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // @ts-expect-error Node strip-types requires the source extension; the app uses bundler resolution.
-import { trackingOff, normalizeRef, normalizeUrl, rememberedRef, REF_LIFETIME, replayChunks, sanitizeReplay, type ReplayEvent } from "./helpers.ts";
+import { clickLabel, trackingOff, normalizeRef, normalizeUrl, rememberedRef, REF_LIFETIME, replayChunks, sanitizeReplay, type ReplayEvent } from "./helpers.ts";
 
 test("application refs are normalized and limited", () => {
     assert.equal(normalizeRef("  ACME  Corp! "), "acme-corp");
@@ -102,4 +102,46 @@ test("snapshot and mutation resource URLs remain on the captured page origin", (
     assert.deepEqual((clean.data.node as { attributes: object }).attributes, expected);
     const mutation = sanitizeReplay({ type: 3, timestamp: 2, data: { source: 0, attributes: [{ id: 1, attributes: attrs }] } }, blocked, undefined, "https://alex.garden/case/emails")!;
     assert.deepEqual((mutation.data.attributes as { attributes: object }[])[0].attributes, expected);
+});
+
+
+// A small DOM-shaped fixture keeps these checks runnable in node:test without
+// adding a DOM package. querySelector implements the helper's heading selector.
+function labelElement(tag: string, children: (string | Element)[], attrs: Record<string, string> = {}): Element {
+    const childNodes = children.map(child => typeof child === "string"
+        ? { nodeType: 3, textContent: child, childNodes: [] } : child);
+    return {
+        nodeType: 1, childNodes,
+        textContent: childNodes.map(child => child.textContent).join(""),
+        getAttribute: (name: string) => attrs[name] ?? null,
+        querySelector: () => {
+            for (const child of children) {
+                if (typeof child === "string") continue;
+                if (child.getAttribute("data-test-heading") === "yes") return child;
+                const nested = child.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]');
+                if (nested) return nested;
+            }
+            return null;
+        },
+        // Mark heading fixtures without requiring a browser's selector engine.
+        ...( /^h[1-6]$/.test(tag) || attrs.role === "heading" ? {
+            getAttribute: (name: string) => name === "data-test-heading" ? "yes" : attrs[name] ?? null,
+        } : {}),
+    } as unknown as Element;
+}
+
+test("card click label uses its heading without the description", () => {
+    const card = labelElement("a", [labelElement("h2", ["Automating Email Production"]), labelElement("p", ["Cut email production time by 75%"])]);
+    assert.equal(clickLabel(card), "Automating Email Production");
+    assert.equal(clickLabel(labelElement("a", [labelElement("div", ["Role heading"], { role: "heading" }), "Description"])), "Role heading");
+});
+test("click label separates adjacent spans and normalizes whitespace", () => {
+    assert.equal(clickLabel(labelElement("button", [labelElement("span", ["  Open"]), labelElement("span", ["resume  "])])), "Open resume");
+});
+test("click label prefers aria-label and limits normalized text to 60 characters", () => {
+    assert.equal(clickLabel(labelElement("a", [labelElement("h1", ["Heading"]), "Description"], { "aria-label": "  Read   this case  " })), "Read this case");
+    assert.equal(clickLabel(labelElement("button", [], { "aria-label": "x".repeat(70) })), "x".repeat(60));
+});
+test("plain button click label is unchanged", () => {
+    assert.equal(clickLabel(labelElement("button", ["Download resume"])), "Download resume");
 });
