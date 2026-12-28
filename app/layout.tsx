@@ -4,6 +4,7 @@ import { PRINT_ATOM_BASE } from "@/components/print/atomBase.mjs";
 import manifest from "@/components/print/atoms.json";
 import { SitePrintOverlay } from "@/components/print/PagePrintOverlay";
 import { inkTables } from "@/components/print/inkTables";
+import { Visits } from "@/components/analytics/Visits";
 import { SiteFooter } from "@/components/content/siteFooter";
 import { DevPanelGate } from "@/components/dev/DevPanelGate";
 import type { Metadata, Viewport } from "next";
@@ -159,6 +160,7 @@ export default async function RootLayout({
         <MantineProvider theme={theme}>
           {children}
           <SiteFooter />
+          <Suspense fallback={null}><Visits /></Suspense>
         </MantineProvider>
       </body>
     </html>

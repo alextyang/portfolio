@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { VisitsNotice } from "../analytics/Visits";
 import { PRINTER_DISPLAY_HEIGHT, PRINTER_DISPLAY_WIDTH } from "./printerArt";
 import { getPrintDisableReason, togglePrintMode, usePagePrintMode, usePrintDisableReason } from "../print/printMode";
 import printerOff1x from "./footer/printer-off-1x.webp";
@@ -216,6 +217,7 @@ export function SiteFooter() {
                         {disableReason ?? "Print mode needs hardware graphics"}
                     </p>
                 )}
+                <VisitsNotice />
             </div>
         </footer>
     );
