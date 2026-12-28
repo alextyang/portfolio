@@ -30,5 +30,6 @@ unsaved visits are removed whole to cap replay event bytes at 2 GiB. Saved
 visits are always retained, even above the cap. Run daily against Umami with
 `psql -v ON_ERROR_STOP=1 -f cleanup.sql`; locks briefly pause writes. Restoring
 deleted data requires the existing database backups.
+Run `run-cleanup.sh` daily on Oracle as `ubuntu` from `/etc/portfolio/visits`; it reads only `DATABASE_URL` from `visits.env` and passes the password via `PGPASSWORD`.
 
 Verify: `node --test services/visits/*.test.mjs`.
