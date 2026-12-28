@@ -10,6 +10,8 @@ export function DevPanelGate() {
     try {
       const url = new URL(location.href);
       const mode = url.searchParams.get("dev");
+      const hasCookie = /(?:^|;\s*)dev-panel=1(?:;|$)/.test(document.cookie);
+
       if (mode === "on" || mode === "off") {
         try {
           if (mode === "on") {
@@ -24,8 +26,22 @@ export function DevPanelGate() {
         }
         url.searchParams.delete("dev");
         history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+        enrolled = mode === "on";
+      } else {
+        if (mode === null && hasCookie) {
+          try {
+            if (localStorage.getItem("dev-panel") !== "1") localStorage.setItem("dev-panel", "1");
+            if (localStorage.getItem("visits-off") !== "1") localStorage.setItem("visits-off", "1");
+          } catch {
+            // Ignore storage failures; cookie still enrolls the panel.
+          }
+        }
+        try {
+          enrolled = hasCookie || localStorage.getItem("dev-panel") === "1";
+        } catch {
+          enrolled = hasCookie;
+        }
       }
-      enrolled = localStorage.getItem("dev-panel") === "1";
     } catch {
       // Ignore storage or history errors.
     }
