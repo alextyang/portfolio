@@ -1,7 +1,7 @@
 import { MediaColour } from "./mediaColour";
 import { PageMirror } from "./pageMirror";
 import { mirrorAtom } from "./atomPrinter";
-import { createHardwareGenrePrintGlobe, type GenrePrintGlobeHandle } from "./genrePrintGlobe";
+import { createHardwareGenrePrintGlobe, MovingPrintPosters } from "./genrePrintGlobe";
 import { afterImageReady, autoTagLiveInk, encodeCanvas, LiveExtras, revokeIfBlob, snapDoc } from "./liveExtras";
 import { intersect, pad, place, RASTER, type Stats } from "./printBands";
 import type { MediaBox } from "./printGL";
@@ -149,7 +149,7 @@ export class PrintLayers {
     private readonly resizeObserver: ResizeObserver;
     private readonly visibility: IntersectionObserver;
     private readonly extras: LiveExtras;
-    private genreGlobe: GenrePrintGlobeHandle | null = null;
+    private genreGlobe: MovingPrintPosters | null = null;
     private readonly initialWaiting = new Set<HTMLElement>();
     private readonly initialTargets = new Set<HTMLElement>();
     private readonly readyListeners = new Set<() => void>();
@@ -731,21 +731,7 @@ export class PrintLayers {
     }
 
     private syncGenreGlobe() {
-        const el = document.querySelector<HTMLElement>('[data-ink="genre-poster"]');
-        const canvas = el && !this.host.contains(el)
-            ? el.querySelector<HTMLCanvasElement>("[data-genre-print-canvas]")
-            : null;
-        if (!el || !canvas) {
-            this.genreGlobe?.dispose();
-            this.genreGlobe = null;
-            return;
-        }
-        if (this.genreGlobe?.owns(el, canvas)) {
-            this.genreGlobe.sync();
-            return;
-        }
-        this.genreGlobe?.dispose();
-        this.genreGlobe = createHardwareGenrePrintGlobe(
+        if (!this.genreGlobe) this.genreGlobe = new MovingPrintPosters(this.host, (el, canvas) => createHardwareGenrePrintGlobe(
             this.gpu,
             el,
             canvas,
@@ -784,7 +770,8 @@ export class PrintLayers {
                 this.notifyReady();
             },
             (posterEl) => this.inkEntries.get(posterEl)?.origin ?? null,
-        );
+        ));
+        this.genreGlobe.sync();
     }
 
     private isPrintable(el: HTMLElement, box: DOMRect) {

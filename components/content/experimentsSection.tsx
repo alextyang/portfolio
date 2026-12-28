@@ -2,6 +2,7 @@
 
 import Image, { type StaticImageData } from "next/image";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { printModeKind, usePagePrintRenderer } from "../print/printMode";
 import campfireDarkPoster from "./campfire-dark-poster.png";
 import campfirePoster from "./campfire-poster.png";
 import campfirePrintPoster from "./campfire-print-poster.png";
@@ -18,6 +19,7 @@ type ExperimentKind = "campfire" | "party-game" | "emotion";
 type ExperimentItem = {
     id: ExperimentKind;
     title: string;
+    subtitle: string;
     href: string;
     glyphPoster: StaticImageData;
     darkPoster: StaticImageData;
@@ -28,6 +30,7 @@ const EXPERIMENTS: readonly ExperimentItem[] = [
     {
         id: "campfire",
         title: "Internet Campfire",
+        subtitle: "Endless Reddit stories by the fire, to read yourself or have read aloud.",
         href: "https://reddit.alex.garden/",
         glyphPoster: campfirePoster,
         darkPoster: campfireDarkPoster,
@@ -35,7 +38,8 @@ const EXPERIMENTS: readonly ExperimentItem[] = [
     },
     {
         id: "party-game",
-        title: "Reddit Controversy Party Game",
+        title: "Reddit Party Game",
+        subtitle: "Read Reddit’s most controversial stories, then guess how the commenters voted. Play solo or with friends.",
         href: "https://aita.win/",
         glyphPoster: partyGamePoster,
         darkPoster: partyGameDarkPoster,
@@ -44,6 +48,7 @@ const EXPERIMENTS: readonly ExperimentItem[] = [
     {
         id: "emotion",
         title: "Generative Abstract Emotive UI",
+        subtitle: "Listens as you talk and reflects the emotions back as abstract, moving light.",
         href: "https://emotion.alex.garden/",
         glyphPoster: emotionGlyphPoster,
         darkPoster: emotionPoster,
@@ -57,6 +62,10 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
     const [isViewportCentered, setIsViewportCentered] = useState(false);
     const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
     const posterGlyphRegistry = usePosterGlyphRegistry();
+    const printRenderer = usePagePrintRenderer();
+    const printMode = !prefersReducedMotion && process.env.NEXT_PUBLIC_BAKE_PRINT !== "1" &&
+        printModeKind() !== "proof" && (printRenderer === "hardware" || printRenderer === "software")
+        ? printRenderer : null;
     const glyphActive = !!posterGlyphRegistry?.active;
     const glyphReady = usePosterGlyphReady(item.id) && glyphActive;
     const isHovered = glyphActive && (isPointerHovered || isFocusHovered || isViewportCentered);
@@ -117,13 +126,13 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
         };
 
         if (item.id === "campfire" || item.id === "party-game") {
-            import("./campfireShader")
-                .then(({ createCampfireController }) => {
+            Promise.all([import("./campfireShader"), import("three")])
+                .then(([{ createCampfireController }, three]) => {
                     if (cancelled || disposed) return;
                     const created = createCampfireController(
                         item.id === "party-game"
-                            ? { palette: "dusk", startOffsetSec: 8, videoId: item.id, onContextLost: fallbackToStatic }
-                            : { onContextLost: fallbackToStatic },
+                            ? { three, palette: "dusk", startOffsetSec: 8, videoId: item.id, onContextLost: fallbackToStatic }
+                            : { three, onContextLost: fallbackToStatic },
                     );
                     if (!created) return;
                     created.attachElement(posterRef.current);
@@ -145,10 +154,10 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
                     // Keep static shader-rendered campfire light/dark PNG fallback.
                 });
         } else {
-            import("./emotionShader")
-                .then(({ createEmotionController }) => {
+            Promise.all([import("./emotionShader"), import("three")])
+                .then(([{ createEmotionController }, three]) => {
                     if (cancelled || disposed) return;
-                    const created = createEmotionController({ onContextLost: fallbackToStatic });
+                    const created = createEmotionController({ three, onContextLost: fallbackToStatic });
                     if (!created) return;
                     created.attachElement(posterRef.current);
                     posterGlyphRegistry.updatePosterState(item.id, {
@@ -292,9 +301,15 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
                         className={`block h-full w-full ${glyphReady ? "opacity-0" : ""}`}
                     />
                 </div>
+                {printMode && (
+                    <div data-genre-print-mode={printMode} aria-hidden="true" className="genre-print-layer">
+                        <canvas data-genre-print-canvas="" />
+                    </div>
+                )}
             </div>
             <div data-ink={`${item.id}-caption`} className="relative z-[2]">
                 <h3 className="mt-0! [html[data-print]_&]:mt-8!">{item.title}</h3>
+                <p className="opacity-60 sans small mt-1! mb-1!">{item.subtitle}</p>
             </div>
         </a>
     );

@@ -20,6 +20,146 @@ export type GenrePrintGlobeHandle = {
     dispose: () => void;
 };
 
+// One registry for the globe and experiment posters, including every still-render guard.
+export class MovingPrintPosters {
+    private handles = new Map<HTMLElement, GenrePrintGlobeHandle>();
+
+    constructor(
+        private host: HTMLElement,
+        private create: (el: HTMLElement, canvas: HTMLCanvasElement) => GenrePrintGlobeHandle,
+    ) {}
+
+    isReady(el: HTMLElement) { return this.handles.get(el)?.isReady(el) ?? false; }
+
+    sync() {
+        const live = new Set<HTMLElement>();
+        for (const canvas of document.querySelectorAll<HTMLCanvasElement>("[data-genre-print-canvas]")) {
+            const el = canvas.closest<HTMLElement>("[data-print-poster]");
+            if (!el || this.host.contains(el)) continue;
+            live.add(el);
+            let handle = this.handles.get(el);
+            if (handle && !handle.owns(el, canvas)) {
+                handle.dispose();
+                handle = undefined;
+            }
+            if (!handle) {
+                handle = this.create(el, canvas);
+                this.handles.set(el, handle);
+            }
+            handle.sync();
+        }
+        for (const [el, handle] of this.handles) {
+            if (live.has(el)) continue;
+            handle.dispose();
+            this.handles.delete(el);
+        }
+    }
+
+    dispose() {
+        for (const handle of this.handles.values()) handle.dispose();
+        this.handles.clear();
+    }
+}
+
+// The existing video controllers own visibility, autoplay retry, frame pacing and GL cleanup.
+// Subscribe without THREE textures; print only needs their plain canvas output.
+function createPosterFrames(
+    el: HTMLElement,
+    software: boolean,
+    onFrame: (canvas: HTMLCanvasElement, meta: { version: number }) => void,
+    onLost: () => void,
+): GenreGlobeFrameController {
+    let disposed = false;
+    let started = false;
+    let controller: GenreGlobeFrameController | null = null;
+    let unsubscribe: (() => void) | undefined;
+    const kind = el.dataset.expPoster;
+    const converted = document.createElement("canvas");
+    const ctx = converted.getContext("2d", { willReadFrequently: true });
+
+    const start = async () => {
+        if (started || disposed || (kind && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+        started = true;
+        if (!kind) {
+            const { createGenreGlobeFrameController } = await import("../content/genreGlobe");
+            if (disposed) return;
+            controller = createGenreGlobeFrameController(onFrame, { tone: software ? "plate-gray" : "color" });
+            controller?.attachElement(el);
+            return;
+        }
+        const created = kind === "emotion"
+            ? (await import("../content/emotionShader")).createEmotionController({ onContextLost: onLost })
+            : (await import("../content/campfireShader")).createCampfireController({
+                palette: kind === "party-game" ? "dusk" : "ember",
+                startOffsetSec: kind === "party-game" ? 8 : 0,
+                videoId: kind,
+                onContextLost: onLost,
+            });
+        if (!created) return;
+        if (disposed) { created.dispose(); return; }
+        controller = created;
+        const source = "lightSource" in created ? created.lightSource : created.darkSource;
+        const raw = created.frameCanvas;
+        // Emotion's transparent print still is a denser monochrome plate than its idle glyph.
+        // Fit to the original dark/print PNG pair: alpha ~= 2 * luminance^0.9 (RMS 4/255).
+        // Read the dark canvas for that conversion, keeping black outside the orb bare paper.
+        let version = -1;
+        let lastDraw = -Infinity;
+        const wake = () => {
+            if (disposed || !el.isConnected || document.hidden) return;
+            const box = el.getBoundingClientRect();
+            if (box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth) return;
+            const now = performance.now();
+            source.onFrameConsumed?.(now);
+            const next = source.getVersion();
+            if (!next || next === version || now - lastDraw < (software ? 125 : 0)) return;
+            if (!ctx) return;
+            if (converted.width !== raw.width) converted.width = raw.width;
+            if (converted.height !== raw.height) converted.height = raw.height;
+            ctx.drawImage(raw, 0, 0);
+            if (kind === "emotion" || software) {
+                const image = ctx.getImageData(0, 0, converted.width, converted.height);
+                const data = image.data;
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i] / 255, g = data[i + 1] / 255, b = data[i + 2] / 255;
+                    const lum = .299 * r + .587 * g + .114 * b;
+                    let v = 1 - Math.min(1, 2 * Math.pow(lum, .9));
+                    if (kind !== "emotion") {
+                        const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+                        v = Math.pow(Math.pow(lum, 1 / 1.15) * (1 - .5 * chroma), 1.15);
+                    }
+                    data[i] = data[i + 1] = data[i + 2] = Math.round(v * 255);
+                }
+                ctx.putImageData(image, 0, 0);
+            }
+            version = next;
+            lastDraw = now;
+            onFrame(converted, { version });
+        };
+        created.attachElement(el);
+        unsubscribe = source.subscribeWake(wake);
+    };
+    // Leave the globe's eager initialization unchanged; experiments start only near the viewport.
+    const observer = kind ? new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+            observer?.disconnect();
+            void start().catch(onLost);
+        }
+    }, { rootMargin: "160px" }) : null;
+    if (observer) observer.observe(el);
+    else void start().catch(onLost);
+    return {
+        attachElement: () => {},
+        dispose: () => {
+            disposed = true;
+            observer?.disconnect();
+            unsubscribe?.();
+            controller?.dispose();
+            converted.width = converted.height = 0;
+        },
+    };
+}
+
 type Origin = { x: number; y: number };
 
 function docOriginOf(box: DOMRect): Origin {
@@ -60,11 +200,14 @@ export function createHardwareGenrePrintGlobe(
     let width = 0;
     let height = 0;
     let uploadKey = "";
+    const slot = el.dataset.expPoster ? `experiment-${el.dataset.expPoster}` : "genre-globe";
 
     const drawFrame = (source: HTMLCanvasElement, version: number, force = false) => {
         if (disposed || !el.isConnected || !canvas.isConnected) return false;
         const box = el.getBoundingClientRect();
         if (box.width <= 0 || box.height <= 0) return false;
+        if (el.dataset.expPoster && (box.bottom <= 0 || box.top >= innerHeight ||
+            box.right <= 0 || box.left >= innerWidth)) return false;
 
         // Avoid competing with View Transition snapshot preparation; resumeAfterTransition() calls sync().
         if (document.documentElement.hasAttribute("data-vt-preparing")) return false;
@@ -88,7 +231,7 @@ export function createHardwareGenrePrintGlobe(
 
         const outRect = new DOMRect(origin.x, origin.y, outW / RASTER, outH / RASTER);
         const posterRect = new DOMRect(origin.x + GUTTER, origin.y + GUTTER, width, height);
-        const nextUploadKey = `genre-globe:${version}`;
+        const nextUploadKey = `${slot}:${version}`;
         const ok = gpu.draw(
             {
                 rect: outRect,
@@ -96,7 +239,7 @@ export function createHardwareGenrePrintGlobe(
                 layers: [{
                     rect: posterRect,
                     source,
-                    slot: "genre-globe",
+                    slot,
                     uploadKey: nextUploadKey,
                 }],
                 atom: true,
@@ -118,25 +261,18 @@ export function createHardwareGenrePrintGlobe(
         return true;
     };
 
-    void import("../content/genreGlobe")
-        .then(({ createGenreGlobeFrameController }) => {
-            if (disposed || !el.isConnected || !canvas.isConnected) return;
-            const created = createGenreGlobeFrameController(
-                (frameCanvas, meta) => {
-                    if (disposed) return;
-                    latestFrame = frameCanvas;
-                    latestVersion = meta.version;
-                    drawFrame(frameCanvas, meta.version, false);
-                },
-                { tone: "color" },
-            );
-            if (!created) return;
-            controller = created;
-            controller.attachElement(el);
-        })
-        .catch(() => {
-            // Retain static print fallback if the globe module fails to load.
-        });
+    controller = createPosterFrames(el, false, (frameCanvas, meta) => {
+        if (disposed) return;
+        latestFrame = frameCanvas;
+        latestVersion = meta.version;
+        drawFrame(frameCanvas, meta.version, false);
+    }, () => {
+        ready = false;
+        latestFrame = null;
+        delete el.dataset.genrePrintReady;
+        delete el.dataset.inkReady;
+        delete el.dataset.inkCanvas;
+    });
 
     return {
         owns: (targetEl, targetCanvas) => targetEl === el && targetCanvas === canvas,
@@ -147,7 +283,7 @@ export function createHardwareGenrePrintGlobe(
             if (box.width <= 0 || box.height <= 0) return;
             const nextOrigin = docOriginOf(box);
             if (!ready || !sameGeometry(origin, width, height, nextOrigin, box.width, box.height) ||
-                uploadKey !== `genre-globe:${latestVersion}`) {
+                uploadKey !== `${slot}:${latestVersion}`) {
                 drawFrame(latestFrame, latestVersion, true);
             }
         },
@@ -318,10 +454,13 @@ export function createSoftwareGenrePrintGlobe(
         if (disposed || !ctx || !workCtx || !tiles || !el.isConnected || !canvas.isConnected) return false;
         const box = el.getBoundingClientRect();
         if (box.width <= 0 || box.height <= 0) return false;
+        if (el.dataset.expPoster && (box.bottom <= 0 || box.top >= innerHeight ||
+            box.right <= 0 || box.left >= innerWidth)) return false;
 
+        if (el.dataset.expPoster && document.documentElement.hasAttribute("data-vt-preparing")) return false;
         const nextOrigin = docOriginOf(box);
         const moved = !sameGeometry(origin, width, height, nextOrigin, box.width, box.height);
-        const fullPass = !hasFullStatic || moved || force || !ready;
+        const fullPass = !!el.dataset.expPoster || !hasFullStatic || moved || force || !ready;
         if (fullPass) {
             origin = nextOrigin;
             width = box.width;
@@ -367,25 +506,19 @@ export function createSoftwareGenrePrintGlobe(
     };
 
     if (ctx && workCtx) {
-        void Promise.all([import("../content/genreGlobe"), loadSoftwareTiles()])
-            .then(([{ createGenreGlobeFrameController }, loadedTiles]) => {
-                if (disposed || !loadedTiles || !el.isConnected || !canvas.isConnected) return;
-                tiles = loadedTiles;
-                const created = createGenreGlobeFrameController(
-                    (frameCanvas) => {
-                        if (disposed) return;
-                        latestFrame = frameCanvas;
-                        drawFrame(frameCanvas, false);
-                    },
-                    { tone: "plate-gray" },
-                );
-                if (!created) return;
-                controller = created;
-                controller.attachElement(el);
-            })
-            .catch(() => {
-                // Retain static print fallback if the globe module or tiles fail to load.
+        void loadSoftwareTiles().then(loadedTiles => {
+            if (disposed || !loadedTiles || !el.isConnected || !canvas.isConnected) return;
+            tiles = loadedTiles;
+            controller = createPosterFrames(el, true, frameCanvas => {
+                if (disposed) return;
+                latestFrame = frameCanvas;
+                drawFrame(frameCanvas, false);
+            }, () => {
+                ready = false;
+                latestFrame = null;
+                delete el.dataset.genrePrintReady;
             });
+        }).catch(() => { /* Retain the static print fallback. */ });
     }
 
     return {

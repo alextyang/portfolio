@@ -145,3 +145,24 @@ test("click label prefers aria-label and limits normalized text to 60 characters
 test("plain button click label is unchanged", () => {
     assert.equal(clickLabel(labelElement("button", ["Download resume"])), "Download resume");
 });
+
+// Experiment canvases share the globe's recording exclusion and readiness attributes.
+test("moving experiment print layers leave the still poster in replays", () => {
+    for (const kind of ["campfire", "party-game", "emotion"]) {
+        const blocked = new Set<number>();
+        const clean = sanitizeReplay({ type: 2, timestamp: 1, data: { node: {
+            id: 1, type: 2, tagName: "div", attributes: {
+                "data-ink": `${kind}-poster`, "data-genre-print-ready": "software",
+            }, childNodes: [
+                { id: 2, type: 2, tagName: "img", attributes: { src: `/${kind}-print-poster.png` } },
+                { id: 3, type: 2, tagName: "div", attributes: { class: "genre-print-layer", "data-genre-print-mode": "software" },
+                    childNodes: [{ id: 4, type: 2, tagName: "canvas", attributes: { "data-genre-print-canvas": "" } }] },
+            ],
+        } } }, blocked)!;
+        const node = clean.data.node as { attributes: Record<string, unknown>; childNodes: { id: number }[] };
+        assert.deepEqual(node.attributes, { "data-ink": `${kind}-poster` });
+        assert.deepEqual(node.childNodes.map(child => child.id), [2]);
+        assert.ok(blocked.has(3));
+        assert.ok(blocked.has(4));
+    }
+});

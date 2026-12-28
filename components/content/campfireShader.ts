@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import type * as THREE from "three";
 import type { PosterGlyphTextureSource } from "./posterGlyphCanvasHost";
 
 // Adapted directly from Random Reddit Stories Campfire (bf9be83: fire-shader.js & Campfire.js)
@@ -233,6 +233,7 @@ function createSquareLayout(size: number) {
 export type CampfirePalette = "ember" | "dusk";
 
 export type CampfireControllerOptions = {
+    three?: typeof THREE;
     palette?: CampfirePalette;
     startOffsetSec?: number;
     videoId?: string;
@@ -241,6 +242,7 @@ export type CampfireControllerOptions = {
 
 export type CampfireController = {
     lightSource: PosterGlyphTextureSource;
+    frameCanvas: HTMLCanvasElement;
     darkSource: PosterGlyphTextureSource;
     attachElement: (el: Element | null) => void;
     dispose: () => void;
@@ -359,13 +361,15 @@ export function createCampfireController(options?: CampfireControllerOptions): C
     const layout = createSquareLayout(CANVAS_SIZE);
 
     const makeCanvasTexture = (canvas: HTMLCanvasElement) => {
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.minFilter = THREE.LinearFilter;
-        tex.magFilter = THREE.LinearFilter;
+        const three = options?.three;
+        if (!three) return null;
+        const tex = new three.CanvasTexture(canvas);
+        tex.colorSpace = three.SRGBColorSpace;
+        tex.minFilter = three.LinearFilter;
+        tex.magFilter = three.LinearFilter;
         tex.generateMipmaps = false;
-        tex.wrapS = THREE.ClampToEdgeWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.wrapS = three.ClampToEdgeWrapping;
+        tex.wrapT = three.ClampToEdgeWrapping;
         return tex;
     };
 
@@ -497,8 +501,8 @@ export function createCampfireController(options?: CampfireControllerOptions): C
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         lightCtx.drawImage(glCanvas, 0, 0);
 
-        darkTex.needsUpdate = true;
-        lightTex.needsUpdate = true;
+        if (darkTex) darkTex.needsUpdate = true;
+        if (lightTex) lightTex.needsUpdate = true;
         hasFirstFrame = true;
         version += 1;
         lastDrawMs = performance.now();
@@ -659,8 +663,8 @@ export function createCampfireController(options?: CampfireControllerOptions): C
         video.removeAttribute("src");
         video.load();
         video.remove();
-        lightTex.dispose();
-        darkTex.dispose();
+        lightTex?.dispose();
+        darkTex?.dispose();
         if (!lost) {
             gl.deleteTexture(videoTex);
             gl.deleteTexture(grainTex);
@@ -702,14 +706,15 @@ export function createCampfireController(options?: CampfireControllerOptions): C
     reducedMotionQuery.addEventListener("change", handleReducedMotionChange);
     glCanvas.addEventListener("webglcontextlost", handleContextLost);
 
-    const makeSource = (getTex: () => THREE.CanvasTexture): PosterGlyphTextureSource => ({
+    const makeSource = (getTex: () => THREE.CanvasTexture | null): PosterGlyphTextureSource => ({
         getTexture: () => (disposed || lost || !hasFirstFrame ? null : getTex()),
         getVersion: () => version,
         subscribeWake: (wake: () => void) => {
             if (disposed || lost) return () => {};
             wakeListeners.add(wake);
             if (hasFirstFrame) {
-                getTex().needsUpdate = true;
+                const tex = getTex();
+                if (tex) tex.needsUpdate = true;
                 wake();
             }
             syncPlayback();
@@ -740,7 +745,7 @@ export function createCampfireController(options?: CampfireControllerOptions): C
                 if (!entry) return;
                 isElementVisible = entry.isIntersecting;
                 syncPlayback();
-            }, { rootMargin: "80px" });
+            }, { rootMargin: options?.three ? "80px" : "0px" });
             intersectionObserver.observe(el);
         } else {
             isElementVisible = true;
@@ -749,6 +754,7 @@ export function createCampfireController(options?: CampfireControllerOptions): C
     };
 
     return {
+        frameCanvas: lightCanvas,
         lightSource: makeSource(() => lightTex),
         darkSource: makeSource(() => darkTex),
         attachElement,

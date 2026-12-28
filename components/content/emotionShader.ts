@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import type * as THREE from "three";
 import type { PosterGlyphTextureSource } from "./posterGlyphCanvasHost";
 
 // Adapted directly from emotion-visualizer's deployed look.js and emotion.html:
@@ -240,12 +240,13 @@ function deleteTargets(gl: WebGL2RenderingContext, targets: Array<GLTarget | nul
 
 export type EmotionController = {
     glyphSource: PosterGlyphTextureSource;
+    frameCanvas: HTMLCanvasElement;
     darkSource: PosterGlyphTextureSource;
     attachElement: (el: Element | null) => void;
     dispose: () => void;
 };
 
-export function createEmotionController(options?: { onContextLost?: () => void }): EmotionController | null {
+export function createEmotionController(options?: { three?: typeof THREE; onContextLost?: () => void }): EmotionController | null {
     if (typeof document === "undefined" || typeof window === "undefined") return null;
 
     const glCanvas = document.createElement("canvas");
@@ -352,13 +353,15 @@ export function createEmotionController(options?: { onContextLost?: () => void }
     };
 
     const makeCanvasTexture = (canvas: HTMLCanvasElement) => {
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.minFilter = THREE.LinearFilter;
-        tex.magFilter = THREE.LinearFilter;
+        const three = options?.three;
+        if (!three) return null;
+        const tex = new three.CanvasTexture(canvas);
+        tex.colorSpace = three.SRGBColorSpace;
+        tex.minFilter = three.LinearFilter;
+        tex.magFilter = three.LinearFilter;
         tex.generateMipmaps = false;
-        tex.wrapS = THREE.ClampToEdgeWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.wrapS = three.ClampToEdgeWrapping;
+        tex.wrapT = three.ClampToEdgeWrapping;
         return tex;
     };
 
@@ -494,8 +497,8 @@ export function createEmotionController(options?: { onContextLost?: () => void }
         runPass(programs.glyphMap!, null, {}, { S: targets.finalOut.texture });
         glyphCtx.drawImage(glCanvas, 0, 0);
 
-        darkTex.needsUpdate = true;
-        glyphTex.needsUpdate = true;
+        if (darkTex) darkTex.needsUpdate = true;
+        if (glyphTex) glyphTex.needsUpdate = true;
         hasFirstFrame = true;
         version += 1;
         lastDrawMs = now;
@@ -651,8 +654,8 @@ export function createEmotionController(options?: { onContextLost?: () => void }
         video.removeAttribute("src");
         video.load();
         video.remove();
-        darkTex.dispose();
-        glyphTex.dispose();
+        darkTex?.dispose();
+        glyphTex?.dispose();
         if (!lost) {
             Object.values(programs).forEach((p) => { if (p) gl.deleteProgram(p.program); });
             deleteTargets(gl, Object.values(targets));
@@ -690,14 +693,15 @@ export function createEmotionController(options?: { onContextLost?: () => void }
     reducedMotionQuery.addEventListener("change", handleReducedMotionChange);
     glCanvas.addEventListener("webglcontextlost", handleContextLost);
 
-    const makeSource = (getTex: () => THREE.CanvasTexture): PosterGlyphTextureSource => ({
+    const makeSource = (getTex: () => THREE.CanvasTexture | null): PosterGlyphTextureSource => ({
         getTexture: () => (disposed || lost || !hasFirstFrame ? null : getTex()),
         getVersion: () => version,
         subscribeWake: (wake: () => void) => {
             if (disposed || lost) return () => {};
             wakeListeners.add(wake);
             if (hasFirstFrame) {
-                getTex().needsUpdate = true;
+                const tex = getTex();
+                if (tex) tex.needsUpdate = true;
                 wake();
             }
             syncPlayback();
@@ -728,7 +732,7 @@ export function createEmotionController(options?: { onContextLost?: () => void }
                 if (!entry) return;
                 isElementVisible = entry.isIntersecting;
                 syncPlayback();
-            }, { rootMargin: "80px" });
+            }, { rootMargin: options?.three ? "80px" : "0px" });
             intersectionObserver.observe(el);
         } else {
             isElementVisible = true;
@@ -737,6 +741,7 @@ export function createEmotionController(options?: { onContextLost?: () => void }
     };
 
     return {
+        frameCanvas: darkCanvas,
         glyphSource: makeSource(() => glyphTex),
         darkSource: makeSource(() => darkTex),
         attachElement,

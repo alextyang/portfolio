@@ -394,7 +394,7 @@ html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"]:not([data-ink-re
   background: var(--print-paper) var(--media-paper) 0 0 / 256px 256px;
 }
 
-/* Live rotating Genre Project poster canvas (hardware & zero-WebGL software). */
+/* Live moving poster canvases (hardware & software), omitted from session replays. */
 .genre-print-layer {
   display: none;
   position: absolute;
@@ -415,27 +415,27 @@ html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"]:not([data-ink-re
   width: 100%;
   height: 100%;
 }
-html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"][data-genre-print-ready] > .genre-print-layer {
+html[data-print]:not([data-bake-ink]) [data-print-poster][data-genre-print-ready] > .genre-print-layer {
   display: block;
 }
-html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"][data-genre-print-ready] {
+html[data-print]:not([data-bake-ink]) [data-print-poster][data-genre-print-ready] {
   background: none;
 }
-html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"][data-genre-print-ready]::before {
+html[data-print]:not([data-bake-ink]) [data-print-poster][data-genre-print-ready]::before {
   content: none;
   background: none;
 }
-html[data-print]:not([data-bake-ink]) [data-ink="genre-poster"][data-genre-print-ready] img {
+html[data-print]:not([data-bake-ink]) [data-print-poster][data-genre-print-ready] img {
   opacity: 0 !important;
   transition: none !important;
 }
 
 html[data-print]:not([data-bake-ink]) [data-ink="centre"] .border-black { border-color: var(--proof) }
-/* Keep the three homepage poster subtitles at full ink darkness in print only;
+/* Keep homepage poster subtitles at full ink darkness in print only;
    plain mode raises them to 85% opacity in app/globals.css. Non-!important
    color lets [data-ink-ready] hide the DOM text so settled baked or live ink
    never overlays a duplicate. */
-html[data-print] [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"]) > p {
+html[data-print] [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"], [data-ink="campfire-caption"], [data-ink="party-game-caption"], [data-ink="emotion-caption"]) > p {
   opacity: 1;
   color: var(--text-copy);
 }

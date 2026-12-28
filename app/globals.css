@@ -85,7 +85,7 @@ html:not([data-print]) a:is(:hover, :focus-visible) > [data-exp-poster]:not([dat
   }
 }
 
-html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"]) > p {
+html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"], [data-ink="campfire-caption"], [data-ink="party-game-caption"], [data-ink="emotion-caption"]) > p {
   opacity: 0.85;
 }
 
