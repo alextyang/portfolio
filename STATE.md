@@ -16,6 +16,9 @@
   retry in order after 12 seconds, twice at most; buffers stay bounded. Replay pauses
   after 60 seconds without input and stops at 30 minutes per load. The footer explains recording
   and provides “Don’t record mine” / “Undo”; opting out discards held data immediately.
+- **Daily visits email:** `services/visits/digest.py` runs on Oracle from `/etc/portfolio/visits/` (schedule entry
+  `portfolio-visits-digest`, checked every 15 minutes). After 21:00 Pacific it sends one letter with the stories of the
+  human visits through the assistant hub (`ops personal self-email`); days without human visits send nothing.
 - **Resume ref tagger:** the MacBook service `com.alexyang.portfolio.resume-ref` (source
   `scripts/resume-ref/`) watches Downloads and adds `?ref=COMPANY` to portfolio links in newly
   exported resume PDFs, using the company in the most recently edited resume docx in Downloads or
