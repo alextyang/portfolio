@@ -49,6 +49,11 @@ async function fixture(t) {
     res.setHeader('x-frame-options', 'SAMEORIGIN');
     res.setHeader('content-security-policy', "default-src 'self'; script-src 'self' 'unsafe-eval'; connect-src 'self' https:; frame-src 'self' http: https:; frame-ancestors 'none'");
     res.setHeader('content-type', 'application/json');
+    res.setHeader('referrer-policy', 'unsafe-url');
+    if (req.url === '/dashboard') {
+      res.setHeader('content-type', 'text/html');
+      return res.end('<html><body>Replay dashboard</body></html>');
+    }
     if (req.url === '/api/auth/login') {
       state.logins++;
       assert.deepEqual(JSON.parse(body), { username: 'viewer', password: 'test-only-password' });
@@ -366,4 +371,48 @@ test('retains caching for GET hashed assets only', async t => {
   assert.match(head.headers.vary, /Origin/);
   const api = await request(base, '/api/data', { headers: same });
   assert.equal(api.headers['cache-control'], 'no-store');
+});
+
+test('overrides upstream referrer policy on pages and sets it on gateway replies', async t => {
+  const { base, upstream } = await fixture(t);
+  const page = await request(base, '/dashboard');
+  assert.equal(page.status, 200);
+  assert.match(page.headers['content-type'], /text\/html/);
+  assert.equal(page.headers['referrer-policy'], 'no-referrer');
+  for (const [path, options, status] of [
+    ['/', {}, 302],
+    ['/%ZZ', {}, 400],
+    ['/api/data', { method: 'POST' }, 403],
+    ['/api/send', {}, 404],
+    ['/site-panel', { headers: { origin: 'https://alexya.ng' } }, 200],
+    ['/site-panel', { method: 'OPTIONS', headers: { origin: 'https://alexya.ng' } }, 204],
+  ]) {
+    const result = await request(base, path, options);
+    assert.equal(result.status, status);
+    assert.equal(result.headers['referrer-policy'], 'no-referrer');
+  }
+  upstream.closeAllConnections();
+  await new Promise(resolve => upstream.close(resolve));
+  const failed = await request(base, '/dashboard');
+  assert.equal(failed.status, 502);
+  assert.equal(failed.headers['referrer-policy'], 'no-referrer');
+});
+
+test('signs same-origin POST without Referer using Fetch Metadata and Origin', async t => {
+  const { base, state } = await fixture(t);
+  for (const headers of [same, { 'sec-fetch-site': 'same-origin' }]) {
+    assert.equal(headers.referer, undefined);
+    const result = await request(base, '/api/auth/verify', { method: 'POST', headers, body: '{}' });
+    assert.equal(result.status, 200);
+    assert.equal(state.requests.at(-1).headers.referer, undefined);
+    assert.equal(state.requests.at(-1).headers.authorization, `Bearer ${secret}1`);
+  }
+  for (const headers of [
+    { ...same, origin: 'https://foreign.example' },
+    { ...same, 'sec-fetch-site': 'cross-site' },
+    { origin: 'https://visits.lan' },
+  ]) {
+    assert.equal((await request(base, '/api/auth/verify', { method: 'POST', headers })).status, 403);
+  }
+  assert.equal(state.logins, 1);
 });

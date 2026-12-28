@@ -12,7 +12,7 @@ issuance, and allows embedding by the four portfolio origins. Signed bodies
 are buffered up to 1 MiB (413 above it) and retried once after a 401. Responses
 and unsigned requests stream. Hashed Next.js assets retain upstream caching;
 everything else uses `no-store`. Only `/site-panel` permits cross-origin reads.
-`gateway.test.mjs` tests these boundaries against a loopback fake upstream.
+`gateway.test.mjs` tests these boundaries against a loopback fake upstream. All gateway responses use `Referrer-Policy: no-referrer` so replay images can load through Cloudflare hotlink protection; signing checks use only `Sec-Fetch-Site` and `Origin`.
 
 Deploy a gateway code change by replacing `/etc/portfolio/visits/gateway.mjs`
 **in place** (preserve the bind-mounted inode), then, on Oracle as `ubuntu`, run
