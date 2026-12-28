@@ -35,6 +35,6 @@ and opens a page of content with a separate .lan webserver with the dashboard"
 | 3 | How is it reached from the site? | A panel on the live site, visible only on Alex's devices, embeds the dashboard and opens it as a full page. | Alex 2026-12-27: "a special dev panel to the actual site but that appears only on my devices, that embeds and opens" |
 | 4 | Are visitors told? | Yes, one quiet line in the footer with a way to opt out. | The card Alex answered said replays come with "a notice on the site" |
 | 5 | What counts as human? | Not a known bot or automated browser, and either real input or 10 visible seconds. Link scanners still show as page views, without a replay. | Driver default |
-| 6 | Browsers that ask not to be tracked (GPC, DNT)? | The visit is counted; no replay or heatmap is recorded. | Driver default; reported to Alex as changeable |
-| 7 | Which are Alex's devices? | Ones where Alex has opened `?dev=on` once and which can reach the `.lan` server. Their visits are not recorded. | Driver default |
+| 6 | Browsers that ask not to be tracked (GPC, DNT)? | Ignored: they are recorded like every other human visit. The footer opt-out still works. | Alex 2026-12-27: "disregard DNT, we will not be sharing this analytic data nor cross-referencing any other source aside from the referrer tag" |
+| 7 | Which are Alex's devices? | Every browser on the Mini and the MacBook, switched on for him, and any other browser where he opens `?dev=on`. Their visits are not recorded. | Alex 2026-12-27: "switch dev on to all browsers on mini and macbook" |
 | 8 | How long are replays kept? | 180 days, and at most 2 GB with the oldest removed first. Replays saved by name are kept. | Driver default; the server's disk is nearly full |

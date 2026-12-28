@@ -49,11 +49,12 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
+   "status": "in_progress",
+   "worker_id": "w-5abe5e9f",
    "verified_sha": null,
    "verified_by": null,
-   "blocked_reason": null
+   "blocked_reason": null,
+   "updated_at": "2026-12-28T05:18:21.623271Z"
   },
   {
    "id": "T-03",
@@ -80,5 +81,5 @@
    "blocked_reason": null
   }
  ],
- "updated_at": 1798434700.122
+ "updated_at": 1798435101.623
 }
