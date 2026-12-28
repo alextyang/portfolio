@@ -6,6 +6,15 @@
   (`on` or `off`), then the host default. `/portfolio` reuses the homepage at its own address,
   including Resume/Contact query panels; `/portfolio/` permanently redirects to `/portfolio`.
   Canonical remains `https://alexya.ng/`. Unknown query parameters remain in the landing URL.
+- **Visits (T-01):** allowed public hosts send cookie-free page views (including `?p=` panels),
+  labelled clicks, print switches and active reading/scroll depth to `https://visits.alexya.ng`.
+  `?ref=COMPANY` tags all requests and remembers the latest normalized company on that site's
+  device storage for 90 days; the landing URL is preserved. `?track=off` opts the device out,
+  `?track=on` restores collection, and `?dev=on` also opts out before collection starts.
+  Every human visit gets masked-input rrweb replay and click/scroll heatmaps after trusted input
+  or 10 visible seconds; GPC/DNT keeps page counts but disables replay/heatmaps. Replay pauses
+  after 60 seconds without input and stops at 30 minutes per load. The footer explains recording
+  and provides “Don’t record mine” / “Undo”; opting out discards held data immediately.
 - **Resume ref tagger:** the MacBook service `com.alexyang.portfolio.resume-ref` (source
   `scripts/resume-ref/`) watches Downloads and adds `?ref=COMPANY` to portfolio links in newly
   exported resume PDFs, using the company in the most recently edited resume docx in Downloads or

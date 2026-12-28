@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+// @ts-expect-error Node strip-types requires the source extension; the app uses bundler resolution.
+import { normalizeRef, normalizeUrl, rememberedRef, REF_LIFETIME, replayChunks, sanitizeReplay, type ReplayEvent } from "./helpers.ts";
+
+test("application refs are normalized and limited", () => {
+    assert.equal(normalizeRef("  ACME  Corp! "), "acme-corp");
+    assert.equal(normalizeRef("---"), "");
+    assert.equal(normalizeRef(null), "");
+    assert.equal(normalizeRef("a".repeat(80)).length, 50);
+});
+test("recorded URLs preserve only page, p and normalized ref in stable order", () => {
+    assert.equal(normalizeUrl("/case/cache?print=on&ref=ACME%20Corp&stats=1&track=on#x"), "/case/cache?ref=acme-corp");
+    assert.equal(normalizeUrl("https://alex.garden/portfolio?ref=acme&p=resume&print=off"), "/portfolio?p=resume&ref=acme");
+    assert.equal(normalizeUrl("/?p=contact"), "/?p=contact");
+    assert.equal(normalizeUrl("/?print=on"), "/");
+});
+test("remembered ref expires at 90 days and rejects invalid storage", () => {
+    const raw = JSON.stringify({ ref: "ACME", date: 100 });
+    assert.equal(rememberedRef(raw, 101), "acme");
+    assert.equal(rememberedRef(raw, 100 + REF_LIFETIME), "");
+    assert.equal(rememberedRef(raw, 99), "");
+    assert.equal(rememberedRef("bad", 101), "");
+});
+test("replay removes rendering layers but retains print geometry and IDs", () => {
+    const blocked = new Set<number>();
+    const event: ReplayEvent = { type: 2, timestamp: 1, data: { node: { id: 1, type: 2, tagName: "html", attributes: { "data-print": "1", "data-print-gl": "hardware", "data-atoms": "" }, childNodes: [
+        { id: 2, type: 2, attributes: { "data-ink-ready": "live" } },
+        { id: 3, type: 2, attributes: { "data-page-print-overlay": "" }, childNodes: [{ id: 4, type: 2 }] },
+    ] } } };
+    const clean = sanitizeReplay(event, blocked)!;
+    const node = clean.data.node as { attributes: object; childNodes: { attributes: object }[] };
+    assert.deepEqual(node.attributes, { "data-print": "1", "data-replay": "" });
+    assert.equal(node.childNodes.length, 1);
+    assert.deepEqual(node.childNodes[0].attributes, {});
+    assert.ok(blocked.has(4));
+    assert.equal(sanitizeReplay({ type: 3, timestamp: 2, data: { source: 0, attributes: [{ id: 2, attributes: { "data-ink-ready": "live" } }], adds: [], texts: [], removes: [] } }, blocked), null);
+});
+test("large events fragment in Umami format, round trip, and respect byte/count limits", () => {
+    const event: ReplayEvent = { type: 2, timestamp: 12, data: { text: '😀"\\'.repeat(180000) } };
+    const chunks = replayChunks([event, ...Array.from({ length: 401 }, (_, i) => ({ type: 3, timestamp: 13 + i, data: {} }))], 500);
+    const fragments: string[] = [];
+    chunks.forEach((chunk, i) => {
+        assert.equal(chunk.timestamp, 500 + i);
+        assert.ok(Buffer.byteLength(chunk.body) <= 500000);
+        const events = JSON.parse(chunk.body).payload.events;
+        assert.ok(events.length <= 200);
+        for (const item of events) if (item.type === "umami:rrweb-event-fragment") fragments.push(item.data.value);
+    });
+    assert.deepEqual(JSON.parse(fragments.join("")), event);
+});
+test("print figure spacers restore their source through later src mutations", () => {
+    const blocked = new Set<number>(), sources = new Map<number, string>();
+    const snapshot: ReplayEvent = { type: 2, timestamp: 1, data: { node: { id: 1, type: 2, tagName: "img", attributes: { src: "data:image/svg+xml,blank", "data-figure-src": "/case/cache/cohort-selector.png", "data-print-figure": "paper", style: '--live-ink: url("data:image/webp;base64,abc"); width: calc(100% - 8px); color: red' } } } };
+    const clean = sanitizeReplay(snapshot, blocked, sources, "https://alex.garden")!;
+    const node = clean.data.node as { attributes: Record<string, unknown> };
+    assert.equal(node.attributes.src, "https://alex.garden/case/cache/cohort-selector.png");
+    assert.equal(node.attributes["data-print-figure"], null);
+    assert.equal(node.attributes.style, "width: calc(100% - 8px); color: red");
+    const mutation = sanitizeReplay({ type: 3, timestamp: 2, data: { source: 0, attributes: [{ id: 1, attributes: { src: "data:image/svg+xml,another-blank" } }] } }, blocked, sources)!;
+    assert.equal((mutation.data.attributes as { attributes: { src: string } }[])[0].attributes.src, "https://alex.garden/case/cache/cohort-selector.png");
+});
+test("blocked print roots are removed even when rrweb emits only size placeholders", () => {
+    const clean = sanitizeReplay({ type: 2, timestamp: 1, data: { node: { id: 1, type: 0, childNodes: [
+        { id: 2, type: 2, attributes: { rr_width: "1440px", rr_height: "2444px" } },
+        { id: 3, type: 2, tagName: "main", attributes: {} },
+    ] } } }, new Set(), new Map(), "https://alex.garden", new Set([2]))!;
+    assert.equal((clean.data.node as { childNodes: { id: number }[] }).childNodes.length, 1);
+    assert.equal((clean.data.node as { childNodes: { id: number }[] }).childNodes[0].id, 3);
+});
