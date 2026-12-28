@@ -72,7 +72,7 @@ export function createGateway(env = process.env, log = line => console.error(lin
     const reply = (status, body, headers = {}) => {
       req.resume();
       if (res.destroyed) return;
-      res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...headers });
+      res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...headers, 'referrer-policy': 'no-referrer' });
       res.end(body);
     };
     const failure = () => {
@@ -190,6 +190,7 @@ export function createGateway(env = process.env, log = line => console.error(lin
             if (name.startsWith('access-control-') || ['x-frame-options', 'set-cookie', 'content-security-policy-report-only'].includes(name)) delete responseHeaders[name];
           }
           responseHeaders['content-security-policy'] = csp(responseHeaders['content-security-policy']);
+          responseHeaders['referrer-policy'] = 'no-referrer';
           if (!(req.method === 'GET' && path.startsWith('/_next/static/'))) {
             responseHeaders['cache-control'] = 'no-store';
             // Caches must never reuse a signed response for a cross-site request.
