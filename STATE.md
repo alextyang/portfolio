@@ -12,7 +12,8 @@
   device storage for 90 days; the landing URL is preserved. `?track=off` opts the device out,
   `?track=on` restores collection, and `?dev=on` also opts out before collection starts.
   Every human visit gets masked-input rrweb replay and click/scroll heatmaps after trusted input
-  or 10 visible seconds; GPC/DNT keeps page counts but disables replay/heatmaps. Replay pauses
+  or 10 visible seconds; browser do-not-track signals are ignored. Transient network/429/5xx failures
+  retry in order after 12 seconds, twice at most; buffers stay bounded. Replay pauses
   after 60 seconds without input and stops at 30 minutes per load. The footer explains recording
   and provides “Don’t record mine” / “Undo”; opting out discards held data immediately.
 - **Resume ref tagger:** the MacBook service `com.alexyang.portfolio.resume-ref` (source

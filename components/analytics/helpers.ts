@@ -2,8 +2,11 @@
 export const WEBSITE = "033ebf5f-a8ae-4acb-8698-36b0bda6868d";
 export const COLLECTOR = "https://visits.alexya.ng/api/";
 export const REF_LIFETIME = 90 * 86400_000;
-export const RESPECT_REPLAY_PRIVACY = true;
 export const HOSTS = new Set(["alexya.ng", "www.alexya.ng", "alex.garden", "www.alex.garden"]);
+
+export function canCollect(hostname: string, browser: { webdriver?: boolean }, disabled: boolean): boolean {
+    return HOSTS.has(hostname) && browser.webdriver !== true && !disabled;
+}
 
 export function normalizeRef(value: string | null): string {
     return (value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
@@ -115,13 +118,13 @@ export function recordingBody(type: "record" | "heatmap", events: unknown[], tim
 }
 const bytes = (value: string) => new TextEncoder().encode(value).length;
 // Umami 3.5.1's fragment envelope, measured after JSON escaping and UTF-8.
-export function replayChunks(events: ReplayEvent[], firstTimestamp: number): { body: string; timestamp: number }[] {
-    const chunks: { body: string; timestamp: number }[] = [];
+export function replayChunks(events: ReplayEvent[], firstTimestamp: number): { body: string; timestamp: number; events: number }[] {
+    const chunks: { body: string; timestamp: number; events: number }[] = [];
     let pending: unknown[] = [];
     const stamp = () => firstTimestamp + chunks.length;
     let pendingBytes = 0;
     const envelopeBytes = () => bytes(recordingBody("record", [], stamp()));
-    const push = (items: unknown[]) => chunks.push({ body: recordingBody("record", items, stamp()), timestamp: stamp() });
+    const push = (items: unknown[]) => chunks.push({ body: recordingBody("record", items, stamp()), timestamp: stamp(), events: items.length });
     const flush = () => { if (pending.length) { push(pending); pending = []; pendingBytes = 0; } };
     for (const event of events) {
         const value = JSON.stringify(event);

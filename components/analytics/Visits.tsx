@@ -3,9 +3,11 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
-    COLLECTOR, HOSTS, RESPECT_REPLAY_PRIVACY, WEBSITE, normalizeRef, normalizeUrl,
+    COLLECTOR, HOSTS, WEBSITE, canCollect, normalizeRef, normalizeUrl,
     rememberedRef, recordingBody, replayChunks, sanitizeReplay, type ReplayEvent,
 } from "./helpers";
+
+import { BUFFER_BYTES, BUFFER_EVENTS, createTransport } from "./transport";
 
 const OFF_KEY = "visits-off";
 const REF_KEY = "visits-ref";
@@ -77,7 +79,6 @@ function createVisit(initialRef: string) {
     let application = initialRef;
     let cache = read(CACHE_KEY, true) ?? "";
     let ended = false, collectorFailed = false, unloading = false;
-    let tail = Promise.resolve();
     let page = "", previous = document.referrer;
     let human = false, visibleSeconds = 0;
     const started = Date.now();
@@ -86,41 +87,44 @@ function createVisit(initialRef: string) {
     let seconds = 0, sentSeconds = -1, scroll = 0, section = "", sectionY = -Infinity;
     let replay: ReplayEvent[] = [], heldBytes = 0, heatmap: Heat[] = [];
     let lastChunk = 0, recording = false, paused = false;
+    let backpressured = false;
     let stopRecord: (() => void) | undefined;
     let recorder: typeof import("@rrweb/record").record | undefined;
     const blocked = new Set<number>();
     const sources = new Map<number, string>();
     const omitted = new Set<number>();
     const cleanup: (() => void)[] = [];
-    const privacy = RESPECT_REPLAY_PRIVACY && ((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true || navigator.doNotTrack === "1");
-    const allowed = () => !ended && !collectorFailed && !off() && HOSTS.has(location.hostname) && navigator.webdriver !== true;
-    const replayAllowed = () => allowed() && !privacy && Date.now() - started < 30 * 60_000;
+    const allowed = () => !ended && !collectorFailed && canCollect(location.hostname, navigator, off());
+    const replayAllowed = () => allowed() && Date.now() - started < 30 * 60_000;
     const listen = (target: EventTarget, name: string, fn: EventListener, options?: AddEventListenerOptions) => {
         target.addEventListener(name, fn, options);
         cleanup.push(() => target.removeEventListener(name, fn, options));
     };
-    function post(endpoint: "send" | "record", body: string) {
-        // Serialize /send as well as record requests: the next request always
-        // carries the newest cache token, even on a fast initial navigation.
-        const execute = async () => {
-            if (!allowed() || (endpoint === "record" && (!human || privacy || !cache))) return;
-            try {
-                const response = await fetch(COLLECTOR + endpoint, {
-                    method: "POST", credentials: "omit", keepalive: endpoint === "send" || new Blob([body]).size < 60000,
-                    headers: { "Content-Type": "application/json", ...(cache ? { "x-umami-cache": cache } : {}) }, body,
-                });
-                if (!response.ok) { collectorFailed = true; discard(); return; }
-                if (endpoint === "send") {
-                    const result = await response.json();
-                    if (typeof result.cache === "string" && allowed()) {
-                        cache = result.cache; write(CACHE_KEY, cache, true);
-                    }
-                }
-            } catch { collectorFailed = true; discard(); }
-        };
-        // pagehide cannot wait for an in-flight response: dispatch the final
-        // small keepalive read/heatmap requests during the lifecycle event.
-        if (unloading) void execute(); else tail = tail.then(execute);
+    const transport = createTransport({
+        base: COLLECTOR, fetch: (...args) => fetch(...args), enabled: allowed,
+        hidden: () => unloading || document.visibilityState === "hidden",
+        cache: () => cache,
+        saveCache(value) { cache = value; write(CACHE_KEY, value, true); },
+        schedule(callback, milliseconds) {
+            const id = window.setTimeout(callback, milliseconds);
+            return () => window.clearTimeout(id);
+        },
+        onFatal() { collectorFailed = true; discard(); },
+        onDrop() {
+            // Queued mutations may refer to nodes in a dropped chunk. Restart
+            // from a complete snapshot after a request succeeds again.
+            backpressured = true; paused = true; discard();
+        },
+        onSuccess() {
+            if (backpressured) {
+                backpressured = false;
+                if (document.visibilityState === "visible" && Date.now() - lastInput < 60_000) beginRecording();
+            }
+        },
+    });
+    function post(endpoint: "send" | "record", body: string, events = 1) {
+        if (endpoint === "record" && !human) return false;
+        return transport.enqueue(endpoint, body, events, unloading);
     }
     function send(type: "event" | "identify", name?: string, data?: Data, url = page || normalizeUrl(location.href)) {
         if (!allowed()) return;
@@ -136,14 +140,14 @@ function createVisit(initialRef: string) {
     }
     function flush() {
         if (!allowed()) { discard(); return; }
-        if (!human || privacy) return;
+        if (!human) return;
         if (replay.length) {
             const chunks = replayChunks(replay, Math.max(Math.floor(Date.now() / 1000), lastChunk + 1));
             replay = []; heldBytes = 0;
-            for (const chunk of chunks) { lastChunk = chunk.timestamp; post("record", chunk.body); }
+            for (const chunk of chunks) { lastChunk = chunk.timestamp; if (!post("record", chunk.body, chunk.events)) break; }
         }
         if (heatmap.length) {
-            post("record", recordingBody("heatmap", heatmap, Math.floor(Date.now() / 1000)));
+            post("record", recordingBody("heatmap", heatmap, Math.floor(Date.now() / 1000)), heatmap.length);
             heatmap = [];
         }
     }
@@ -220,7 +224,7 @@ function createVisit(initialRef: string) {
         measure(); observeHeadings();
     }
     function beginRecording() {
-        if (!recorder || !replayAllowed() || recording || document.visibilityState !== "visible") return;
+        if (!recorder || !replayAllowed() || backpressured || recording || document.visibilityState !== "visible") return;
         paused = false; recording = true;
         try {
             stopRecord = recorder({
@@ -246,19 +250,14 @@ function createVisit(initialRef: string) {
                     // A fresh snapshot bounds memory while waiting for human input
                     // or a slow cache response. Keep only a complete replay prefix.
                     if (!human && event.type === 2) { replay = replay.filter(item => item.type === 4).slice(-1); heldBytes = 0; }
-                    const size = human ? 0 : JSON.stringify(event).length * 2;
-                    if (heldBytes + size > 8_000_000 || replay.length >= 4000) {
-                        let latest = -1;
-                        for (let i = replay.length - 1; i >= 0; i--) { if (replay[i].type === 2) { latest = i; break; } }
-                        if (latest > 0) replay = replay.slice(latest);
-                        heldBytes = replay.reduce((sum, item) => sum + JSON.stringify(item).length * 2, 0);
-                        if (heldBytes + size > 8_000_000 || replay.length >= 4000) {
-                            // Restart at a full snapshot rather than keeping mutations
-                            // whose prerequisite nodes were dropped.
-                            paused = true;
-                            queueMicrotask(() => { stopRecord?.(); stopRecord = undefined; recording = false; });
-                            return;
-                        }
+                    const size = JSON.stringify(event).length * 2;
+                    const pending = transport.stats();
+                    if (heldBytes + pending.bytes + size > BUFFER_BYTES || replay.length + pending.events >= BUFFER_EVENTS) {
+                        transport.dropRecordings();
+                        // emit can run synchronously before rrweb returns its stop
+                        // function, so complete teardown after that call returns.
+                        queueMicrotask(() => { stopRecord?.(); stopRecord = undefined; recording = false; });
+                        return;
                     }
                     replay.push(event); heldBytes += size;
                     if (human && replay.length >= 100) flush();
@@ -328,7 +327,7 @@ function createVisit(initialRef: string) {
     listen(window, CHOICE_EVENT, () => { if (off()) discard(); });
     const timer = window.setInterval(() => { tick(); flush(); }, 2000);
     route();
-    if (!privacy && allowed()) {
+    if (allowed()) {
         void import("@rrweb/record").then(module => {
             if (!replayAllowed()) return;
             recorder = module.record;
@@ -343,7 +342,7 @@ function createVisit(initialRef: string) {
     }
     return {
         route,
-        stop() { ended = true; discard(); clearInterval(timer); headings.disconnect(); cleanup.forEach(fn => fn()); },
+        stop() { ended = true; transport.stop(); discard(); clearInterval(timer); headings.disconnect(); cleanup.forEach(fn => fn()); },
     };
 }
 
