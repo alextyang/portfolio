@@ -16,3 +16,5 @@
   is kept in the repository or beside this job.
 - **Untrusted text:** the collector is public, so every stored value is untrusted: known paths map to known titles, everything
   is escaped, shortened and stripped of control characters, and the only links are built from ids on `https://visits.lan`.
+- **Floods:** a stranger can post any number of made-up visits, so the letter tells at most 40 application visits and 12
+  others and counts the rest; no number of visits can stop the email.
