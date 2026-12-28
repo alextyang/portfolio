@@ -93,12 +93,338 @@ def clock_now():
     return datetime.now(UTC)
 
 
+# Country names from the public-domain IANA tzdb ISO 3166 table, bundled for offline use.
+COUNTRIES = dict(line.split("|", 1) for line in """
+AD|Andorra
+AE|United Arab Emirates
+AF|Afghanistan
+AG|Antigua & Barbuda
+AI|Anguilla
+AL|Albania
+AM|Armenia
+AO|Angola
+AQ|Antarctica
+AR|Argentina
+AS|Samoa (American)
+AT|Austria
+AU|Australia
+AW|Aruba
+AX|Åland Islands
+AZ|Azerbaijan
+BA|Bosnia & Herzegovina
+BB|Barbados
+BD|Bangladesh
+BE|Belgium
+BF|Burkina Faso
+BG|Bulgaria
+BH|Bahrain
+BI|Burundi
+BJ|Benin
+BL|St Barthelemy
+BM|Bermuda
+BN|Brunei
+BO|Bolivia
+BQ|Caribbean NL
+BR|Brazil
+BS|Bahamas
+BT|Bhutan
+BV|Bouvet Island
+BW|Botswana
+BY|Belarus
+BZ|Belize
+CA|Canada
+CC|Cocos (Keeling) Islands
+CD|Congo (Dem. Rep.)
+CF|Central African Rep.
+CG|Congo (Rep.)
+CH|Switzerland
+CI|Côte d’Ivoire
+CK|Cook Islands
+CL|Chile
+CM|Cameroon
+CN|China
+CO|Colombia
+CR|Costa Rica
+CU|Cuba
+CV|Cape Verde
+CW|Curaçao
+CX|Christmas Island
+CY|Cyprus
+CZ|Czech Republic
+DE|Germany
+DJ|Djibouti
+DK|Denmark
+DM|Dominica
+DO|Dominican Republic
+DZ|Algeria
+EC|Ecuador
+EE|Estonia
+EG|Egypt
+EH|Western Sahara
+ER|Eritrea
+ES|Spain
+ET|Ethiopia
+FI|Finland
+FJ|Fiji
+FK|Falkland Islands
+FM|Micronesia
+FO|Faroe Islands
+FR|France
+GA|Gabon
+GB|United Kingdom
+GD|Grenada
+GE|Georgia
+GF|French Guiana
+GG|Guernsey
+GH|Ghana
+GI|Gibraltar
+GL|Greenland
+GM|Gambia
+GN|Guinea
+GP|Guadeloupe
+GQ|Equatorial Guinea
+GR|Greece
+GS|South Georgia & the South Sandwich Islands
+GT|Guatemala
+GU|Guam
+GW|Guinea-Bissau
+GY|Guyana
+HK|Hong Kong
+HM|Heard Island & McDonald Islands
+HN|Honduras
+HR|Croatia
+HT|Haiti
+HU|Hungary
+ID|Indonesia
+IE|Ireland
+IL|Israel
+IM|Isle of Man
+IN|India
+IO|British Indian Ocean Territory
+IQ|Iraq
+IR|Iran
+IS|Iceland
+IT|Italy
+JE|Jersey
+JM|Jamaica
+JO|Jordan
+JP|Japan
+KE|Kenya
+KG|Kyrgyzstan
+KH|Cambodia
+KI|Kiribati
+KM|Comoros
+KN|St Kitts & Nevis
+KP|North Korea
+KR|South Korea
+KW|Kuwait
+KY|Cayman Islands
+KZ|Kazakhstan
+LA|Laos
+LB|Lebanon
+LC|St Lucia
+LI|Liechtenstein
+LK|Sri Lanka
+LR|Liberia
+LS|Lesotho
+LT|Lithuania
+LU|Luxembourg
+LV|Latvia
+LY|Libya
+MA|Morocco
+MC|Monaco
+MD|Moldova
+ME|Montenegro
+MF|St Martin (French)
+MG|Madagascar
+MH|Marshall Islands
+MK|North Macedonia
+ML|Mali
+MM|Myanmar (Burma)
+MN|Mongolia
+MO|Macau
+MP|Northern Mariana Islands
+MQ|Martinique
+MR|Mauritania
+MS|Montserrat
+MT|Malta
+MU|Mauritius
+MV|Maldives
+MW|Malawi
+MX|Mexico
+MY|Malaysia
+MZ|Mozambique
+NA|Namibia
+NC|New Caledonia
+NE|Niger
+NF|Norfolk Island
+NG|Nigeria
+NI|Nicaragua
+NL|Netherlands
+NO|Norway
+NP|Nepal
+NR|Nauru
+NU|Niue
+NZ|New Zealand
+OM|Oman
+PA|Panama
+PE|Peru
+PF|French Polynesia
+PG|Papua New Guinea
+PH|Philippines
+PK|Pakistan
+PL|Poland
+PM|St Pierre & Miquelon
+PN|Pitcairn
+PR|Puerto Rico
+PS|Palestine
+PT|Portugal
+PW|Palau
+PY|Paraguay
+QA|Qatar
+RE|Réunion
+RO|Romania
+RS|Serbia
+RU|Russia
+RW|Rwanda
+SA|Saudi Arabia
+SB|Solomon Islands
+SC|Seychelles
+SD|Sudan
+SE|Sweden
+SG|Singapore
+SH|St Helena
+SI|Slovenia
+SJ|Svalbard & Jan Mayen
+SK|Slovakia
+SL|Sierra Leone
+SM|San Marino
+SN|Senegal
+SO|Somalia
+SR|Suriname
+SS|South Sudan
+ST|Sao Tome & Principe
+SV|El Salvador
+SX|St Maarten (Dutch)
+SY|Syria
+SZ|Eswatini (Swaziland)
+TC|Turks & Caicos Is
+TD|Chad
+TF|French S. Terr.
+TG|Togo
+TH|Thailand
+TJ|Tajikistan
+TK|Tokelau
+TL|East Timor
+TM|Turkmenistan
+TN|Tunisia
+TO|Tonga
+TR|Turkey
+TT|Trinidad & Tobago
+TV|Tuvalu
+TW|Taiwan
+TZ|Tanzania
+UA|Ukraine
+UG|Uganda
+UM|US minor outlying islands
+US|United States
+UY|Uruguay
+UZ|Uzbekistan
+VA|Vatican City
+VC|St Vincent
+VE|Venezuela
+VG|Virgin Islands (UK)
+VI|Virgin Islands (US)
+VN|Vietnam
+VU|Vanuatu
+WF|Wallis & Futuna
+WS|Samoa (western)
+YE|Yemen
+YT|Mayotte
+ZA|South Africa
+ZM|Zambia
+ZW|Zimbabwe
+""".strip().splitlines())
+
+US_STATES = dict(line.split("|", 1) for line in """
+AL|Alabama
+AK|Alaska
+AZ|Arizona
+AR|Arkansas
+CA|California
+CO|Colorado
+CT|Connecticut
+DE|Delaware
+FL|Florida
+GA|Georgia
+HI|Hawaii
+ID|Idaho
+IL|Illinois
+IN|Indiana
+IA|Iowa
+KS|Kansas
+KY|Kentucky
+LA|Louisiana
+ME|Maine
+MD|Maryland
+MA|Massachusetts
+MI|Michigan
+MN|Minnesota
+MS|Mississippi
+MO|Missouri
+MT|Montana
+NE|Nebraska
+NV|Nevada
+NH|New Hampshire
+NJ|New Jersey
+NM|New Mexico
+NY|New York
+NC|North Carolina
+ND|North Dakota
+OH|Ohio
+OK|Oklahoma
+OR|Oregon
+PA|Pennsylvania
+RI|Rhode Island
+SC|South Carolina
+SD|South Dakota
+TN|Tennessee
+TX|Texas
+UT|Utah
+VT|Vermont
+VA|Virginia
+WA|Washington
+WV|West Virginia
+WI|Wisconsin
+WY|Wyoming
+DC|District of Columbia
+AS|American Samoa
+GU|Guam
+MP|Northern Mariana Islands
+PR|Puerto Rico
+VI|US Virgin Islands
+""".strip().splitlines())
+
+
+def place_name(visit):
+    code = clean(visit.get("country"))
+    country = COUNTRIES.get(code.upper(), code)
+    city = clean(visit.get("city"))
+    if not city:
+        return country
+    if code.upper() == "US":
+        region = clean(visit.get("region"))
+        state = US_STATES.get(region.upper().removeprefix("US-"), region)
+        return ", ".join(filter(None, (city, state or country)))
+    return ", ".join(filter(None, (city, country)))
+
+
 def title(event):
     name = TITLES.get(event.get('url_path'), 'another page')
     if name == 'the home page':
         panel = parse.parse_qs(str(event.get('url_query') or '').lstrip('?')).get('p', [''])[0]
         if panel in ('resume', 'contact'):
-            name += f' with the {panel} panel open'
+            name = f'the {panel} panel'
     return name
 
 
@@ -125,14 +451,99 @@ def attention(visit):
     return sum(x['seconds'] for x in steps(visit) if x['kind'] == 'page')
 
 
+def story_steps(visit):
+    """Remove duplicated navigation, then fold only neighbouring identical actions."""
+    recorded = steps(visit)
+    result = []
+    for index, step in enumerate(recorded):
+        if step['kind'] == 'click' and index + 1 < len(recorded):
+            following = recorded[index + 1]
+            label = clean(step['data'].get('label'), 60).casefold()
+            if (following['kind'] == 'page' and following['title'] in TITLES.values()
+                    and label == following['title'].casefold()):
+                recorded[index + 1] = dict(following, navigation=True)
+                continue
+        if (result and step['kind'] != 'page' and step['kind'] == result[-1]['kind']
+                and step['data'] == result[-1]['data']):
+            result[-1]['count'] += 1
+        else:
+            result.append(dict(step, count=1))
+    combined = []
+    index = 0
+    while index < len(result):
+        step = result[index]
+        if (step['kind'] == 'open-resume' and step['count'] == 1 and index + 1 < len(result)
+                and result[index + 1]['kind'] == 'download-resume' and result[index + 1]['count'] == 1):
+            combined.append({'kind': 'resume-pair', 'data': {}, 'count': 1})
+            index += 2
+        else:
+            combined.append(step)
+            index += 1
+    return combined
+
+
+def action_words(step):
+    kind, data = step['kind'], step['data']
+    action = {'open-resume': 'opened your resume', 'download-resume': 'downloaded your resume',
+              'resume-pair': 'opened and downloaded your resume',
+              'email': 'opened the email link'}.get(kind)
+    if kind == 'click':
+        label = clean(data.get('label'), 60)
+        action = f'clicked “{label}”' if label else 'clicked a control'
+    elif kind == 'outbound':
+        destination = str(data.get('to') or '')
+        if re.match(r'^(www\.)?linkedin\.com(?:/|$)', destination, re.I):
+            action = 'left through LinkedIn'
+        else:
+            destination = clean(destination)
+            action = 'opened an outside link' + (f' to {destination}' if destination else '')
+    elif kind == 'print-mode':
+        action = 'switched to print mode' if data.get('on') == 'yes' else 'switched out of print mode'
+    if action and step['count'] > 1:
+        action += f' {step["count"]} times'
+    return action
+
+
+def page_words(step, first=False):
+    name, seconds = step['title'], step['seconds']
+    mode = ' in print mode' if step.get('print') else ''
+    if name in ('the resume panel', 'the contact panel'):
+        phrase = 'opened ' + name + mode + (' for ' + duration(seconds) if seconds else '')
+    elif name == 'the home page' and not step.get('navigation'):
+        if seconds and seconds < 10:
+            phrase = 'glanced at ' + name + mode + ' for ' + duration(seconds)
+        else:
+            phrase = ('landed on ' if first else 'returned to ') + name + mode
+            if seconds:
+                phrase += ' for ' + duration(seconds)
+    else:
+        phrase = 'opened ' + name + mode
+        if seconds:
+            phrase += (' and glanced at it for ' if seconds < 10 else ' and read it for ') + duration(seconds)
+    if step['scroll'] >= 95:
+        phrase += ', all the way to the end'
+    return phrase
+
+
+def join_story_phrases(phrases):
+    sentence = phrases[0][0]
+    for index, (phrase, page) in enumerate(phrases[1:], 1):
+        if page:
+            sentence += ', then ' + phrase
+        elif index == len(phrases) - 1:
+            sentence += (' and ' if len(phrases) == 2 else ', and ') + phrase
+        else:
+            sentence += ', ' + phrase
+    return sentence
+
+
 def story(visit, since, company_visits=1):
     company = company_name(visit.get('company'))
     started = stamp(visit['started_at']).astimezone(PACIFIC)
-    heading = company or 'Someone visited'
+    place = place_name(visit)
+    heading = company or ('Visitor from ' + place if place else 'Visitor')
     metadata = [started.strftime('%I:%M %p').lstrip('0').lower()]
-    place = ', '.join(filter(None, (clean(visit.get('city')), clean(visit.get('region')),
-                                  clean(visit.get('country')))))
-    if place:
+    if company and place:
         metadata.append(place)
     device, os_name = clean(visit.get('device')), clean(visit.get('os'))
     if os_name == 'iOS' and device == 'mobile':
@@ -143,60 +554,55 @@ def story(visit, since, company_visits=1):
         device = os_name
     if device:
         metadata.append('on ' + device)
-    clauses = []
     previous = visit.get('previous_at')
-    if previous:
-        days = max(0, (started.date() - stamp(previous).astimezone(PACIFIC).date()).days)
-        clauses.append('They were back again' + (f', after {days} day' + ('s' if days != 1 else '') if days else ' later the same day'))
-    if company_visits > 1 and company:
-        clauses.append(f'There were {company_visits} visits for {company} in this email')
-    pages = 0
-    for step in steps(visit):
-        kind = step['kind']
-        if kind == 'page':
-            prefix = ('Someone opened your resume link for ' + company + ' and landed on ') if company and pages == 0 else ('They landed on ' if pages == 0 else 'They then went to ')
-            clause = prefix + step['title']
-            if step.get('print') and pages == 0:
-                clause += ' in print mode'
-            if step['seconds']:
-                clause += (' and glanced for ' if step['seconds'] < 10 else ' and read for ') + duration(step['seconds'])
-            if step['scroll'] >= 95:
-                clause += ', reaching the end'
-            clauses.append(clause)
-            pages += 1
+    days = max(0, (started.date() - stamp(previous).astimezone(PACIFIC).date()).days) if previous else 0
+    elapsed = f'{days} day' + ('s' if days != 1 else '')
+    recorded = story_steps(visit)
+    pages = sum(step['kind'] == 'page' for step in recorded)
+    sentences, groups, phrases, group_pages, seen_pages = [], [], [], 0, 0
+    if company and pages and (pages > 1 or previous):
+        introduction = 'Someone opened your resume link for ' + company
+        if previous:
+            introduction += f' again, {elapsed} after the last visit' if days else ' again later the same day'
+        sentences.append(introduction + '.')
+    for step in recorded:
+        if step['kind'] == 'page':
+            if group_pages == 2:
+                groups.append(phrases)
+                phrases, group_pages = [], 0
+            phrases.append((page_words(step, first=seen_pages == 0), True))
+            group_pages += 1
+            seen_pages += 1
         else:
-            data = step['data']
-            fixed = {'open-resume': 'opened your resume', 'download-resume': 'downloaded your resume',
-                     'email': 'opened the email link'}
-            action = fixed.get(kind)
-            if kind == 'click':
-                label = clean(data.get('label'), 60)
-                action = f'clicked “{label}”' if label else 'clicked a control'
-            elif kind == 'outbound':
-                destination = str(data.get('to') or '')
-                if re.match(r'^(www\.)?linkedin\.com(?:/|$)', destination, re.I):
-                    action = 'left through LinkedIn'
-                else:
-                    destination = clean(destination)
-                    action = 'opened an outside link' + (f' to {destination}' if destination else '')
-            elif kind == 'print-mode':
-                action = 'switched to print mode' if data.get('on') == 'yes' else 'switched out of print mode'
+            action = action_words(step)
             if action:
-                clauses.append('They ' + action)
-    if not clauses:
-        clauses.append('Someone visited your portfolio; no page details were recorded')
+                phrases.append((action, False))
+    events = visit.get('events', [])[:200]
+    if (recorded and recorded[-1]['kind'] == 'page' and events
+            and events[-1].get('event_name') in (None, 'read', 'landing')
+            and number(visit.get('event_count', len(events))) <= 200):
+        phrases.append(('left', False))
+    if phrases:
+        groups.append(phrases)
+    for index, group in enumerate(groups):
+        if index:
+            prefix = 'Next they '
+        elif sentences:
+            prefix = 'They '
+        elif company and pages:
+            prefix = f'Someone opened your resume link for {company}, '
+        elif previous:
+            prefix = f'Someone came back {elapsed} after their last visit and ' if days else 'Someone came back later the same day and '
+        else:
+            prefix = 'Someone '
+        sentences.append(prefix + join_story_phrases(group) + '.')
+    if not sentences:
+        sentences.append('Someone visited your portfolio, but no page details were recorded.')
+    if company and company_visits > 1:
+        sentences.append(f'This was the first of {company_visits} visits for {company} today.')
     if number(visit.get('event_count')) > 200:
-        clauses.append('Only the first 200 recorded steps are included')
-    # Two to five sentences, with ordered clauses joined rather than facts discarded.
-    groups = [clauses[i:i + max(1, math.ceil(len(clauses) / 4))]
-              for i in range(0, len(clauses), max(1, math.ceil(len(clauses) / 4)))]
-    sentences = []
-    for group in groups:
-        sentence = '; '.join(clause[:1].lower() + clause[1:] for clause in group)
-        sentences.append(sentence[:1].upper() + sentence[1:])
-    body = '. '.join(sentences) + '.'
-    if len(groups) == 1:
-        body += ' No further steps were recorded.'
+        sentences.append('Only the first 200 recorded steps are included.')
+    body = ' '.join(sentences)
     replay = None
     if visit.get('replay'):
         try:
@@ -231,7 +637,7 @@ def render(data, since, until, previous_send_failed=False):
             names = ', '.join(companies[:2]) + ' and ' + companies[2]
         subject = names + ' looked at your portfolio today'
     else:
-        subject = f'{human_count} ' + ('person visited today' if human_count == 1 else 'people visited today')
+        subject = f'{human_count} ' + ('visit today' if human_count == 1 else 'visits today')
     blocks, texts, first = [], [], ''
     def paragraph(value, small=False):
         texts.append(value)
@@ -239,11 +645,15 @@ def render(data, since, until, previous_send_failed=False):
     # Calendar dates, rather than 24h arithmetic, avoid calling a DST day a delay.
     if previous_send_failed and (until.astimezone(PACIFIC).date() - since.astimezone(PACIFIC).date()).days > 1:
         paragraph('Covering ' + since.astimezone(PACIFIC).strftime('%B %d') + ' through ' + until.astimezone(PACIFIC).strftime('%B %d, %Y') + '.', True)
+    told_companies = set()
     for group, label in ((applications, None), (others[:12], 'Other visitors' if applications else None)):
         if group and label:
             paragraph(label, True)
         for v in group:
-            heading, meta, body, replay = story(v, since, counts[company_name(v.get('company'))])
+            company = company_name(v.get('company'))
+            company_visits = counts[company] if company not in told_companies else 1
+            heading, meta, body, replay = story(v, since, company_visits)
+            told_companies.add(company)
             if not first:
                 first = body[:180]
             texts.append(heading + ' · ' + meta + '\n' + body + ('\nWatch the replay: ' + replay if replay else ''))

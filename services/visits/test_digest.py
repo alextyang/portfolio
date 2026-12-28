@@ -35,14 +35,178 @@ def data(visits=(), bots=0, **kw):
                  'application_count': sum(bool(v.get('company')) for v in visits)}, **kw)
 
 
+def acme_visit():
+    v = visit('acme-robotics')
+    v.update(city='San Francisco', region='US-CA', country='US',
+             previous_at='2026-12-23T22:14:00Z')
+    panel = event()
+    panel['url_query'] = 'p=resume'
+    v['events'] = [event(), event('landing', mode='print'), event('read', seconds=24),
+                   event('click', label='Automating Email Production'), event(path='/case/emails'),
+                   event('read', seconds=150, scroll=100), panel, event('read', seconds=48),
+                   event('open-resume'), event('download-resume'),
+                   event('outbound', to='linkedin.com/in/example')]
+    return v
+
+
 class Stories(unittest.TestCase):
+    def test_acme_example_word_for_word(self):
+        self.assertEqual(d.story(acme_visit(), SINCE)[2],
+            'Someone opened your resume link for Acme Robotics again, 3 days after the last visit. '
+            'They landed on the home page in print mode for 24 seconds, then opened Automating Email '
+            'Production and read it for 2 minutes 30 seconds, all the way to the end. '
+            'Next they opened the resume panel for 48 seconds, opened and downloaded your resume, '
+            'and left through LinkedIn.')
+
+    def test_rule_1_subject_once_and_sentences_every_two_pages(self):
+        v = visit()
+        v['events'] = [event(), event(path='/case/cache'), event(path='/case/emails'),
+                       event(path='/case/iot'), event(path='/case/songs')]
+        body = d.story(v, SINCE)[2]
+        self.assertNotIn(';', body)
+        self.assertEqual(body.count('.'), 3)
+        self.assertTrue(body.startswith('Someone landed on the home page, then opened'))
+        self.assertEqual(body.count('Next they '), 2)
+        self.assertNotIn('then they', body)
+
+    def test_rule_2_navigation_click_told_once_case_insensitively(self):
+        v = visit()
+        v['events'] = [event(), event('click', label='dynamic data IN STATIC sites'),
+                       event(path='/case/cache'), event('read', seconds=95)]
+        body = d.story(v, SINCE)[2]
+        self.assertEqual(body.count('Dynamic Data in Static Sites'), 1)
+        self.assertNotIn('clicked', body)
+        v['events'][-1]['data']['seconds'] = 6
+        self.assertIn('opened Dynamic Data in Static Sites and glanced at it for 6 seconds', d.story(v, SINCE)[2])
+        # A click followed by a different page, or with an unknown title, stays.
+        v['events'][1]['data']['label'] = 'Another control'
+        self.assertIn('clicked “Another control”', d.story(v, SINCE)[2])
+        v['events'] = [event('click', label='another page'), event(path='/unknown')]
+        self.assertIn('clicked “another page”', d.story(v, SINCE)[2])
+
+    def test_rule_3_panel_wording_and_reading_time(self):
+        for panel in ('resume', 'contact'):
+            v = visit()
+            page = event()
+            page['url_query'] = 'p=' + panel
+            v['events'] = [page, event('read', seconds=48)]
+            body = d.story(v, SINCE)[2]
+            self.assertIn(f'opened the {panel} panel for 48 seconds', body)
+            self.assertNotIn('home page', body)
+            v['events'][-1]['data']['seconds'] = 6
+            self.assertIn(f'opened the {panel} panel for 6 seconds', d.story(v, SINCE)[2])
+
+    def test_rule_4_adjacent_actions_and_repeat_counts(self):
+        v = visit()
+        v['events'] = [event(), event('open-resume'), event('download-resume'),
+                       event('click', label='Details'), event('click', label='Details'),
+                       event('click', label='Details')]
+        body = d.story(v, SINCE)[2]
+        self.assertIn('opened and downloaded your resume', body)
+        self.assertIn('clicked “Details” 3 times', body)
+        self.assertEqual(body.count('clicked'), 1)
+        v['events'] = [event(), event('open-resume'), event('email'), event('download-resume'),
+                       event('click', label='Details'), event('email'), event('click', label='Details')]
+        body = d.story(v, SINCE)[2]
+        self.assertNotIn('opened and downloaded', body)
+        self.assertEqual(body.count('clicked “Details”'), 2)
+        self.assertNotIn('2 times', body)
+
+    def test_rule_5_return_visit_in_first_sentence(self):
+        for company in ('acme', None):
+            for prior, phrase in [('2026-12-23T22:14:00Z', '3 days after'),
+                                  ('2026-12-26T20:00:00Z', 'later the same day')]:
+                v = visit(company)
+                v['previous_at'] = prior
+                first = d.story(v, SINCE)[2].split('.')[0]
+                self.assertIn(phrase, first)
+                self.assertIn('again' if company else 'Someone came back', first)
+                if not company:
+                    self.assertIn('and landed on the home page', first)
+
+    def test_rule_6_company_visit_count_once_in_first_story(self):
+        visits = [visit('acme', seconds, ident) for ident, seconds in ((1, 300), (2, 200), (3, 100))]
+        letter = d.render(data(visits), SINCE, UNTIL)
+        note = 'This was the first of 3 visits for Acme today.'
+        self.assertEqual(letter['text'].count(note), 1)
+        stories = letter['text'].split('Watch the replay:')
+        self.assertIn(note, stories[0])
+        self.assertNotIn(note, stories[1])
+        self.assertNotIn(note, stories[2])
+
+    def test_rule_7_short_visit_and_leave_only_at_final_page(self):
+        v = visit('globex')
+        v['events'] = [event(), event('read', seconds=6)]
+        self.assertEqual(d.story(v, SINCE)[2],
+            'Someone opened your resume link for Globex, glanced at the home page for 6 seconds and left.')
+        v['events'].append(event('click', label='Details'))
+        body = d.story(v, SINCE)[2]
+        self.assertNotIn('and left', body)
+        self.assertNotIn('No further steps', body)
+        v['event_count'] = 201
+        v['events'] = [event(), event('read', seconds=6)]
+        self.assertNotIn('and left', d.story(v, SINCE)[2])
+
+    def test_rule_8_places_in_words_and_all_country_codes(self):
+        self.assertEqual(len(d.COUNTRIES), 249)
+        self.assertEqual(len(d.US_STATES), 56)
+        for fields, expected in [({'city': 'San Francisco', 'region': 'US-CA', 'country': 'US'}, 'San Francisco, California'),
+                                 ({'city': 'New York', 'region': 'NY', 'country': 'US'}, 'New York, New York'),
+                                 ({'city': 'Berlin', 'region': 'DE-BE', 'country': 'DE'}, 'Berlin, Germany'),
+                                 ({'region': 'US-CA', 'country': 'US'}, 'United States'),
+                                 ({'country': 'DE'}, 'Germany'),
+                                 ({'city': 'Example', 'country': 'ZZ'}, 'Example, ZZ')]:
+            self.assertEqual(d.place_name(fields), expected)
+        for code, name in d.COUNTRIES.items():
+            self.assertEqual(d.place_name({'country': code}), name)
+        for code, name in d.US_STATES.items():
+            self.assertEqual(d.place_name({'city': 'Example', 'region': 'US-' + code, 'country': 'US'}), 'Example, ' + name)
+        self.assertNotIn('evil.example', d.place_name({'country': 'evil.example'}))
+
+    def test_rule_9_unattributed_heading_is_place_and_metadata_omits_it(self):
+        v = visit()
+        v.update(city='Berlin', region='DE-BE', country='DE')
+        heading, meta, _, _ = d.story(v, SINCE)
+        self.assertEqual(heading, 'Visitor from Berlin, Germany')
+        self.assertNotIn('Berlin', meta)
+        self.assertNotIn('Germany', meta)
+        v.update(city=None, country=None)
+        self.assertEqual(d.story(v, SINCE)[0], 'Visitor')
+
+    def test_rule_10_subject_counts_visits(self):
+        for count in (1, 3):
+            self.assertEqual(d.render(data([visit() for _ in range(count)]), SINCE, UNTIL)['subject'],
+                             f'{count} ' + ('visit today' if count == 1 else 'visits today'))
+
+    def test_rule_11_facts_and_order_survive_wording(self):
+        v = acme_visit()
+        body = d.story(v, SINCE)[2]
+        facts = ('3 days after', 'home page in print mode for 24 seconds',
+                 'Automating Email Production and read it for 2 minutes 30 seconds',
+                 'all the way to the end', 'resume panel for 48 seconds',
+                 'opened and downloaded your resume', 'left through LinkedIn')
+        self.assertEqual([body.index(fact) for fact in facts], sorted(body.index(fact) for fact in facts))
+        v['events'] += [event('print-mode', on='no'), event('outbound', to='example.com/details')]
+        body = d.story(v, SINCE)[2]
+        self.assertIn('switched out of print mode', body)
+        self.assertIn('opened an outside link to example · com details', body)
+
+    def test_berlin_example_word_for_word(self):
+        v = visit()
+        v.update(city='Berlin', region='DE-BE', country='DE')
+        v['events'] = [event(path='/case/cache'), event('read', seconds=95),
+                       event('print-mode', on='yes'), event('email')]
+        self.assertEqual(d.story(v, SINCE)[2],
+            'Someone opened Dynamic Data in Static Sites and read it for 1 minute 35 seconds, '
+            'switched to print mode, and opened the email link.')
+
     def test_company_story_and_replay(self):
         heading, meta, body, replay = d.story(visit('new-relic'), SINCE)
         self.assertEqual(heading, 'New Relic')
         self.assertIn('2:14 pm', meta)
         self.assertIn('an iPhone', meta)
         for fact in ('Dynamic Data in Static Sites', '3 minutes', '40 seconds',
-                     'downloaded your resume', 'left through LinkedIn', 'reaching the end'):
+                     'downloaded your resume', 'left through LinkedIn', 'all the way to the end'):
             self.assertIn(fact, body)
         self.assertEqual(replay, f'https://visits.lan/websites/{d.WEBSITE}/replays/00000000-0000-0000-0000-000000000001')
         self.assertLess(body.index('home page'), body.index('Dynamic Data'))
@@ -63,7 +227,7 @@ class Stories(unittest.TestCase):
                        event('print-mode', on='no'), event(path='/case/cache'),
                        event('read', seconds=600), event('open-resume'), event('email')]
         body = d.story(v, SINCE, 2)[2]
-        for fact in ('after 2 days', '2 visits for Acme', 'glanced for 3 seconds',
+        for fact in ('2 days after the last visit', 'first of 2 visits for Acme', 'glanced at the home page in print mode for 3 seconds',
                      '10 minutes', 'in print mode', 'switched out of print mode',
                      'opened your resume', 'opened the email link'):
             self.assertIn(fact, body)
@@ -71,10 +235,10 @@ class Stories(unittest.TestCase):
     def test_missing_facts_and_panels(self):
         v = {'started_at': UNTIL.isoformat(), 'events': []}
         heading, meta, body, replay = d.story(v, SINCE)
-        self.assertEqual(heading, 'Someone visited')
+        self.assertEqual(heading, 'Visitor')
         self.assertNotIn('None', body + meta)
         self.assertIsNone(replay)
-        self.assertEqual(d.title({'url_path': '/', 'url_query': 'p=resume'}), 'the home page with the resume panel open')
+        self.assertEqual(d.title({'url_path': '/', 'url_query': 'p=resume'}), 'the resume panel')
         self.assertEqual(d.title({'url_path': '/unknown', 'page_title': 'malicious'}), 'another page')
 
     def test_hostile_text_and_id(self):
@@ -116,8 +280,8 @@ class Stories(unittest.TestCase):
             d.render(data([visit('acme')], application_count=201), SINCE, UNTIL)
 
     def test_subjects_and_extended_window(self):
-        self.assertEqual(d.render(data([visit()]), SINCE, UNTIL)['subject'], '1 person visited today')
-        self.assertEqual(d.render(data([visit(), visit()]), SINCE, UNTIL)['subject'], '2 people visited today')
+        self.assertEqual(d.render(data([visit()]), SINCE, UNTIL)['subject'], '1 visit today')
+        self.assertEqual(d.render(data([visit(), visit()]), SINCE, UNTIL)['subject'], '2 visits today')
         self.assertEqual(d.render(data([visit('acme'), visit('notion')]), SINCE, UNTIL)['subject'], 'Acme and Notion looked at your portfolio today')
         subject = d.render(data([visit(x) for x in ('a', 'b', 'c', 'd', 'e')]), SINCE, UNTIL)['subject']
         self.assertEqual(subject, 'A, B, C and 2 more looked at your portfolio today')
