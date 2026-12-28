@@ -1,0 +1,30 @@
+{
+ "schema": "ops.spec.tasks/v1",
+ "change_id": "visit-digest",
+ "tasks": [
+  {
+   "id": "T-01",
+   "title": "A daily email tells each visit's story",
+   "spec_refs": [
+    "product/spec.md#daily-visit-digest",
+    "product/spec.md#digest-delivery"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "services/visits/**"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "python3 -m unittest discover -s services/visits -p 'test_*.py'"
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  }
+ ],
+ "updated_at": 1798439447.403
+}
