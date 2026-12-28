@@ -61,12 +61,15 @@ without a shell; the key uses the window end's UTC date. Bodies live briefly in
 A file lock serializes runs. Preserve the private, atomically written
 `digest-state.json` and `digest-state.pending.json` across restarts.
 
-Exit 0 from the hub commits the window. Definite non-delivery (`unsent`) retries
-the same letter and key; at the next cutoff, or when its key expires, it rebuilds
-from the old start. Refused input waits for the next cutoff before rebuilding.
-An unclear result, including a crash during submission, always keeps the same
-letter and key; an expired unclear key stops for reconciliation. Keys must be
-within one UTC day of today. Hub output and private letter content are never logged.
+The adapter parses only the JSON `status`, regardless of exit code. `sent` and
+`already_sent` commit the window. `not_sent` retries the same key while its UTC
+date is valid, then rebuilds from the old start. `unclear`, `unavailable`, and
+unparsable replies after command startup keep the same letter and key at any
+age; the hub settles old keys. `expired_not_sent` and `key_out_of_window` rebuild
+under the newest cutoff immediately. `refused` waits for the next cutoff before
+rebuilding. A crash during submission counts as unclear. No manual reconciliation
+is needed. At most one rebuilt submission is attempted per scheduled invocation.
+Hub output and private letter content are never logged.
 
 `run-digest.sh --preview letter.html --since 2026-12-25T05:00:00Z --until 2026-12-26T05:00:00Z`
 reads the database, writes HTML and prints plain text without sending or changing

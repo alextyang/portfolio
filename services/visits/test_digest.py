@@ -445,15 +445,15 @@ class Delivery(unittest.TestCase):
                     send.assert_not_called()
                     atomic.assert_not_called()
 
-    def test_old_ambiguous_pending_fails_closed_and_no_clamp(self):
+    def test_old_ambiguous_pending_retries_without_clamp(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             state = Path(folder) / 'state.json'
             d.atomic(state.with_suffix('.pending.json'), {'prepared_at': SINCE.isoformat(),
                      'until': (SINCE - timedelta(days=2)).isoformat(), 'letter': {}})
-            with patch.object(d, 'send', return_value='sent') as send:
+            with patch.object(d, 'send', return_value='unclear') as send:
                 with self.assertRaises(d.DigestError):
                     d.run(UNTIL, state)
-                send.assert_not_called()
+                self.assertEqual(send.call_args.args[1], SINCE - timedelta(days=2))
         start, end = d.window(UNTIL, {'until': (SINCE - timedelta(days=10)).isoformat()})
         self.assertEqual(end - start, timedelta(days=11))
 
@@ -532,10 +532,13 @@ class Delivery(unittest.TestCase):
 
 
 class HubDelivery(unittest.TestCase):
-    def fake_hub(self, folder, code=0, pause=0):
+    def fake_hub(self, folder, code=0, pause=0, status=None, raw=None):
         import sys
         path = Path(folder) / 'fake-ops'
         log = Path(folder) / 'calls.jsonl'
+        if status is None:
+            status = {0:'sent', 1:'not_sent', 2:'refused', 4:'unclear'}.get(code, 'unknown')
+        reply = raw if raw is not None else json.dumps({'status':status, 'private':'private-test-marker'})
         path.write_text('#!' + sys.executable + '\n' +
             'import json, pathlib, sys, os, stat, time\n'
             'args=sys.argv[1:]\n'
@@ -544,7 +547,7 @@ class HubDelivery(unittest.TestCase):
             'entry={"args":args,"text":text.read_text(),"html":html.read_text(),'
             '"modes":[stat.S_IMODE(p.stat().st_mode) for p in (text,html,text.parent)]}\n'
             'with open(' + repr(str(log)) + ',"a") as out: out.write(json.dumps(entry)+"\\n")\n'
-            'print("private-test-marker"); print("private-test-marker",file=sys.stderr)\n'
+            'print(' + repr(reply) + '); print("private-test-marker",file=sys.stderr)\n'
             'time.sleep(' + str(pause) + ')\n'
             'sys.exit(' + str(code) + ')\n')
         path.chmod(0o700)
@@ -576,6 +579,51 @@ class HubDelivery(unittest.TestCase):
                     self.assertFalse(Path(entry['args'][entry['args'].index(option)+1]).exists())
                 self.assertFalse(Path(entry['args'][entry['args'].index('--text-file')+1]).parent.exists())
 
+    def test_all_statuses_override_exit_code_and_garbage_is_unclear(self):
+        letter=d.render(data([visit()]),SINCE,UNTIL)
+        cases={'sent':'sent','already_sent':'sent','not_sent':'unsent',
+               'unclear':'unclear','unavailable':'unclear','expired_not_sent':'expired_not_sent',
+               'key_out_of_window':'key_out_of_window','refused':'refused','unknown':'unclear'}
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            for status,outcome in cases.items():
+                executable,_=self.fake_hub(folder,code=9,status=status)
+                with self.subTest(status=status),patch.object(d,'find_ops',return_value=str(executable)):
+                    self.assertEqual(d.send(letter,UNTIL),outcome)
+            for raw in ('garbage', '', '[]', '{"status":[]}', '{"other":"sent"}'):
+                executable,_=self.fake_hub(folder,code=0,raw=raw)
+                with self.subTest(raw=raw),patch.object(d,'find_ops',return_value=str(executable)):
+                    self.assertEqual(d.send(letter,UNTIL),'unclear')
+
+    def test_old_unclear_key_settles_each_way(self):
+        for status in ('already_sent','expired_not_sent','unavailable','key_out_of_window'):
+            with self.subTest(status=status), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                executable,log=self.fake_hub(folder,status='unclear')
+                state=Path(folder)/'state.json'
+                with patch.object(d,'find_ops',return_value=str(executable)), \
+                     patch.object(d,'query',return_value=data([visit('acme')])) as query:
+                    with self.assertRaises(d.DigestError): d.run(UNTIL,state)
+                    self.fake_hub(folder,status=status)
+                    if status == 'already_sent':
+                        d.run(UNTIL+timedelta(days=1),state)
+                        self.assertEqual(d.load(state)['until'],UNTIL.isoformat())
+                    elif status == 'unavailable':
+                        with self.assertRaises(d.DigestError): d.run(UNTIL+timedelta(days=1),state)
+                        self.assertFalse(state.exists())
+                    else:
+                        with self.assertRaises(d.DigestError): d.run(UNTIL+timedelta(days=1),state)
+                        self.assertEqual(d.load(state.with_suffix('.pending.json'))['until'],
+                                         (UNTIL+timedelta(days=1)).isoformat())
+                        self.assertEqual(query.call_args.args[3],SINCE)
+                    entries=[json.loads(line) for line in log.read_text().splitlines()]
+                    self.assertEqual(entries[0]['args'][4],entries[1]['args'][4])
+                    self.assertEqual(entries[0]['text'],entries[1]['text'])
+                    self.assertEqual(entries[0]['html'],entries[1]['html'])
+                    if status in ('expired_not_sent','key_out_of_window'):
+                        self.assertEqual(len(entries),3)
+                        self.assertNotEqual(entries[1]['args'][4],entries[2]['args'][4])
+                    else:
+                        self.assertEqual(query.call_count,1)
+
     def test_retry_reuses_letter_and_key_and_success_advances_once(self):
         for code in (1,4):
             with self.subTest(code=code), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
@@ -599,6 +647,7 @@ class HubDelivery(unittest.TestCase):
             with self.subTest(code=code), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
                 executable, log = self.fake_hub(folder,code)
                 state = Path(folder) / 'state.json'
+                delay = 2 if code == 1 else 1
                 with patch.object(d, 'find_ops', return_value=str(executable)), \
                      patch.object(d, 'query', return_value=data([visit('acme')])) as query:
                     with self.assertRaises(d.DigestError): d.run(UNTIL,state)
@@ -606,14 +655,14 @@ class HubDelivery(unittest.TestCase):
                         with self.assertRaises(d.DigestError): d.run(UNTIL+timedelta(minutes=15),state)
                         self.assertEqual(len(log.read_text().splitlines()),1)
                     self.fake_hub(folder,0)
-                    d.run(UNTIL+timedelta(days=1),state)
+                    d.run(UNTIL+timedelta(days=delay),state)
                     self.assertEqual(query.call_args.args[3], SINCE)
-                    self.assertEqual(query.call_args.args[1], UNTIL+timedelta(days=1))
-                    self.assertEqual(d.load(state)['until'], (UNTIL+timedelta(days=1)).isoformat())
+                    self.assertEqual(query.call_args.args[1], UNTIL+timedelta(days=delay))
+                    self.assertEqual(d.load(state)['until'], (UNTIL+timedelta(days=delay)).isoformat())
                 entries=[json.loads(line) for line in log.read_text().splitlines()]
                 self.assertEqual(len(entries),2)
-                self.assertIn('Covering December 25 through December 27, 2026.', entries[1]['text'])
-                self.assertEqual(entries[1]['args'][4], 'portfolio-visits-2026-12-28')
+                self.assertIn('Covering December 25 through December ' + ('28' if delay == 2 else '27') + ', 2026.', entries[1]['text'])
+                self.assertEqual(entries[1]['args'][4], 'portfolio-visits-2026-12-' + ('29' if delay == 2 else '28'))
 
     def test_failed_rebuild_preserves_unsent_outbox(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
@@ -625,12 +674,12 @@ class HubDelivery(unittest.TestCase):
             pending_path = state.with_suffix('.pending.json')
             original = pending_path.read_bytes()
             with patch.object(d, 'query', side_effect=d.DigestError('database read failed')):
-                with self.assertRaises(d.DigestError): d.run(UNTIL + timedelta(days=1), state)
+                with self.assertRaises(d.DigestError): d.run(UNTIL + timedelta(days=2), state)
             self.assertEqual(pending_path.read_bytes(), original)
             self.assertFalse(state.exists())
             self.assertEqual(len(log.read_text().splitlines()), 1)
 
-    def test_unclear_never_rebuilds_and_expired_key_stops(self):
+    def test_unclear_never_rebuilds_at_any_age(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             executable, log=self.fake_hub(folder,4)
             state=Path(folder)/'state.json'
@@ -638,11 +687,11 @@ class HubDelivery(unittest.TestCase):
                  patch.object(d,'query',return_value=data([visit('acme')])) as query:
                 for now in (UNTIL, UNTIL+timedelta(days=1)):
                     with self.assertRaises(d.DigestError): d.run(now,state)
-                with self.assertRaisesRegex(d.DigestError,'expired'):
+                with self.assertRaises(d.DigestError):
                     d.run(UNTIL+timedelta(days=2),state)
                 self.assertEqual(query.call_count,1)
             entries=[json.loads(line) for line in log.read_text().splitlines()]
-            self.assertEqual(len(entries),2)
+            self.assertEqual(len(entries),3)
             self.assertEqual(entries[0]['args'][4],entries[1]['args'][4])
             self.assertEqual(entries[0]['text'],entries[1]['text'])
 
@@ -656,8 +705,8 @@ class HubDelivery(unittest.TestCase):
             self.assertEqual(pending['outcome'],'unclear')
             pending.pop('outcome')
             d.atomic(state.with_suffix('.pending.json'),pending)
-            with patch.object(d,'query') as query:
-                with self.assertRaisesRegex(d.DigestError,'expired'):
+            with patch.object(d,'query') as query, patch.object(d,'send',return_value='unclear'):
+                with self.assertRaises(d.DigestError):
                     d.run(UNTIL+timedelta(days=2),state)
                 query.assert_not_called()
 
@@ -668,10 +717,15 @@ class HubDelivery(unittest.TestCase):
                 self.assertEqual(d.send(letter,UNTIL),'unsent')
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             executable,log=self.fake_hub(folder,0,pause=30)
+            import shlex
+            executable.write_text("#!/bin/sh\nprintf '%s\\n' \"$9\" \"${11}\" > " + shlex.quote(str(log)) + "\nexec /bin/sleep 30\n")
             with patch.object(d,'find_ops',return_value=str(executable)),patch.object(d,'HUB_TIMEOUT',5):
                 self.assertEqual(d.send(letter,UNTIL),'unclear')
-            entry=json.loads(log.read_text())
-            self.assertFalse(Path(entry['args'][entry['args'].index('--text-file')+1]).parent.exists())
+            paths=log.read_text().splitlines()
+            self.assertEqual(len(paths),2)
+            for path in paths:
+                self.assertFalse(Path(path).exists())
+                self.assertFalse(Path(path).parent.exists())
 
     def test_counted_companies_include_partly_told_companies(self):
         visits = [visit('acme', ident=index+1) for index in range(45)]

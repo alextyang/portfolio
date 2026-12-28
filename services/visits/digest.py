@@ -786,6 +786,20 @@ def hub_command(executable, letter, until, text_path, html_path):
             '--html-file', str(html_path), '--json']
 
 
+def parse_hub_status(output):
+    try:
+        reply = json.loads(output)
+        status = reply.get('status') if isinstance(reply, dict) else None
+    except (ValueError, UnicodeError, TypeError):
+        return 'unclear'
+    if not isinstance(status, str):
+        return 'unclear'
+    return {'sent': 'sent', 'already_sent': 'sent', 'not_sent': 'unsent',
+            'unclear': 'unclear', 'unavailable': 'unclear', 'refused': 'refused',
+            'expired_not_sent': 'expired_not_sent',
+            'key_out_of_window': 'key_out_of_window'}.get(status, 'unclear')
+
+
 def send(letter, until):
     executable = find_ops()
     if not executable:
@@ -807,7 +821,7 @@ def send(letter, until):
                 paths.append(path)
             try:
                 result = subprocess.run(hub_command(executable, letter, until, *paths),
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                         timeout=HUB_TIMEOUT, check=False)
                 started = True
             except subprocess.TimeoutExpired:
@@ -815,7 +829,7 @@ def send(letter, until):
                 return 'unclear'
             except OSError:
                 return 'unsent'
-            return {0: 'sent', 1: 'unsent', 2: 'refused'}.get(result.returncode, 'unclear')
+            return parse_hub_status(result.stdout)
     except OSError:
         return 'unclear' if started else 'unsent'
 
@@ -827,62 +841,71 @@ def run(now, state_path=STATE):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
-        state = load(state_path)
-        pending_path = state_path.with_suffix('.pending.json')
-        pending = load(pending_path)
-        if pending and state and stamp(state['until']) >= stamp(pending['until']):
-            pending_path.unlink()
-            pending = None
-        rebuild = False
-        if pending:
-            end = stamp(pending['until'])
-            outcome = pending.get('outcome', 'unclear')
-            if outcome == 'unclear' and not key_valid(end, now):
-                raise DigestError('unclear delivery key expired; reconciliation required')
-            rebuild = outcome in ('unsent', 'refused') and (
-                latest_cutoff(now) > end or (outcome == 'unsent' and not key_valid(end, now)))
-            if outcome == 'refused' and not rebuild:
-                raise DigestError('hub refused delivery; waiting for next window')
-        if pending is None or rebuild:
-            if pending is None and not is_due(now, state):
+        # One settlement and one rebuilt submission per invocation, never a loop
+        # on a hub that keeps refusing a fresh key. The next scheduled run retries.
+        for _ in range(2):
+            if not run_locked(now, state_path):
                 return
-            since, until = window(now, state)
-            if pending:
-                since = stamp(pending['since'])
-            if since >= until:
-                return
-            origin = stamp(pending['origin']) if pending else (stamp(state.get('origin', state['until'])) if state else since)
-            delivered = state.get('delivered', []) if state else []
-            facts = query(origin, until, delivered, since)
-            failed = rebuild or bool(state and state.get('previous_send_failed'))
-            letter = render(facts, since, until, failed)
-            next_ids = sorted(set(delivered) | {str(UUID(str(value))) for value in facts.get('processed_ids', [])})
-            if letter is None:
-                atomic(state_path, {'until': until.isoformat(), 'origin': origin.isoformat(), 'delivered': next_ids})
-                if pending_path.exists():
-                    pending_path.unlink()
-                return
-            pending = {'since': since.isoformat(), 'until': until.isoformat(), 'letter': letter,
-                       'origin': origin.isoformat(), 'delivered': next_ids,
-                       'outcome': 'unclear', 'send_failed': failed}
-            atomic(pending_path, pending)
-        # Persist ambiguity before starting: a crash can never authorize a new key.
-        pending['outcome'] = 'unclear'
-        atomic(pending_path, pending)
-        outcome = send(pending['letter'], stamp(pending['until']))
-        if outcome != 'sent':
-            pending['outcome'] = outcome
-            pending['send_failed'] = True
-            atomic(pending_path, pending)
-            messages = {'unsent': 'hub did not send; retry later',
-                        'unclear': 'hub delivery unclear; retry with the same key',
-                        'refused': 'hub refused delivery; waiting for next window'}
-            raise DigestError(messages[outcome])
-        atomic(state_path, {'until': pending['until'], 'origin': pending['origin'],
-                            'delivered': pending.get('delivered', []),
-                            'previous_send_failed': pending.get('send_failed', False)})
-        pending_path.unlink()
+        raise DigestError('hub requested another window; retry later')
 
+
+def run_locked(now, state_path):
+    state = load(state_path)
+    pending_path = state_path.with_suffix('.pending.json')
+    pending = load(pending_path)
+    if pending and state and stamp(state['until']) >= stamp(pending['until']):
+        pending_path.unlink()
+        pending = None
+    rebuild = False
+    if pending:
+        end = stamp(pending['until'])
+        outcome = pending.get('outcome', 'unclear')
+        rebuild = (outcome in ('expired_not_sent', 'key_out_of_window')
+                   or (outcome == 'unsent' and not key_valid(end, now))
+                   or (outcome == 'refused' and latest_cutoff(now) > end))
+        if outcome == 'refused' and not rebuild:
+            raise DigestError('hub refused delivery; waiting for next window')
+    if pending is None or rebuild:
+        if pending is None and not is_due(now, state):
+            return
+        since, until = window(now, state)
+        if pending:
+            since = stamp(pending['since'])
+        if since >= until:
+            return
+        origin = stamp(pending['origin']) if pending else (stamp(state.get('origin', state['until'])) if state else since)
+        delivered = state.get('delivered', []) if state else []
+        facts = query(origin, until, delivered, since)
+        failed = rebuild or bool(state and state.get('previous_send_failed'))
+        letter = render(facts, since, until, failed)
+        next_ids = sorted(set(delivered) | {str(UUID(str(value))) for value in facts.get('processed_ids', [])})
+        if letter is None:
+            atomic(state_path, {'until': until.isoformat(), 'origin': origin.isoformat(), 'delivered': next_ids})
+            if pending_path.exists():
+                pending_path.unlink()
+            return
+        pending = {'since': since.isoformat(), 'until': until.isoformat(), 'letter': letter,
+                   'origin': origin.isoformat(), 'delivered': next_ids,
+                   'outcome': 'unclear', 'send_failed': failed}
+        atomic(pending_path, pending)
+    # Persist ambiguity before starting: a crash can never authorize a new key.
+    pending['outcome'] = 'unclear'
+    atomic(pending_path, pending)
+    outcome = send(pending['letter'], stamp(pending['until']))
+    if outcome != 'sent':
+        pending['outcome'] = outcome
+        pending['send_failed'] = True
+        atomic(pending_path, pending)
+        if outcome in ('expired_not_sent', 'key_out_of_window'):
+            return True
+        messages = {'unsent': 'hub did not send; retry later',
+                    'unclear': 'hub delivery unclear; retry with the same key',
+                    'refused': 'hub refused delivery; waiting for next window'}
+        raise DigestError(messages[outcome])
+    atomic(state_path, {'until': pending['until'], 'origin': pending['origin'],
+                        'delivered': pending.get('delivered', []),
+                        'previous_send_failed': pending.get('send_failed', False)})
+    pending_path.unlink()
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
