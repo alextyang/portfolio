@@ -27,11 +27,14 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-4a1a13c6",
+   "verified_sha": "c20183206f68ecaffc37a40904b297358334ceff",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-28T07:20:01.859680Z",
+   "verified_at": "2026-12-28T07:20:01.859680Z",
+   "reconciled_reason": "Landed on main and live; checked on the live sites and the real dashboard with tagged test visits"
   },
   {
    "id": "T-02",
@@ -49,12 +52,14 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "in_progress",
+   "status": "verified",
    "worker_id": "w-5abe5e9f",
-   "verified_sha": null,
-   "verified_by": null,
+   "verified_sha": "c20183206f68ecaffc37a40904b297358334ceff",
+   "verified_by": "ops spec reconcile",
    "blocked_reason": null,
-   "updated_at": "2026-12-28T05:18:21.623271Z"
+   "updated_at": "2026-12-28T07:20:01.860011Z",
+   "verified_at": "2026-12-28T07:20:01.860011Z",
+   "reconciled_reason": "Landed on main and live; checked on the live sites and the real dashboard with tagged test visits"
   },
   {
    "id": "T-03",
@@ -74,12 +79,15 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-206f9d6e",
+   "verified_sha": "c20183206f68ecaffc37a40904b297358334ceff",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-28T07:20:01.860021Z",
+   "verified_at": "2026-12-28T07:20:01.860021Z",
+   "reconciled_reason": "Landed on main and live; checked on the live sites and the real dashboard with tagged test visits"
   }
  ],
- "updated_at": 1798435101.623
+ "updated_at": 1798442401.86
 }
