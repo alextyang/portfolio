@@ -25,11 +25,13 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-6c5e2f77",
+   "verified_sha": "2e462b9e61de6cd350962fcca8cfdadcf8b48200",
+   "verified_by": "rev-b6bfe980",
+   "blocked_reason": null,
+   "updated_at": "2026-12-28T03:23:29.655877Z",
+   "verified_at": "2026-12-28T03:23:29.655877Z"
   },
   {
    "id": "T-02",
@@ -47,12 +49,15 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
-   "verified_sha": null,
-   "verified_by": null,
-   "blocked_reason": null
+   "status": "verified",
+   "worker_id": "w-a004bb24",
+   "verified_sha": "13d7b0446c6c20b7e750a7011289812723f52262",
+   "verified_by": "ops spec reconcile",
+   "blocked_reason": null,
+   "updated_at": "2026-12-28T03:44:42.548643Z",
+   "verified_at": "2026-12-28T03:44:42.548643Z",
+   "reconciled_reason": "Review findings fixed in one pass and checked inline: 29 tests pass on both Pythons, classic and compressed copies of the real resume keep all links and identical rendering, and the installed watcher tagged new, replaced and overwritten PDFs in Downloads."
   }
  ],
- "updated_at": 1798427555.36
+ "updated_at": 1798429482.549
 }

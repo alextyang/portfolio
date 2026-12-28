@@ -6,6 +6,10 @@
   (`on` or `off`), then the host default. `/portfolio` reuses the homepage at its own address,
   including Resume/Contact query panels; `/portfolio/` permanently redirects to `/portfolio`.
   Canonical remains `https://alexya.ng/`. Unknown query parameters remain in the landing URL.
+- **Resume ref tagger:** the MacBook service `com.alexyang.portfolio.resume-ref` (source
+  `scripts/resume-ref/`) watches Downloads and adds `?ref=COMPANY` to portfolio links in newly
+  exported resume PDFs, using the company in the most recently edited resume docx in Downloads or
+  `~/Write/Resumes`. After changing it, copy the folder with `vendor/` and register it again.
 - **Plain server HTML:** Every page renders host-independent, plain server HTML:
   server HTML emits no `data-print` and no `data-atoms` on `<html>` (pages stay static), with no
   preconnect to the print asset host, no `printEngine` import, no atom image requests, and no print
