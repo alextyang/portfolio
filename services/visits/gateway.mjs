@@ -1,6 +1,5 @@
 import http from 'node:http';
 import https from 'node:https';
-import { Transform } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
 const productionOrigins = ['https://alexya.ng', 'https://www.alexya.ng', 'https://alex.garden', 'https://www.alex.garden'];
@@ -77,17 +76,32 @@ export function createGateway(env = process.env, log = line => console.error(lin
       res.end(body);
     };
     const failure = () => {
-      if (failed || res.destroyed) return;
+      if (failed || res.destroyed || req.aborted) return;
       failed = true;
+      abort();
       log('visits gateway: upstream request failed');
       if (res.headersSent) res.destroy();
       else reply(502, 'Dashboard temporarily unavailable.\n');
     };
     try {
-      // Canonicalize before security checks; send this exact path upstream too.
-      const url = new URL(req.url, publicOrigin);
-      const path = decodeURIComponent(url.pathname).replace(/\/+$/, '') || '/';
-      if (path.includes('\\') || /[\u0000-\u001f]/.test(path)) return reply(400, 'Bad request\n');
+      let url;
+      let path;
+      try {
+        // Validate the raw path before URL parsing can erase dot segments or backslashes.
+        if (!req.url.startsWith('/') || req.url.includes('#')) throw new Error('path');
+        const rawPath = req.url.split('?')[0];
+        const decoded = decodeURIComponent(rawPath);
+        if ([rawPath, decoded].some(value => /\\|\/\/|[\u0000-\u0020\u007f]/.test(value) ||
+            value.split('/').some(segment => segment === '.' || segment === '..'))) throw new Error('path');
+        // Umami rewrites team-prefixed routes. Apply its routing before any policy check.
+        path = decoded;
+        while (/^\/teams\/[^/]+(?:\/|$)/i.test(path)) path = path.replace(/^\/teams\/[^/]+/i, '') || '/';
+        path = path.replace(/\/$/, '') || '/';
+        if (/^\/api(?:\/|%|$)/i.test(path) && rawPath.includes('%')) throw new Error('path');
+        url = new URL(req.url, publicOrigin);
+        url.pathname = path;
+        path = url.pathname.toLowerCase();
+      } catch { return reply(400, 'Bad request\n'); }
       const sameOrigin = req.headers['sec-fetch-site'] === 'same-origin' &&
         (!req.headers.origin || req.headers.origin === publicOrigin);
       if (path === '/site-panel') {
@@ -111,7 +125,8 @@ export function createGateway(env = process.env, log = line => console.error(lin
       if (/^\/api\/(send|record)(\/|$)/.test(path)) return reply(404, 'Not found\n');
       // These routes mint credentials. Verify is the sole auth route needed by the UI.
       if ((/^\/api\/auth(?:\/|$)/.test(path) && path !== '/api/auth/verify') ||
-          /^\/api\/2fa(?:\/|$)/.test(path) || path === '/api/me/password' || /^\/api\/share(?:\/|$)/.test(path)) {
+          /^\/api\/2fa(?:\/|$)/.test(path) || path === '/api/me/password' ||
+          /^\/api\/me\/api-keys(?:\/|$)/.test(path) || /^\/api\/share(?:\/|$)/.test(path)) {
         return reply(404, 'Not found\n');
       }
       const signed = path.startsWith('/api/') && sameOrigin;
@@ -119,46 +134,54 @@ export function createGateway(env = process.env, log = line => console.error(lin
       delete headers.authorization;
       delete headers.cookie;
       headers.host = upstream.host;
-      if (signed) headers.authorization = `Bearer ${await login()}`;
+      let body;
+      if (signed) {
+        const limit = 1024 * 1024;
+        if (Number(req.headers['content-length']) > limit) return reply(413, 'Request body too large\n');
+        body = await new Promise((resolve, reject) => {
+          const chunks = [];
+          let size = 0;
+          const cleanup = () => {
+            req.off('data', data);
+            req.off('end', end);
+            req.off('error', error);
+            req.off('aborted', aborted);
+          };
+          const data = chunk => {
+            size += chunk.length;
+            if (size > limit) { cleanup(); resolve(null); }
+            else chunks.push(chunk);
+          };
+          const end = () => { cleanup(); resolve(Buffer.concat(chunks)); };
+          const error = err => { cleanup(); reject(err); };
+          const aborted = () => error(new Error('client aborted'));
+          req.on('data', data).once('end', end).once('error', error).once('aborted', aborted);
+        });
+        if (body === null) return reply(413, 'Request body too large\n');
+        headers['content-length'] = String(body.length);
+        headers.authorization = `Bearer ${await login()}`;
+      }
       if (res.destroyed || req.aborted) return;
-      // Normal bodies stream through unchanged. Retain at most 8 MiB solely for a 401 retry.
-      const chunks = [];
-      let size = 0;
-      let replayable = true;
-      let bodyDone = false;
-      let finishBody;
-      const bodyFinished = new Promise(resolve => { finishBody = resolve; });
-      req.once('aborted', () => { replayable = false; finishBody(); });
-      const capture = new Transform({ transform(chunk, encoding, callback) {
-        if (signed && replayable) {
-          size += chunk.length;
-          if (size <= 8 * 1024 * 1024) chunks.push(Buffer.from(chunk));
-          else { replayable = false; chunks.length = 0; }
-        }
-        callback(null, chunk);
-      } });
-      capture.on('end', () => { bodyDone = true; finishBody(); });
-      capture.on('error', failure);
 
       const proxy = (retry = false) => {
-        active = transport.request({
+        let abandoned = false;
+        const outgoing = transport.request({
           protocol: upstream.protocol, hostname: upstream.hostname, port: upstream.port,
           method: req.method, path: url.pathname + url.search, headers,
         }, async upstreamResponse => {
           incoming = upstreamResponse;
-          upstreamResponse.on('error', failure);
+          upstreamResponse.on('error', () => { if (!abandoned) failure(); });
           if (signed && upstreamResponse.statusCode === 401 && !retry) {
-            upstreamResponse.resume();
-            // An upstream can reject before consuming the body. Drain it to finish capture.
-            capture.unpipe(active);
-            capture.resume();
+            // The peer may close without reading any of the body. Suppress errors
+            // from this attempt and release its socket before starting another.
+            abandoned = true;
+            outgoing.setTimeout(0);
+            upstreamResponse.destroy();
+            outgoing.destroy();
             try {
               const stale = headers.authorization.slice(7);
               headers.authorization = `Bearer ${await login(stale)}`;
-              if (!bodyDone) await bodyFinished;
-              if (res.destroyed) return;
-              if (!replayable) throw new Error('body exceeds retry buffer');
-              proxy(true);
+              if (!res.destroyed && !req.aborted) proxy(true);
             } catch { failure(); }
             return;
           }
@@ -167,16 +190,19 @@ export function createGateway(env = process.env, log = line => console.error(lin
             if (name.startsWith('access-control-') || ['x-frame-options', 'set-cookie', 'content-security-policy-report-only'].includes(name)) delete responseHeaders[name];
           }
           responseHeaders['content-security-policy'] = csp(responseHeaders['content-security-policy']);
-          responseHeaders['cache-control'] = 'no-store';
-          // Caches must never reuse a signed response for a cross-site request.
-          responseHeaders.vary = [responseHeaders.vary, 'Sec-Fetch-Site', 'Origin'].filter(Boolean).join(', ');
+          if (!(req.method === 'GET' && path.startsWith('/_next/static/'))) {
+            responseHeaders['cache-control'] = 'no-store';
+            // Caches must never reuse a signed response for a cross-site request.
+            responseHeaders.vary = [responseHeaders.vary, 'Sec-Fetch-Site', 'Origin'].filter(Boolean).join(', ');
+          }
           res.writeHead(upstreamResponse.statusCode, responseHeaders);
           upstreamResponse.pipe(res);
         });
-        active.setTimeout(30000, () => active.destroy(new Error('timeout')));
-        active.on('error', failure);
-        if (retry) active.end(Buffer.concat(chunks));
-        else req.pipe(capture).pipe(active);
+        active = outgoing;
+        outgoing.setTimeout(30000, () => outgoing.destroy(new Error('timeout')));
+        outgoing.on('error', () => { if (!abandoned) failure(); });
+        if (signed) outgoing.end(body);
+        else req.pipe(outgoing);
       };
       proxy();
     } catch { failure(); }

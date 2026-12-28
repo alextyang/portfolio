@@ -1,0 +1,31 @@
+# Private dashboard front for the visits collector: signs in on the server and allows embedding by the portfolio only.
+# Reuses the Umami image for its Node 22. Loopback only: visits.lan reaches it over the private network.
+name: portfolio-visits-gateway
+services:
+  gateway:
+    image: ghcr.io/umami-software/umami:3.5.1
+    container_name: portfolio-visits-gateway
+    network_mode: host
+    command: ["node", "/etc/portfolio/visits/gateway.mjs"]
+    volumes:
+      - /etc/portfolio/visits/gateway.mjs:/etc/portfolio/visits/gateway.mjs:ro
+    env_file: /etc/portfolio/secrets/visits-gateway.env
+    environment:
+      HOST: 127.0.0.1
+      PORT: "28796"
+      UPSTREAM: http://127.0.0.1:28795
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "2" }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:28796/site-panel',{headers:{Origin:(process.env.PANEL_ORIGINS || 'https://alexya.ng').split(/[ ,]+/)[0]}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s

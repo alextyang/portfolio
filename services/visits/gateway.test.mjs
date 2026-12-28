@@ -16,7 +16,7 @@ async function listen(server) {
 
 function request(base, path, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request(`${base}${path}`, { method, headers: { ...(body ? { 'content-length': Buffer.byteLength(body) } : {}), ...headers } }, res => {
+    const req = http.request(base, { path, method, headers: { ...(body ? { 'content-length': Buffer.byteLength(body) } : {}), ...headers } }, res => {
       const chunks = [];
       res.on('data', chunk => chunks.push(chunk));
       res.on('error', reject);
@@ -28,8 +28,16 @@ function request(base, path, { method = 'GET', headers = {}, body } = {}) {
 }
 
 async function fixture(t) {
-  const state = { logins: 0, requests: [], expired: false, heartbeat: 200, loginStatus: 200, force401: false };
+  const state = { logins: 0, requests: [], expired: false, heartbeat: 200, loginStatus: 200, force401: false, earlyRejects: 0, earlyClosed: 0 };
   const upstream = http.createServer(async (req, res) => {
+    if (req.url === '/api/early401' && req.headers.authorization === `Bearer ${secret}1`) {
+      state.earlyRejects++;
+      req.socket.once('close', () => { state.earlyClosed++; });
+      // Deliberately leave the 500 KiB body unread and close immediately after the 401.
+      res.writeHead(401, { connection: 'close' });
+      res.end('{"error":"expired"}');
+      return;
+    }
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks);
@@ -47,6 +55,12 @@ async function fixture(t) {
       res.writeHead(state.loginStatus);
       return res.end(JSON.stringify({ token: secret + state.logins }));
     }
+    if (req.url.startsWith('/_next/static/')) {
+      res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+      res.setHeader('vary', 'Accept-Encoding');
+      return res.end('static');
+    }
+    if (req.url === '/upload') return res.end(JSON.stringify({ bytes: body.length }));
     if (req.url === '/api/heartbeat') { res.writeHead(state.heartbeat); return res.end('{}'); }
     if (req.url === '/api/auth/sso') return res.end(JSON.stringify({ token: 'sso-secret' }));
     if (req.url === '/api/large') {
@@ -180,7 +194,7 @@ test('concurrent first requests share a login', async t => {
 
 test('blocks credential routes and collection; redirects root, login and logout', async t => {
   const { base, state } = await fixture(t);
-  for (const path of ['/api/auth/login', '/api/auth/sso', '/api/auth/sso/', '/api/auth/%73so', '/api/2fa/verify', '/api/me/password', '/api/share/slug', '/api/send', '/api/record']) {
+  for (const path of ['/api/auth/login', '/api/auth/sso', '/api/auth/sso/', '/api/2fa/verify', '/api/me/password', '/api/me/api-keys', '/api/me/api-keys/key-id', '/API/ME/API-KEYS/', '/api/share/slug', '/api/send', '/api/record']) {
     const result = await request(base, path, { method: 'POST', headers: same });
     assert.equal(result.status, 404, path);
     assert.ok(!JSON.stringify(result).includes(secret));
@@ -214,13 +228,13 @@ test('login failure never forwards upstream response or secrets', async t => {
   assert.deepEqual(logs, ['visits gateway: upstream request failed']);
 });
 
-test('streams large bodies both ways and survives a client abort', async t => {
+test('streams large responses and unsigned uploads and survives a client abort', async t => {
   const { base } = await fixture(t);
   const large = await request(base, '/api/large', { headers: same });
   assert.equal(large.status, 200);
   assert.equal(large.body.length, 10 * 1024 * 1024);
   assert.equal(large.body, 'x'.repeat(10 * 1024 * 1024));
-  const upload = await request(base, '/api/upload', { method: 'POST', headers: same, body: Buffer.alloc(12 * 1024 * 1024, 'y') });
+  const upload = await request(base, '/upload', { method: 'POST', headers: same, body: Buffer.alloc(12 * 1024 * 1024, 'y') });
   assert.equal(upload.status, 200);
   assert.equal(JSON.parse(upload.body).bytes, 12 * 1024 * 1024);
   await new Promise(resolve => {
@@ -249,4 +263,107 @@ test('password is mandatory with a clear startup failure', () => {
   const child = spawnSync(process.execPath, ['services/visits/gateway.mjs'], { env: { ...process.env, UMAMI_PASSWORD: '' }, encoding: 'utf8' });
   assert.equal(child.status, 1);
   assert.equal(child.stderr.trim(), 'UMAMI_PASSWORD is required');
+});
+
+
+test('rejects ambiguous and malformed paths with 400 and no upstream error log', async t => {
+  const { base, state, logs } = await fixture(t);
+  for (const path of [
+    '/api//auth/sso', '/api//me/password', '//', '/%ZZ',
+    '/api/./data', '/api/../data', '/api/%2e/data', '/api/%2e%2e/data',
+    '/api/da\\ta', '/api/%5cdata', '/api/%00data', '/api/%7fdata',
+    '/api/auth/%73so', '/api/%64ata', '/%61pi/data', '/API/me/%61pi-keys',
+    '/teams/x/api//send', '/teams/x/api/%73end', '/teams/x/../api/data',
+  ]) {
+    const result = await request(base, path, { headers: same });
+    assert.equal(result.status, 400, path);
+    assert.equal(result.body, 'Bad request\n', path);
+  }
+  assert.equal(state.requests.length, 0);
+  assert.deepEqual(logs, []);
+});
+
+test('applies redirect, block and signing checks after team rewrites, ignoring case', async t => {
+  const { base, state, logs } = await fixture(t);
+  for (const path of [
+    '/teams/x/api/send', '/teams/x/api/record', '/teams/x/api/auth/sso',
+    '/teams/x/api/me/password', '/teams/x/api/me/api-keys',
+    '/TEAMS/X/API/ME/API-KEYS/key', '/teams/x/teams/y/api/auth/login',
+  ]) {
+    assert.equal((await request(base, path, { method: 'POST', headers: same })).status, 404, path);
+  }
+  for (const path of ['/teams/x/login', '/teams/x/logout', '/TEAMS/X/LOGIN', '/teams/x/']) {
+    const result = await request(base, path);
+    assert.equal(result.status, 302, path);
+    assert.match(result.headers.location, /\?view=tag&date=90day$/);
+  }
+  assert.equal(state.requests.length, 0);
+  for (const [path, forwarded] of [
+    ['/teams/x/api/data?value=original%20query', '/api/data?value=original%20query'],
+    ['/TEAMS/X/API/data', '/API/data'],
+  ]) {
+    assert.equal((await request(base, path, { headers: same })).status, 200);
+    assert.equal(state.requests.at(-1).url, forwarded);
+    assert.equal(state.requests.at(-1).headers.authorization, `Bearer ${secret}1`);
+  }
+  const crossSite = await request(base, '/teams/x/api/data', { headers: { 'sec-fetch-site': 'cross-site' } });
+  assert.equal(crossSite.status, 401);
+  assert.equal(state.requests.at(-1).url, '/api/data');
+  assert.equal(state.requests.at(-1).headers.authorization, undefined);
+  assert.deepEqual(logs, []);
+});
+
+test('buffers and retries 500 KiB when upstream sends 401 and closes without reading', async t => {
+  const { base, state, logs } = await fixture(t);
+  const body = Buffer.alloc(500 * 1024, 'a');
+  const result = await request(base, '/api/early401', { method: 'POST', headers: same, body });
+  assert.equal(result.status, 200);
+  assert.equal(JSON.parse(result.body).bytes, body.length);
+  assert.equal(state.logins, 2);
+  assert.equal(state.earlyRejects, 1);
+  assert.equal(state.earlyClosed, 1);
+  assert.equal(state.requests.at(-1).headers['content-length'], String(body.length));
+  assert.equal(state.requests.at(-1).headers.authorization, `Bearer ${secret}2`);
+  assert.ok(!JSON.stringify(result).includes(secret));
+  assert.deepEqual(logs, []);
+});
+
+test('caps signed bodies at 1 MiB for content-length and chunked requests', async t => {
+  const { base, state, logs } = await fixture(t);
+  const body = Buffer.alloc(1024 * 1024 + 1, 'b');
+  for (const headers of [same, { ...same, 'content-length': undefined, 'transfer-encoding': 'chunked' }]) {
+    // The helper adds content-length normally; omit it explicitly for chunked framing.
+    const result = await new Promise((resolve, reject) => {
+      const framing = { ...headers };
+      if (framing['transfer-encoding']) delete framing['content-length'];
+      else framing['content-length'] = body.length;
+      const req = http.request(base, { path: '/api/upload', method: 'POST', headers: framing }, res => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode }));
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+    assert.equal(result.status, 413);
+  }
+  assert.equal(state.requests.length, 0);
+  assert.deepEqual(logs, []);
+  const atLimit = await request(base, '/api/upload', { method: 'POST', headers: same, body: body.subarray(0, 1024 * 1024) });
+  assert.equal(atLimit.status, 200);
+  assert.equal(JSON.parse(atLimit.body).bytes, 1024 * 1024);
+});
+
+test('retains caching for GET hashed assets only', async t => {
+  const { base } = await fixture(t);
+  const path = '/_next/static/chunks/hashed-script.js';
+  const asset = await request(base, path);
+  assert.equal(asset.status, 200);
+  assert.equal(asset.headers['cache-control'], 'public, max-age=31536000, immutable');
+  assert.equal(asset.headers.vary, 'Accept-Encoding');
+  const head = await request(base, path, { method: 'HEAD' });
+  assert.equal(head.headers['cache-control'], 'no-store');
+  assert.match(head.headers.vary, /Sec-Fetch-Site/);
+  assert.match(head.headers.vary, /Origin/);
+  const api = await request(base, '/api/data', { headers: same });
+  assert.equal(api.headers['cache-control'], 'no-store');
 });
