@@ -3,7 +3,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
-    COLLECTOR, HOSTS, WEBSITE, canCollect, normalizeRef, normalizeUrl,
+    COLLECTOR, HOSTS, WEBSITE, canCollect, clickLabel, normalizeRef, normalizeUrl,
     trackingOff, rememberedRef, recordingBody, replayChunks, sanitizeReplay, type ReplayEvent,
 } from "./helpers";
 
@@ -347,7 +347,7 @@ function createVisit(initialRef: string) {
         }
         const element = event.target instanceof Element ? event.target.closest('a,button,[role="button"]') : null;
         if (!element || element.closest(".visits-notice,[contenteditable]:not([contenteditable=\"false\"]),input,textarea")) return;
-        const label = (element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ").slice(0, 60);
+        const label = clickLabel(element);
         const href = element.getAttribute("href");
         if (href) {
             try {

@@ -212,3 +212,16 @@ export function replayChunks(events: ReplayEvent[], firstTimestamp: number): { b
     flush();
     return chunks;
 }
+
+
+type LabelNode = { nodeType: number; textContent: string | null; childNodes: ArrayLike<LabelNode> };
+
+export function clickLabel(element: LabelNode & Pick<Element, "getAttribute" | "querySelector">): string {
+    function text(node: LabelNode): string {
+        if (node.nodeType === 3) return node.textContent ?? "";
+        return Array.from(node.childNodes, child => child.nodeType === 3 ? text(child) : ` ${text(child)} `).join("");
+    }
+    const heading = element.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]');
+    return (element.getAttribute("aria-label") || (heading && text(heading)) || text(element))
+        .replace(/\s+/g, " ").trim().slice(0, 60);
+}
