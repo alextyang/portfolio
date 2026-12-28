@@ -1,12 +1,12 @@
 ---
-change_id: aliases-and-visits
+change_id: visit-tracking
 spec_impact: new_delta
 grilled: false
 grilled_at: 
 approved_by: 
 ---
 
-# Proposal: aliases-and-visits
+# Proposal: visit-tracking
 
 ## Why
 Alex, 2026-12-27: "Add 'alex.garden' URL as a portfolio alias, defaulting to print mode. And, 'alexya.ng/portfolio',
@@ -16,19 +16,9 @@ macbook downloads, then adjusts the ref param based on the name of the most rece
 always have the company name in it. It should work on any of the url variations"
 
 ## Scope & Non-Goals
-- **In Scope:** alex.garden serving the portfolio in print by default; alexya.ng/portfolio serving it plain by default;
-  a `?ref=` company tag on any portfolio URL; session analytics on Alex's own server; a MacBook automation that tags
-  the portfolio links in newly exported resume PDFs.
-- **Non-Goals:** changing what the pages look like; tracking other sites (genre.alex.garden, other subdomains);
-  cookies or third-party analytics services; editing the resume documents or any PDF exported before the automation
-  was switched on.
-
-## Decided in the request
-- "Default" means the visitor's own choice still wins: an explicit `?print=` value, then the saved footer switch, then
-  the address.
-- Aliases keep their own address in the browser; search engines are pointed at alexya.ng.
-- The ref is the company from the newest edited resume docx. If that name has no company, the PDF is left alone and
-  Alex is notified, because crediting the wrong company is worse than none.
+- **In Scope:** a `?ref=` company tag on any portfolio address; session analytics on Alex's own server.
+- **Non-Goals:** changing what the pages look like; tracking other sites (genre.alex.garden, other subdomains); cookies or
+  third-party analytics services. The aliases and the resume PDF tagger are the change `aliases-and-resume-ref`.
 
 ## Open decisions
 

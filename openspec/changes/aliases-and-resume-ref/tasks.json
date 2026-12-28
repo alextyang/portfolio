@@ -1,19 +1,17 @@
 {
  "schema": "ops.spec.tasks/v1",
- "change_id": "aliases-and-visits",
+ "change_id": "aliases-and-resume-ref",
  "tasks": [
   {
    "id": "T-01",
-   "title": "alex.garden defaults to print, /portfolio defaults to plain, and visits are recorded with their company ref",
+   "title": "alex.garden defaults to print and /portfolio serves the plain homepage",
    "spec_refs": [
-    "product/spec.md#portfolio-aliases",
-    "product/spec.md#application-tracking"
+    "product/spec.md#portfolio-aliases"
    ],
    "role": "implementer",
    "allow_paths": [
     "app/layout.tsx",
     "app/portfolio/**",
-    "components/analytics/**",
     "components/print/**",
     "components/content/mobileVideoEntry.tsx",
     "components/content/casePoster.tsx",
@@ -56,5 +54,5 @@
    "blocked_reason": null
   }
  ],
- "updated_at": 1798427150.822
+ "updated_at": 1798427555.36
 }

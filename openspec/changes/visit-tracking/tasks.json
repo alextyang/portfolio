@@ -1,0 +1,32 @@
+{
+ "schema": "ops.spec.tasks/v1",
+ "change_id": "visit-tracking",
+ "tasks": [
+  {
+   "id": "T-01",
+   "title": "Visits are recorded with their company ref and shown in the visits dashboard",
+   "spec_refs": [
+    "product/spec.md#application-tracking"
+   ],
+   "role": "implementer",
+   "allow_paths": [
+    "app/layout.tsx",
+    "components/analytics/**",
+    "STATE.md"
+   ],
+   "locked_test_paths": [],
+   "verify_cmds": [
+    "npm run build",
+    "npx tsc --noEmit -p ."
+   ],
+   "depends_on": [],
+   "review_required": true,
+   "status": "pending",
+   "worker_id": null,
+   "verified_sha": null,
+   "verified_by": null,
+   "blocked_reason": null
+  }
+ ],
+ "updated_at": 1798427556.375
+}
