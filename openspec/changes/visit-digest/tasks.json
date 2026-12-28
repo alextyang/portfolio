@@ -19,12 +19,13 @@
    ],
    "depends_on": [],
    "review_required": true,
-   "status": "pending",
-   "worker_id": null,
+   "status": "in_progress",
+   "worker_id": "w-d15d0eee",
    "verified_sha": null,
    "verified_by": null,
-   "blocked_reason": null
+   "blocked_reason": null,
+   "updated_at": "2026-12-28T06:44:41.344121Z"
   }
  ],
- "updated_at": 1798439447.403
+ "updated_at": 1798440281.345
 }
