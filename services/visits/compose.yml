@@ -14,8 +14,6 @@ services:
       DISABLE_UPDATES: "1"
       PRIVATE_MODE: "1"
       CLIENT_IP_HEADER: x-forwarded-for
-      # Cloudflare sends only the country, so look the city up from the visitor's address instead.
-      SKIP_LOCATION_HEADERS: "1"
       NODE_OPTIONS: --max-old-space-size=384
     mem_limit: 768m
     # The image's start-docker.sh forces HOSTNAME=0.0.0.0, which on the host network means every interface.
