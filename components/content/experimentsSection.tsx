@@ -8,9 +8,12 @@ import campfirePrintPoster from "./campfire-print-poster.png";
 import emotionGlyphPoster from "./emotion-glyph-poster.png";
 import emotionPoster from "./emotion-poster.png";
 import emotionPrintPoster from "./emotion-print-poster.png";
+import partyGameDarkPoster from "./party-game-dark-poster.png";
+import partyGamePoster from "./party-game-poster.png";
+import partyGamePrintPoster from "./party-game-print-poster.png";
 import { usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
 
-type ExperimentKind = "campfire" | "emotion";
+type ExperimentKind = "campfire" | "party-game" | "emotion";
 
 type ExperimentItem = {
     id: ExperimentKind;
@@ -29,6 +32,14 @@ const EXPERIMENTS: readonly ExperimentItem[] = [
         glyphPoster: campfirePoster,
         darkPoster: campfireDarkPoster,
         printPoster: campfirePrintPoster,
+    },
+    {
+        id: "party-game",
+        title: "Reddit Controversy Party Game",
+        href: "https://aita.win/",
+        glyphPoster: partyGamePoster,
+        darkPoster: partyGameDarkPoster,
+        printPoster: partyGamePrintPoster,
     },
     {
         id: "emotion",
@@ -105,11 +116,15 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
             });
         };
 
-        if (item.id === "campfire") {
+        if (item.id === "campfire" || item.id === "party-game") {
             import("./campfireShader")
                 .then(({ createCampfireController }) => {
                     if (cancelled || disposed) return;
-                    const created = createCampfireController({ onContextLost: fallbackToStatic });
+                    const created = createCampfireController(
+                        item.id === "party-game"
+                            ? { palette: "dusk", startOffsetSec: 8, videoId: item.id, onContextLost: fallbackToStatic }
+                            : { onContextLost: fallbackToStatic },
+                    );
                     if (!created) return;
                     created.attachElement(posterRef.current);
                     posterGlyphRegistry.updatePosterState(item.id, {
@@ -310,7 +325,7 @@ export function ExperimentsSection() {
     return (
         <>
             <p data-ink="experiments" className="sans small mt-16! sm:mt-20! mb-0! flex items-center"><span className="min-w-0 opacity-60">Experiments&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t border-black" /></p>
-            <div ref={gridRef} className="flex flex-col sm:flex-row items-start gap-10 sm:gap-8 mt-8 sm:-mx-[2px]">
+            <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-[repeat(2,minmax(0,300px))] items-start gap-10 sm:gap-x-8 mt-8 sm:-mx-[2px]">
                 {EXPERIMENTS.map((item) => (
                     <ExperimentPoster key={item.id} item={item} nearViewport={nearViewport} />
                 ))}
