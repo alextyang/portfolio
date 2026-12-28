@@ -35,3 +35,51 @@ deleted data requires the existing database backups.
 Run `run-cleanup.sh` daily on Oracle as `ubuntu` from `/etc/portfolio/visits`; it reads only `DATABASE_URL` from `visits.env` and passes the password via `PGPASSWORD`.
 
 Verify: `node --test services/visits/*.test.mjs`.
+
+## Daily visit letter
+
+Install `digest.py`, `digest.sql` and executable `run-digest.sh` together in
+`/etc/portfolio/visits`. Requires Python **3.10+** (standard library only), timezone
+data and `psql`. The script reads `DATABASE_URL` from `visits.env` and parses
+`RESEND_API_KEY`, `DIGEST_FROM`, `DIGEST_TO` from
+`/etc/portfolio/secrets/visits-digest.env` as literal `NAME=value` lines, without
+shell expansion or quotes. Keep both settings files mode 0600. Addresses and
+credentials belong only on the server. Nothing is deployed or scheduled by
+adding these files.
+
+The scheduler should run `run-digest.sh --due` every 15 minutes and run
+`run-digest.sh` when that exits 0; exit 1 means not due. The send command is a
+quiet success when not due. The cutoff is 21:00 America/Los_Angeles, including
+DST; a new installation waits until nine, and its first window is the preceding 24 hours. Later windows start at the
+last accepted email. Run previews with
+`run-digest.sh --preview letter.html --since 2026-12-25T05:00:00Z --until 2026-12-26T05:00:00Z`:
+this reads the database, prints plain text, writes HTML, needs no mail settings,
+and changes no delivery state. Treat a real preview as private visitor data.
+
+The fixed SQL opens a read-only transaction. A visit is considered complete
+30 minutes after its last recorded event, so activity near nine waits for the
+following email. This is an inactivity rule; the collector has no explicit
+visit-ended event. A private delivered-id ledger prevents a revived visit
+being told twice and admits late-arriving visits from the first window onward.
+It counts all visits before selecting at most 200 human visits and the first
+200 events per visit; applications get priority, then attention, with cumulative
+read totals counted once per page view. It tells at most 12 other visitors and
+counts the rest. More than 200 application visits stops the send without
+advancing state, requiring operator handling rather than silently dropping one.
+
+An advisory file lock prevents overlapping sends. A mode-0600, atomically
+written `digest-state.pending.json` freezes the letter and cutoff before POST;
+retries reuse both the body and the cutoff-based idempotency key. Only a 2xx
+response advances `digest-state.json`, also atomically. Preserve both files and
+the delivered-id ledger across restarts; the outbox contains private visit text.
+An ambiguous pending request older than 24 hours stops for reconciliation
+because the mail provider's idempotency guarantee expires. Check delivery in
+the provider before recovering; do not blindly delete state and resend.
+Windows are deliberately not truncated after seven days: the governing no-loss
+requirement takes precedence over the design note's seven-day limit.
+
+Verify without live services:
+`python3 -m unittest discover -s services/visits -p 'test_digest.py' -v`.
+All test visits are invented, and HTTP/database calls are mocked. Replay URLs
+use Umami's `/websites/[websiteId]/replays/[replayId]` page with `visit_id`, and
+are included only when the database has a replay for that visit.
