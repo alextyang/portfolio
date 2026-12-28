@@ -206,7 +206,9 @@ def story(visit, since, company_visits=1):
     return heading, ' · '.join(metadata), body, replay
 
 
-def render(data, since, until):
+def render(data, since, until, previous_send_failed=False):
+    if not number(data.get('human_count', len(data.get('visits', []))), 10**9):
+        return None
     visits = data.get('visits', [])[:200]
     applications = [v for v in visits if company_name(v.get('company'))]
     others = [v for v in visits if not company_name(v.get('company'))]
@@ -228,16 +230,14 @@ def render(data, since, until):
         elif len(companies) == 3:
             names = ', '.join(companies[:2]) + ' and ' + companies[2]
         subject = names + ' looked at your portfolio today'
-    elif human_count:
-        subject = f'{human_count} ' + ('person visited today' if human_count == 1 else 'people visited today')
     else:
-        subject = 'No visits today'
+        subject = f'{human_count} ' + ('person visited today' if human_count == 1 else 'people visited today')
     blocks, texts, first = [], [], ''
     def paragraph(value, small=False):
         texts.append(value)
         blocks.append('<p style="margin:0 0 24px;' + ('font:13px/1.5 Arial,sans-serif;color:#555;' if small else '') + '">' + html.escape(value) + '</p>')
     # Calendar dates, rather than 24h arithmetic, avoid calling a DST day a delay.
-    if (until.astimezone(PACIFIC).date() - since.astimezone(PACIFIC).date()).days > 1:
+    if previous_send_failed and (until.astimezone(PACIFIC).date() - since.astimezone(PACIFIC).date()).days > 1:
         paragraph('Covering ' + since.astimezone(PACIFIC).strftime('%B %d') + ' through ' + until.astimezone(PACIFIC).strftime('%B %d, %Y') + '.', True)
     for group, label in ((applications, None), (others[:12], 'Other visitors' if applications else None)):
         if group and label:
@@ -251,8 +251,6 @@ def render(data, since, until):
     remaining = max(0, human_count - len(applications) - min(len(others), 12))
     if remaining:
         paragraph(f'{remaining} other ' + ('person also visited.' if remaining == 1 else 'people also visited.'))
-    if not human_count:
-        paragraph('No human visits were recorded today.' if bots else 'No visits were recorded today.')
     if bots:
         paragraph(f'{bots} ' + ('link scanner or bot also opened the site.' if bots == 1 else 'link scanners and bots also opened the site.'), True)
     if any(v.get('replay') for v in applications + others[:12]):
@@ -366,8 +364,12 @@ def run(now, state_path=STATE):
             origin = stamp(state.get('origin', state['until'])) if state else since
             delivered = state.get('delivered', []) if state else []
             facts = query(origin, until, delivered, since)
-            letter = render(facts, since, until)
+            letter = render(facts, since, until, bool(state and state.get('previous_send_failed')))
             next_ids = sorted(set(delivered) | {str(UUID(str(value))) for value in facts.get('processed_ids', [])})
+            if letter is None:
+                atomic(state_path, {'until': until.isoformat(), 'origin': origin.isoformat(),
+                                    'delivered': next_ids})
+                return
             pending = {'since': since.isoformat(), 'until': until.isoformat(),
                        'prepared_at': now.isoformat(), 'letter': letter,
                        'origin': origin.isoformat(), 'delivered': next_ids}
@@ -376,9 +378,15 @@ def run(now, state_path=STATE):
         # reconciliation instead of risking a second delivery with an expired key.
         if now - stamp(pending['prepared_at']) >= timedelta(hours=24):
             raise DigestError('pending delivery needs reconciliation; window has not advanced')
-        send(pending['letter'], stamp(pending['until']), settings(SECRETS / 'visits-digest.env'))
+        try:
+            send(pending['letter'], stamp(pending['until']), settings(SECRETS / 'visits-digest.env'))
+        except DigestError:
+            pending['send_failed'] = True
+            atomic(pending_path, pending)
+            raise
         atomic(state_path, {'until': pending['until'], 'origin': pending.get('origin', pending['since']),
-                            'delivered': pending.get('delivered', [])})
+                            'delivered': pending.get('delivered', []),
+                            'previous_send_failed': pending.get('send_failed', False)})
         pending_path.unlink()
 
 
@@ -403,8 +411,11 @@ def main(argv=None):
             if start >= end:
                 raise DigestError('preview start must precede end')
             letter = render(query(start, end), start, end)
-            args.preview.write_text(letter['html'])
-            print(letter['text'])
+            if letter is None:
+                print('No email would be sent: this window has no human visits.')
+            else:
+                args.preview.write_text(letter['html'])
+                print(letter['text'])
         else:
             run(now)
         return 0

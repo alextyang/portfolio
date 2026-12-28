@@ -115,15 +115,14 @@ class Stories(unittest.TestCase):
         with self.assertRaises(d.DigestError):
             d.render(data([visit('acme')], application_count=201), SINCE, UNTIL)
 
-    def test_subjects_empty_and_extended_window(self):
-        self.assertEqual(d.render(data(), SINCE, UNTIL)['subject'], 'No visits today')
-        self.assertEqual(d.render(data(), SINCE, UNTIL)['text'], 'No visits were recorded today.')
+    def test_subjects_and_extended_window(self):
         self.assertEqual(d.render(data([visit()]), SINCE, UNTIL)['subject'], '1 person visited today')
         self.assertEqual(d.render(data([visit(), visit()]), SINCE, UNTIL)['subject'], '2 people visited today')
         self.assertEqual(d.render(data([visit('acme'), visit('notion')]), SINCE, UNTIL)['subject'], 'Acme and Notion looked at your portfolio today')
         subject = d.render(data([visit(x) for x in ('a', 'b', 'c', 'd', 'e')]), SINCE, UNTIL)['subject']
         self.assertEqual(subject, 'A, B, C and 2 more looked at your portfolio today')
-        self.assertIn('Covering', d.render(data(), SINCE - timedelta(days=2), UNTIL)['text'])
+        self.assertNotIn('Covering', d.render(data([visit()]), SINCE - timedelta(days=2), UNTIL)['text'])
+        self.assertIn('Covering', d.render(data([visit()]), SINCE - timedelta(days=2), UNTIL, previous_send_failed=True)['text'])
 
 
 class Delivery(unittest.TestCase):
@@ -132,7 +131,7 @@ class Delivery(unittest.TestCase):
                                      ('2026-11-01T04:00:00Z', '2026-11-02T05:00:00Z', 25)]:
             start, end = d.window(d.stamp(after), {'until': before})
             self.assertEqual((end - start).total_seconds(), hours * 3600)
-            self.assertNotIn('Covering', d.render(data(), start, end)['text'])
+            self.assertNotIn('Covering', d.render(data([visit()]), start, end, previous_send_failed=True)['text'])
         cutoff = d.latest_cutoff(d.stamp('2026-12-27T04:59:59Z'))
         self.assertEqual(cutoff, SINCE)
         self.assertEqual(d.latest_cutoff(UNTIL), UNTIL)
@@ -164,9 +163,83 @@ class Delivery(unittest.TestCase):
                 query.assert_not_called()
                 self.assertEqual(send.call_args.args[0], pending['letter'])
                 self.assertEqual(d.load(state)['until'], UNTIL.isoformat())
+                self.assertTrue(d.load(state)['previous_send_failed'])
                 self.assertFalse(state.with_suffix('.pending.json').exists())
                 d.run(UNTIL + timedelta(minutes=30), state)
                 self.assertEqual(send.call_count, 1)
+
+    def test_quiet_and_bots_only_windows_advance_without_mail(self):
+        for bots in (0, 4):
+            with self.subTest(bots=bots), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                state = Path(folder) / 'state.json'
+                bot_id = visit(ident=7)['visit_id']
+                facts = data(bots=bots, processed_ids=[bot_id] if bots else [])
+                with patch.object(d, 'query', return_value=facts) as query, \
+                     patch.object(d, 'settings') as settings, patch.object(d, 'send') as send:
+                    d.run(UNTIL, state)
+                    self.assertEqual(d.load(state)['until'], UNTIL.isoformat())
+                    self.assertEqual(d.load(state)['delivered'], facts['processed_ids'])
+                    self.assertFalse(state.with_suffix('.pending.json').exists())
+                    d.run(UNTIL + timedelta(minutes=15), state)
+                    self.assertEqual(query.call_count, 1)
+                    settings.assert_not_called()
+                    send.assert_not_called()
+                self.assertIsNone(d.render(facts, SINCE, UNTIL))
+
+    def test_failed_read_exits_nonzero_and_stays_due(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            state = Path(folder) / 'state.json'
+            d.atomic(state, {'until': SINCE.isoformat()})
+            original = state.read_bytes()
+            run = d.run
+            output = io.StringIO()
+            with patch.object(d, 'run', side_effect=lambda now: run(now, state)), \
+                 patch.object(d, 'clock_now', return_value=UNTIL), \
+                 patch.object(d, 'query', side_effect=d.DigestError('database read failed')), \
+                 patch.object(d, 'send') as send, redirect_stderr(output):
+                self.assertEqual(d.main([]), 1)
+                send.assert_not_called()
+            self.assertEqual(output.getvalue(), 'visits digest: database read failed\n')
+            self.assertEqual(state.read_bytes(), original)
+            self.assertTrue(d.is_due(UNTIL, d.load(state)))
+            self.assertFalse(state.with_suffix('.pending.json').exists())
+
+    def test_email_after_quiet_window_uses_new_boundary(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            state = Path(folder) / 'state.json'
+            old_id = visit(ident=8)['visit_id']
+            first_end = UNTIL - timedelta(days=2)
+            d.atomic(state, {'until': first_end.isoformat()})
+            v = visit('acme')
+            v['started_at'] = (UNTIL + timedelta(hours=8)).isoformat()
+            with patch.object(d, 'query', side_effect=[data(bots=4, processed_ids=[old_id]), data([v])]) as query, \
+                 patch.object(d, 'settings', return_value=VALUES), patch.object(d, 'send') as send:
+                d.run(UNTIL, state)
+                self.assertEqual(d.load(state)['until'], UNTIL.isoformat())
+                d.run(UNTIL + timedelta(days=1), state)
+                self.assertEqual(query.call_args.args,
+                                 (first_end, UNTIL + timedelta(days=1), [old_id], UNTIL))
+                self.assertEqual(send.call_count, 1)
+                letter = send.call_args.args[0]
+                self.assertNotIn('Covering', letter['text'])
+                self.assertNotIn('bots', letter['text'])
+                self.assertNotIn('quiet', letter['text'])
+                self.assertIn('Acme', letter['subject'])
+
+    def test_empty_preview_prints_notice_without_html_or_state(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            path = Path(folder) / 'preview.html'
+            for bots in (0, 4):
+                output = io.StringIO()
+                with self.subTest(bots=bots), patch.object(d, 'query', return_value=data(bots=bots)), \
+                     patch.object(d, 'send') as send, patch.object(d, 'atomic') as atomic, \
+                     patch('sys.stdout', new=output):
+                    self.assertEqual(d.main(['--preview', str(path), '--since', SINCE.isoformat(),
+                                             '--until', UNTIL.isoformat()]), 0)
+                    self.assertEqual(output.getvalue(), 'No email would be sent: this window has no human visits.\n')
+                    self.assertFalse(path.exists())
+                    send.assert_not_called()
+                    atomic.assert_not_called()
 
     def test_old_ambiguous_pending_fails_closed_and_no_clamp(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
@@ -191,7 +264,7 @@ class Delivery(unittest.TestCase):
             self.assertFalse(state.with_suffix('.pending.json').exists())
 
     def test_http_idempotency_timeout_and_non_2xx(self):
-        letter = d.render(data(), SINCE, UNTIL)
+        letter = d.render(data([visit()]), SINCE, UNTIL)
         with patch.object(d.request, 'build_opener') as builder:
             urlopen = builder.return_value.open
             urlopen.return_value.__enter__.return_value.status = 202
@@ -266,7 +339,7 @@ class Delivery(unittest.TestCase):
     def test_preview_and_errors_never_expose_secrets(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             path = Path(folder) / 'preview.html'
-            with patch.object(d, 'query', return_value=data()), patch.object(d, 'send') as send, \
+            with patch.object(d, 'query', return_value=data([visit()])), patch.object(d, 'send') as send, \
                  patch.object(d, 'atomic') as atomic, patch('sys.stdout', new=io.StringIO()):
                 self.assertEqual(d.main(['--preview', str(path), '--since', SINCE.isoformat(), '--until', UNTIL.isoformat()]), 0)
                 self.assertTrue(path.exists())

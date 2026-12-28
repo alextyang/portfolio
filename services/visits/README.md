@@ -51,10 +51,13 @@ The scheduler should run `run-digest.sh --due` every 15 minutes and run
 `run-digest.sh` when that exits 0; exit 1 means not due. The send command is a
 quiet success when not due. The cutoff is 21:00 America/Los_Angeles, including
 DST; a new installation waits until nine, and its first window is the preceding 24 hours. Later windows start at the
-last accepted email. Run previews with
+last completed window. Empty and bots-only windows advance the state after a
+successful database read, without sending mail or reading mail settings.
+The next email does not mention those quiet windows. Run previews with
 `run-digest.sh --preview letter.html --since 2026-12-25T05:00:00Z --until 2026-12-26T05:00:00Z`:
 this reads the database, prints plain text, writes HTML, needs no mail settings,
-and changes no delivery state. Treat a real preview as private visitor data.
+and changes no delivery state. An empty preview prints that no email would be
+sent and writes no HTML. Treat a real preview as private visitor data.
 
 The fixed SQL opens a read-only transaction. A visit is considered complete
 30 minutes after its last recorded event, so activity near nine waits for the
@@ -70,7 +73,9 @@ advancing state, requiring operator handling rather than silently dropping one.
 An advisory file lock prevents overlapping sends. A mode-0600, atomically
 written `digest-state.pending.json` freezes the letter and cutoff before POST;
 retries reuse both the body and the cutoff-based idempotency key. Only a 2xx
-response advances `digest-state.json`, also atomically. Preserve both files and
+response advances `digest-state.json` for a human-visit window; a quiet window
+advances it after its successful database read. Both writes are atomic.
+The multi-day coverage note appears only after a recorded send failure. Preserve both files and
 the delivered-id ledger across restarts; the outbox contains private visit text.
 An ambiguous pending request older than 24 hours stops for reconciliation
 because the mail provider's idempotency guarantee expires. Check delivery in
