@@ -13,7 +13,6 @@ const SOURCE_OFFSET_Y = 25.5;
 const SOURCE_SCALE = 1.12;
 const TARGET_FPS = 16;
 const FRAME_INTERVAL_MS = 1000 / TARGET_FPS;
-const INITIAL_SEEK_TIMEOUT_MS = 1500;
 const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|software|subzero/i;
 
 // Exact 32x32 single-channel bytes from randomredd.it/fires/blue-noise.png.
@@ -65,7 +64,6 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D uVideo;
   uniform sampler2D uGrain;
   uniform float uLightMode;
-  uniform float uDusk;
   uniform vec2 uResolution;
   uniform float uFireY;
   uniform vec2 uImageSize;
@@ -90,15 +88,6 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   vec3 paint(float index) {
     if (index < .5) return vec3(0.0);
-    if (uDusk > .5) {
-      if (index < 1.5) return vec3(.055, .036, .13);
-      if (index < 2.5) return vec3(.14, .08, .31);
-      if (index < 3.5) return vec3(.29, .15, .56);
-      if (index < 4.5) return vec3(.49, .27, .80);
-      if (index < 5.5) return vec3(.69, .47, .95);
-      if (index < 6.5) return vec3(.88, .74, 1.0);
-      return vec3(.98, .94, 1.0);
-    }
     if (index < 1.5) return vec3(.10, .038, .016);
     if (index < 2.5) return vec3(.25, .09, .027);
     if (index < 3.5) return vec3(.47, .18, .055);
@@ -230,13 +219,8 @@ function createSquareLayout(size: number) {
     return { imageWidth: size, imageHeight, contentWidth, contentHeight, contentY, fireY, cellSize };
 }
 
-export type CampfirePalette = "ember" | "dusk";
-
 export type CampfireControllerOptions = {
     three?: typeof THREE;
-    palette?: CampfirePalette;
-    startOffsetSec?: number;
-    videoId?: string;
     onContextLost?: () => void;
 };
 
@@ -250,11 +234,6 @@ export type CampfireController = {
 
 export function createCampfireController(options?: CampfireControllerOptions): CampfireController | null {
     if (typeof document === "undefined" || typeof window === "undefined") return null;
-
-    const palette: CampfirePalette = options?.palette ?? "ember";
-    const isDusk = palette === "dusk";
-    const startOffsetSec = Math.max(0, options?.startOffsetSec ?? 0);
-    const videoId = options?.videoId ?? (isDusk ? "party-game" : "campfire");
 
     const glCanvas = document.createElement("canvas");
     glCanvas.width = CANVAS_SIZE;
@@ -331,7 +310,6 @@ export function createCampfireController(options?: CampfireControllerOptions): C
     const uVideo = gl.getUniformLocation(program, "uVideo");
     const uGrain = gl.getUniformLocation(program, "uGrain");
     const uLightMode = gl.getUniformLocation(program, "uLightMode");
-    const uDusk = gl.getUniformLocation(program, "uDusk");
     const uResolution = gl.getUniformLocation(program, "uResolution");
     const uFireY = gl.getUniformLocation(program, "uFireY");
     const uImageSize = gl.getUniformLocation(program, "uImageSize");
@@ -384,7 +362,7 @@ export function createCampfireController(options?: CampfireControllerOptions): C
     video.loop = true;
     video.playsInline = true;
     video.preload = "auto";
-    video.dataset.experimentVideo = videoId;
+    video.dataset.experimentVideo = "campfire";
     video.setAttribute("muted", "");
     video.setAttribute("playsinline", "");
     video.setAttribute("webkit-playsinline", "");
@@ -403,11 +381,9 @@ export function createCampfireController(options?: CampfireControllerOptions): C
     let hasFirstFrame = false;
     let version = 0;
     let timerId = 0;
-    let offsetTimeoutId = 0;
     let lastDrawMs = Number.NEGATIVE_INFINITY;
-    let glowElapsedSec = startOffsetSec;
+    let glowElapsedSec = 0;
     let lastGlowTickMs: number | null = null;
-    let offsetState: "done" | "pending" | "seeking" = startOffsetSec > 0 ? "pending" : "done";
     let intersectionObserver: IntersectionObserver | null = null;
 
     const hasRVFC = typeof video.requestVideoFrameCallback === "function";
@@ -424,41 +400,16 @@ export function createCampfireController(options?: CampfireControllerOptions): C
         }
     };
 
-    const clearOffsetTimeout = () => {
-        if (offsetTimeoutId !== 0) {
-            window.clearTimeout(offsetTimeoutId);
-            offsetTimeoutId = 0;
-        }
-    };
-
-    const clearOffsetHold = () => {
-        clearOffsetTimeout();
-        offsetState = "done";
-    };
-
     const resetPlayback = () => {
         clearTimer();
-        clearOffsetTimeout();
         lastGlowTickMs = null;
-    };
-
-    const applyInitialOffset = () => {
-        if (offsetState !== "pending" || disposed || lost || video.readyState < 1) return;
-        offsetState = "seeking";
-        try {
-            video.currentTime = startOffsetSec;
-        } catch {
-            clearOffsetHold();
-            return;
-        }
-        if (Math.abs(video.currentTime - startOffsetSec) < 0.05 && !video.seeking) clearOffsetHold();
     };
 
     const canPlayVideo = () =>
         !disposed && !lost && isElementVisible && isDocumentVisible && !reducedMotion && wakeListeners.size > 0;
 
     const canAnimate = () =>
-        canPlayVideo() && !video.paused && !autoplayBlocked && offsetState === "done";
+        canPlayVideo() && !video.paused && !autoplayBlocked;
 
     const renderFrame = (timeSec: number) => {
         if (disposed || lost || video.readyState < 2) return false;
@@ -482,7 +433,6 @@ export function createCampfireController(options?: CampfireControllerOptions): C
 
         gl.uniform1i(uVideo, 0);
         gl.uniform1i(uGrain, 1);
-        gl.uniform1f(uDusk, isDusk ? 1.0 : 0.0);
         gl.uniform2f(uResolution, CANVAS_SIZE, CANVAS_SIZE);
         gl.uniform1f(uFireY, layout.fireY);
         gl.uniform2f(uImageSize, layout.imageWidth, layout.imageHeight);
@@ -528,16 +478,6 @@ export function createCampfireController(options?: CampfireControllerOptions): C
     };
 
     const onPlaybackActive = () => {
-        applyInitialOffset();
-        if (offsetState !== "done" && offsetTimeoutId === 0 && !video.paused) {
-            offsetTimeoutId = window.setTimeout(() => {
-                offsetTimeoutId = 0;
-                if (disposed || lost || offsetState === "done") return;
-                offsetState = "done";
-                if (video.readyState >= 2 && renderFrame(glowElapsedSec)) notifyWake();
-                if (canAnimate() && timerId === 0) scheduleNext();
-            }, INITIAL_SEEK_TIMEOUT_MS);
-        }
         if (canAnimate() && timerId === 0) scheduleNext();
     };
 
@@ -579,30 +519,25 @@ export function createCampfireController(options?: CampfireControllerOptions): C
 
     const onVideoReady = () => {
         if (disposed || lost) return;
-        applyInitialOffset();
-        if (offsetState === "done" && !hasFirstFrame && video.readyState >= 2 && renderFrame(glowElapsedSec)) notifyWake();
+        if (!hasFirstFrame && video.readyState >= 2 && renderFrame(glowElapsedSec)) notifyWake();
         syncPlayback();
     };
 
     const onSeeked = () => {
         if (disposed || lost) return;
-        const wasPendingOffset = offsetState !== "done";
-        if (wasPendingOffset) clearOffsetHold();
         if (video.readyState >= 2 && renderFrame(glowElapsedSec)) notifyWake();
-        if (wasPendingOffset) syncPlayback();
     };
 
     const onVideoFrame = () => {
         if (disposed || lost) return;
         rvfcHandle = video.requestVideoFrameCallback(onVideoFrame);
-        if (offsetState !== "done") return;
         if (!hasFirstFrame || (canAnimate() && performance.now() - lastDrawMs >= FRAME_INTERVAL_MS - 1)) {
             notifyWake();
         }
     };
 
     const consumeFrame = (now: number) => {
-        if (disposed || lost || offsetState !== "done") return;
+        if (disposed || lost) return;
         if (!hasFirstFrame) {
             if (video.readyState >= 2) renderFrame(glowElapsedSec);
             return;
@@ -650,7 +585,6 @@ export function createCampfireController(options?: CampfireControllerOptions): C
         document.removeEventListener("keydown", onGesture);
         reducedMotionQuery.removeEventListener("change", handleReducedMotionChange);
         glCanvas.removeEventListener("webglcontextlost", handleContextLost);
-        if (startOffsetSec > 0) video.removeEventListener("loadedmetadata", onVideoReady);
         video.removeEventListener("loadeddata", onVideoReady);
         video.removeEventListener("canplay", onVideoReady);
         video.removeEventListener("seeked", onSeeked);
@@ -690,10 +624,6 @@ export function createCampfireController(options?: CampfireControllerOptions): C
         options?.onContextLost?.();
     };
 
-    if (startOffsetSec > 0) {
-        video.addEventListener("loadedmetadata", onVideoReady);
-        applyInitialOffset();
-    }
     video.addEventListener("loadeddata", onVideoReady);
     video.addEventListener("canplay", onVideoReady);
     video.addEventListener("seeked", onSeeked);

@@ -126,14 +126,10 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
         };
 
         if (item.id === "campfire" || item.id === "party-game") {
-            Promise.all([import("./campfireShader"), import("three")])
-                .then(([{ createCampfireController }, three]) => {
+            Promise.all([item.id === "party-game" ? import("./asteriskPoster").then(m => m.createAsteriskController) : import("./campfireShader").then(m => m.createCampfireController), import("three")])
+                .then(([createController, three]) => {
                     if (cancelled || disposed) return;
-                    const created = createCampfireController(
-                        item.id === "party-game"
-                            ? { three, palette: "dusk", startOffsetSec: 8, videoId: item.id, onContextLost: fallbackToStatic }
-                            : { three, onContextLost: fallbackToStatic },
-                    );
+                    const created = createController({ three, onContextLost: fallbackToStatic });
                     if (!created) return;
                     created.attachElement(posterRef.current);
                     posterGlyphRegistry.updatePosterState(item.id, {

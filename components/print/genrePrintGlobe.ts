@@ -89,12 +89,9 @@ function createPosterFrames(
         }
         const created = kind === "emotion"
             ? (await import("../content/emotionShader")).createEmotionController({ onContextLost: onLost })
-            : (await import("../content/campfireShader")).createCampfireController({
-                palette: kind === "party-game" ? "dusk" : "ember",
-                startOffsetSec: kind === "party-game" ? 8 : 0,
-                videoId: kind,
-                onContextLost: onLost,
-            });
+            : kind === "party-game"
+                ? (await import("../content/asteriskPoster")).createAsteriskController()
+                : (await import("../content/campfireShader")).createCampfireController({ onContextLost: onLost });
         if (!created) return;
         if (disposed) { created.dispose(); return; }
         controller = created;
@@ -116,19 +113,28 @@ function createPosterFrames(
             if (!ctx) return;
             if (converted.width !== raw.width) converted.width = raw.width;
             if (converted.height !== raw.height) converted.height = raw.height;
+            ctx.clearRect(0, 0, converted.width, converted.height);
+            if (kind !== "party-game") {
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, converted.width, converted.height);
+            }
             ctx.drawImage(raw, 0, 0);
-            if (kind === "emotion" || software) {
+            if (kind !== "party-game" && (kind === "emotion" || software)) {
                 const image = ctx.getImageData(0, 0, converted.width, converted.height);
                 const data = image.data;
                 for (let i = 0; i < data.length; i += 4) {
                     const r = data[i] / 255, g = data[i + 1] / 255, b = data[i + 2] / 255;
                     const lum = .299 * r + .587 * g + .114 * b;
-                    let v = 1 - Math.min(1, 2 * Math.pow(lum, .9));
-                    if (kind !== "emotion") {
-                        const chroma = Math.max(r, g, b) - Math.min(r, g, b);
-                        v = Math.pow(Math.pow(lum, 1 / 1.15) * (1 - .5 * chroma), 1.15);
+                    const v = 1 - Math.min(1, 2 * Math.pow(lum, .9));
+                    if (software) {
+                        // Software stills use a transparent proof, rather than the GPU's plate screen.
+                        // Campfire still/idle mean density ratio: .04648 / .04284.
+                        const alpha = kind === "emotion" ? 1 - v : Math.min(1, (1 - lum) * 1.085);
+                        data[i] = data[i + 1] = data[i + 2] = 0;
+                        data[i + 3] = Math.round(alpha * 255);
+                    } else {
+                        data[i] = data[i + 1] = data[i + 2] = Math.round(v * 255);
                     }
-                    data[i] = data[i + 1] = data[i + 2] = Math.round(v * 255);
                 }
                 ctx.putImageData(image, 0, 0);
             }
@@ -484,6 +490,7 @@ export function createSoftwareGenrePrintGlobe(
         if (rw <= 0 || rh <= 0) return false;
 
         if (fullPass) {
+            workCtx.clearRect(0, 0, outW, outH);
             workCtx.drawImage(source, 0, 0, outW, outH);
         } else {
             workCtx.save();
@@ -494,7 +501,13 @@ export function createSoftwareGenrePrintGlobe(
             workCtx.restore();
         }
         const region = workCtx.getImageData(x0, y0, rw, rh);
-        screenRegion(region.data, rw, tiles, docRasterX + x0, docRasterY + y0, 0, 0, rw, rh);
+        if (el.dataset.expPoster) {
+            // Match experiment stills' transparent proof and leave the paper visible.
+            canvas.style.filter = "grayscale(1) url(#case-print-ink)";
+            canvas.style.mixBlendMode = "multiply";
+        } else {
+            screenRegion(region.data, rw, tiles, docRasterX + x0, docRasterY + y0, 0, 0, rw, rh);
+        }
         ctx.putImageData(region, x0, y0);
 
         hasFullStatic = true;
