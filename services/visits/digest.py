@@ -45,8 +45,9 @@ def clean(value, limit=80):
     value = re.sub(r'\s+', ' ', value).strip()
     # Visible separators defeat mail-client URL, email, phone and IP autolinking.
     value = value.replace('.', ' · ').replace('@', ' at ').replace(':', ' ').replace('/', ' ')
-    value = re.sub(r'\d[\d\s()+-]{5,}\d', '[number]', value)
-    return value[:limit].strip()
+    value = re.sub(r'\d[\d\s()+-]{5,}\d', 'number', value)
+    value = ''.join(c if unicodedata.category(c)[0] in 'LMN' or c in " -'’,&+%!?·" else ' ' for c in value)
+    return re.sub(r'\s+', ' ', value).strip()[:limit].strip()
 
 
 def company_name(value):
@@ -547,12 +548,38 @@ def join_story_phrases(phrases):
     return sentence
 
 
-def story(visit, since, company_visits=1):
-    company = company_name(visit.get('company'))
+def reduced_visit(visit):
+    result = dict(visit)
+    result['city'] = None
+    result['region'] = None
+    country = str(visit.get('country') or '').upper()
+    result['country'] = country if country in COUNTRIES else None
+    for key, known in (('device', ('mobile','desktop','tablet')), ('os', ('iOS','Android','Windows','Linux','Mac OS','macOS'))):
+        if result.get(key) not in known:
+            result[key] = None
+    result['events'] = [dict(e, data={} if e.get('event_name') in ('click','outbound') else e.get('data', {}))
+                        for e in visit.get('events', [])]
+    return result
+
+
+def story(visit, since, company_visits=1, until=None, reduced=False):
+    known_state = US_STATES.get(str(visit.get('region') or '').upper().removeprefix('US-')) if reduced and visit.get('country') == 'US' else None
+    if reduced:
+        visit = reduced_visit(visit)
+    company = ('a company' if visit.get('company') else '') if reduced else company_name(visit.get('company'))
     started = stamp(visit['started_at']).astimezone(PACIFIC)
     place = place_name(visit)
+    if known_state:
+        place = known_state + ', ' + COUNTRIES['US']
     heading = company or ('Visitor from ' + place if place else 'Visitor')
-    metadata = [started.strftime('%I:%M %p').lstrip('0').lower()]
+    clock = started.strftime('%I:%M %p').lstrip('0').lower()
+    if until is not None:
+        age = (until.astimezone(PACIFIC).date() - started.date()).days
+        if age == 1:
+            clock = 'yesterday, ' + clock
+        elif age > 1:
+            clock = f'{started:%A}, {started:%B} {started.day}, ' + clock
+    metadata = [clock]
     if company and place:
         metadata.append(place)
     device, os_name = clean(visit.get('device')), clean(visit.get('os'))
@@ -622,7 +649,7 @@ def story(visit, since, company_visits=1):
     return heading, ' · '.join(metadata), body, replay
 
 
-def _render(data, since, until, previous_send_failed=False, app_limit=40, other_limit=12):
+def _render(data, since, until, previous_send_failed=False, app_limit=40, other_limit=12, reduced=False):
     if not number(data.get('human_count', len(data.get('visits', []))), 10**9):
         return None
     visits = data.get('visits', [])
@@ -650,6 +677,9 @@ def _render(data, since, until, previous_send_failed=False, app_limit=40, other_
         subject = names + ' looked at your portfolio today'
     else:
         subject = f'{human_count} ' + ('visit today' if human_count == 1 else 'visits today')
+    if reduced:
+        subject = f'{human_count} ' + ('visit today' if human_count == 1 else 'visits today')
+    subject = clean(subject, 200) or 'Portfolio visits'
     blocks, texts, first = [], [], ''
     def paragraph(value, small=False):
         texts.append(value)
@@ -664,7 +694,7 @@ def _render(data, since, until, previous_send_failed=False, app_limit=40, other_
         for v in group:
             company = company_name(v.get('company'))
             company_visits = counts[company] if company not in told_companies else 1
-            heading, meta, body, replay = story(v, since, company_visits)
+            heading, meta, body, replay = story(v, since, company_visits, until, reduced)
             told_companies.add(company)
             if not first:
                 first = body[:180]
@@ -694,10 +724,10 @@ BODY_LIMIT = 200 * 1024
 HUB_TIMEOUT = 180
 
 
-def render(data, since, until, previous_send_failed=False):
+def render(data, since, until, previous_send_failed=False, reduced=False):
     app_limit, other_limit = 40, 12
     while True:
-        letter = _render(data, since, until, previous_send_failed, app_limit, other_limit)
+        letter = _render(data, since, until, previous_send_failed, app_limit, other_limit, reduced)
         if letter is None or sum(len(letter[key].encode('utf-8')) for key in ('text', 'html')) <= BODY_LIMIT:
             return letter
         if other_limit:
@@ -853,14 +883,20 @@ def run_locked(now, state_path):
     state = load(state_path)
     pending_path = state_path.with_suffix('.pending.json')
     pending = load(pending_path)
+    if pending:
+        pending.pop('origin', None)
     if pending and state and stamp(state['until']) >= stamp(pending['until']):
         pending_path.unlink()
         pending = None
     rebuild = False
+    retry_reduced = False
+    reduced = bool(pending and pending.get('reduced'))
     if pending:
         end = stamp(pending['until'])
         outcome = pending.get('outcome', 'unclear')
-        rebuild = (outcome in ('expired_not_sent', 'key_out_of_window')
+        retry_reduced = outcome == 'refused' and not reduced
+        reduced = reduced or retry_reduced
+        rebuild = retry_reduced or (outcome in ('expired_not_sent', 'key_out_of_window')
                    or (outcome == 'unsent' and not key_valid(end, now))
                    or (outcome == 'refused' and latest_cutoff(now) > end))
         if outcome == 'refused' and not rebuild:
@@ -871,21 +907,22 @@ def run_locked(now, state_path):
         since, until = window(now, state)
         if pending:
             since = stamp(pending['since'])
+            if retry_reduced:
+                until = stamp(pending['until'])
         if since >= until:
             return
-        origin = stamp(pending['origin']) if pending else (stamp(state.get('origin', state['until'])) if state else since)
         delivered = state.get('delivered', []) if state else []
-        facts = query(origin, until, delivered, since)
+        facts = query(since, until, delivered)
         failed = rebuild or bool(state and state.get('previous_send_failed'))
-        letter = render(facts, since, until, failed)
-        next_ids = sorted(set(delivered) | {str(UUID(str(value))) for value in facts.get('processed_ids', [])})
+        letter = render(facts, since, until, failed, reduced=reduced)
+        next_ids = sorted(set(facts.get('retained_ids', [])) | {str(UUID(str(value))) for value in facts.get('processed_ids', [])})
         if letter is None:
-            atomic(state_path, {'until': until.isoformat(), 'origin': origin.isoformat(), 'delivered': next_ids})
+            atomic(state_path, {'until': until.isoformat(), 'delivered': next_ids})
             if pending_path.exists():
                 pending_path.unlink()
             return
         pending = {'since': since.isoformat(), 'until': until.isoformat(), 'letter': letter,
-                   'origin': origin.isoformat(), 'delivered': next_ids,
+                   'reduced': reduced, 'delivered': next_ids,
                    'outcome': 'unclear', 'send_failed': failed}
         atomic(pending_path, pending)
     # Persist ambiguity before starting: a crash can never authorize a new key.
@@ -902,7 +939,7 @@ def run_locked(now, state_path):
                     'unclear': 'hub delivery unclear; retry with the same key',
                     'refused': 'hub refused delivery; waiting for next window'}
         raise DigestError(messages[outcome])
-    atomic(state_path, {'until': pending['until'], 'origin': pending['origin'],
+    atomic(state_path, {'until': pending['until'],
                         'delivered': pending.get('delivered', []),
                         'previous_send_failed': pending.get('send_failed', False)})
     pending_path.unlink()
@@ -931,7 +968,11 @@ def main(argv=None):
             if letter is None:
                 print('No email would be sent: this window has no human visits.')
             else:
-                args.preview.write_text(letter['html'])
+                fd = os.open(args.preview, os.O_WRONLY | os.O_CREAT, 0o600)
+                with os.fdopen(fd, 'w') as output:
+                    os.fchmod(output.fileno(), 0o600)
+                    output.truncate(0)
+                    output.write(letter['html'])
                 print(letter['text'])
         else:
             run(now)

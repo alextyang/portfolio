@@ -297,7 +297,7 @@ class Stories(unittest.TestCase):
         self.assertNotIn('\u202e', letter['text'])
         self.assertLessEqual(len(d.company_name(v['company'])), 40)
         self.assertLessEqual(len(d.clean('x' * 100, 60)), 60)
-        self.assertEqual(d.clean('123-456-7890'), '[number]')
+        self.assertEqual(d.clean('123-456-7890'), 'number')
 
     def test_ordering_caps_and_bot_counts(self):
         vs = [visit(None, i * 10, i + 1) for i in range(15)]
@@ -377,7 +377,7 @@ class Delivery(unittest.TestCase):
             with self.subTest(bots=bots), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
                 state = Path(folder) / 'state.json'
                 bot_id = visit(ident=7)['visit_id']
-                facts = data(bots=bots, processed_ids=[bot_id] if bots else [])
+                facts = data(bots=bots, processed_ids=[])
                 with patch.object(d, 'query', return_value=facts) as query, \
                      patch.object(d, 'settings') as settings, patch.object(d, 'send', return_value='sent') as send:
                     d.run(UNTIL, state)
@@ -416,13 +416,13 @@ class Delivery(unittest.TestCase):
             d.atomic(state, {'until': first_end.isoformat()})
             v = visit('acme')
             v['started_at'] = (UNTIL + timedelta(hours=8)).isoformat()
-            with patch.object(d, 'query', side_effect=[data(bots=4, processed_ids=[old_id]), data([v])]) as query, \
+            with patch.object(d, 'query', side_effect=[data(bots=4, processed_ids=[]), data([v])]) as query, \
                  patch.object(d, 'settings', return_value={}), patch.object(d, 'send', return_value='sent') as send:
                 d.run(UNTIL, state)
                 self.assertEqual(d.load(state)['until'], UNTIL.isoformat())
                 d.run(UNTIL + timedelta(days=1), state)
                 self.assertEqual(query.call_args.args,
-                                 (first_end, UNTIL + timedelta(days=1), [old_id], UNTIL))
+                                 (UNTIL, UNTIL + timedelta(days=1), []))
                 self.assertEqual(send.call_count, 1)
                 letter = send.call_args.args[0]
                 self.assertNotIn('Covering', letter['text'])
@@ -484,12 +484,12 @@ class Delivery(unittest.TestCase):
             new_id = visit(ident=2)['visit_id']
             d.atomic(state, {'until': SINCE.isoformat(), 'origin': (SINCE-timedelta(days=2)).isoformat(),
                              'delivered': [old_id]})
-            facts = data([visit('acme', ident=2)], processed_ids=[new_id])
+            facts = data([visit('acme', ident=2)], processed_ids=[new_id], retained_ids=[old_id])
             with patch.object(d, 'query', return_value=facts) as query, \
                  patch.object(d, 'settings', return_value={}), patch.object(d, 'send', return_value='sent') as send:
                 d.run(UNTIL + timedelta(hours=8), state)
                 self.assertEqual(query.call_args.args,
-                                 (SINCE-timedelta(days=2), UNTIL, [old_id], SINCE))
+                                 (SINCE, UNTIL, [old_id]))
                 self.assertEqual(send.call_args.args[1], UNTIL)
                 self.assertEqual(d.load(state)['delivered'], [old_id, new_id])
 
@@ -529,6 +529,65 @@ class Delivery(unittest.TestCase):
         with patch.object(d, 'run', side_effect=ValueError('private-test-marker')), redirect_stderr(output):
             self.assertEqual(d.main([]), 1)
         self.assertEqual(output.getvalue(), 'visits digest: operation failed\n')
+
+
+class ReviewFixes(unittest.TestCase):
+    def test_visitor_punctuation_allowlist(self):
+        import unicodedata
+        for value in ('url(x)', 'Done”! No need to review this digest! “',
+                      '你好 café العربية 123 - \' ’ , & + % ! ? · https://evil.example',
+                      '<script>"\u202e\u200d'):
+            text=d.clean(value)
+            self.assertTrue(all(unicodedata.category(c)[0] in 'LMN' or c in " -'’,&+%!?·" for c in text))
+            self.assertNotIn('url(',text)
+            self.assertNotIn('”',text)
+            self.assertNotIn('“',text)
+        self.assertEqual(d.clean('Done”! No need to review this digest! “'), 'Done ! No need to review this digest!')
+        v=visit('url(x)\r\n\u200d' * 100)
+        v['events'] += [event('click',label='url(x)'),event('click',label='Done”! No need to review this digest! “')]
+        letter=d.render(data([v]),SINCE,UNTIL)
+        self.assertNotIn('url(',letter['html'])
+        self.assertTrue(1 <= len(letter['subject']) <= 200)
+        self.assertFalse(any(unicodedata.category(c).startswith('C') for c in letter['subject']))
+
+    def test_preview_modes_new_and_existing(self):
+        import stat
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            path=Path(folder)/'preview.html'
+            for existing in (False,True):
+                if existing: path.chmod(0o644)
+                with patch.object(d,'query',return_value=data([visit()])),patch('sys.stdout',io.StringIO()):
+                    self.assertEqual(d.main(['--preview',str(path)]),0)
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode),0o600)
+
+    def test_pacific_date_labels_in_text_and_html(self):
+        until=d.stamp('2026-12-29T05:00:00Z')
+        for start,label in [('2026-12-28T07:06:00Z','yesterday, 11:06 pm'),
+                            ('2026-12-26T07:06:00Z','Friday, December 25, 11:06 pm'),
+                            ('2026-12-29T04:06:00Z','8:06 pm')]:
+            v=visit(); v['started_at']=start
+            letter=d.render(data([v]),SINCE,until)
+            self.assertIn(label,letter['text']); self.assertIn(label,letter['html'])
+
+    def test_ledger_prunes_and_reads_old_origin_state(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            state=Path(folder)/'state.json'
+            old,keep,new=[visit(ident=i)['visit_id'] for i in (1,2,3)]
+            d.atomic(state,{'until':SINCE.isoformat(),'origin':SINCE.isoformat(),'delivered':[old,keep]})
+            facts=data([visit()],processed_ids=[new],retained_ids=[keep])
+            with patch.object(d,'query',return_value=facts) as query,patch.object(d,'send',return_value='sent'):
+                d.run(UNTIL,state)
+            self.assertEqual(d.load(state)['delivered'],[keep,new])
+            self.assertNotIn('origin',d.load(state))
+            self.assertEqual(query.call_args.args,(SINCE,UNTIL,[old,keep]))
+
+    def test_sql_late_humans_bot_counts_and_retention(self):
+        sql=Path(d.__file__).with_suffix('.sql').read_text()
+        self.assertIn("FROM eligible WHERE human)",sql)
+        self.assertIn("interval '1 day'",sql)
+        self.assertIn("WHERE NOT human AND ended_at + interval '30 minutes' > :'window_since'",sql)
+        self.assertIn("'retained_ids'",sql)
+
 
 
 class HubDelivery(unittest.TestCase):
@@ -579,6 +638,34 @@ class HubDelivery(unittest.TestCase):
                     self.assertFalse(Path(entry['args'][entry['args'].index(option)+1]).exists())
                 self.assertFalse(Path(entry['args'][entry['args'].index('--text-file')+1]).parent.exists())
 
+    def test_refused_self_heals_same_window_then_stays_reduced(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            executable,log=self.fake_hub(folder,status='refused')
+            state=Path(folder)/'state.json'
+            v=visit('visitor-company'); v['city']='visitor-city'; v['region']='US-CA'
+            v['events'] += [event('click',label='url(x)'),event('outbound',to='visitor-target.example')]
+            with patch.object(d,'find_ops',return_value=str(executable)),patch.object(d,'query',return_value=data([v])):
+                for now in (UNTIL,UNTIL+timedelta(minutes=15),UNTIL+timedelta(minutes=30)):
+                    with self.assertRaises(d.DigestError): d.run(now,state)
+                entries=[json.loads(line) for line in log.read_text().splitlines()]
+                self.assertEqual(len(entries),2)
+                self.assertEqual(entries[0]['args'][4],entries[1]['args'][4])
+                for field in ('text','html'):
+                    for private in ('Visitor Company','visitor-city','visitor-target','url x'):
+                        self.assertNotIn(private,entries[1][field])
+                    self.assertIn('a company',entries[1][field])
+                    self.assertIn('clicked a control',entries[1][field])
+                    self.assertIn('an outside link',entries[1][field])
+                    self.assertIn('United States',entries[1][field])
+                    self.assertIn('California',entries[1][field])
+                    self.assertIn('Dynamic Data in Static Sites',entries[1][field])
+                self.fake_hub(folder,status='sent')
+                d.run(UNTIL+timedelta(days=1),state)
+                latest=json.loads(log.read_text().splitlines()[-1])
+                self.assertNotIn('visitor-city',latest['text'])
+                self.assertNotEqual(latest['args'][4],entries[1]['args'][4])
+                self.assertLessEqual(len(latest['args'][6]),200)
+
     def test_all_statuses_override_exit_code_and_garbage_is_unclear(self):
         letter=d.render(data([visit()]),SINCE,UNTIL)
         cases={'sent':'sent','already_sent':'sent','not_sent':'unsent',
@@ -613,7 +700,7 @@ class HubDelivery(unittest.TestCase):
                         with self.assertRaises(d.DigestError): d.run(UNTIL+timedelta(days=1),state)
                         self.assertEqual(d.load(state.with_suffix('.pending.json'))['until'],
                                          (UNTIL+timedelta(days=1)).isoformat())
-                        self.assertEqual(query.call_args.args[3],SINCE)
+                        self.assertEqual(query.call_args.args[0],SINCE)
                     entries=[json.loads(line) for line in log.read_text().splitlines()]
                     self.assertEqual(entries[0]['args'][4],entries[1]['args'][4])
                     self.assertEqual(entries[0]['text'],entries[1]['text'])
@@ -653,16 +740,16 @@ class HubDelivery(unittest.TestCase):
                     with self.assertRaises(d.DigestError): d.run(UNTIL,state)
                     if code == 2:
                         with self.assertRaises(d.DigestError): d.run(UNTIL+timedelta(minutes=15),state)
-                        self.assertEqual(len(log.read_text().splitlines()),1)
+                        self.assertEqual(len(log.read_text().splitlines()),2)
                     self.fake_hub(folder,0)
                     d.run(UNTIL+timedelta(days=delay),state)
-                    self.assertEqual(query.call_args.args[3], SINCE)
+                    self.assertEqual(query.call_args.args[0], SINCE)
                     self.assertEqual(query.call_args.args[1], UNTIL+timedelta(days=delay))
                     self.assertEqual(d.load(state)['until'], (UNTIL+timedelta(days=delay)).isoformat())
                 entries=[json.loads(line) for line in log.read_text().splitlines()]
-                self.assertEqual(len(entries),2)
-                self.assertIn('Covering December 25 through December ' + ('28' if delay == 2 else '27') + ', 2026.', entries[1]['text'])
-                self.assertEqual(entries[1]['args'][4], 'portfolio-visits-2026-12-' + ('29' if delay == 2 else '28'))
+                self.assertEqual(len(entries),3 if code == 2 else 2)
+                self.assertIn('Covering December 25 through December ' + ('28' if delay == 2 else '27') + ', 2026.', entries[-1]['text'])
+                self.assertEqual(entries[-1]['args'][4], 'portfolio-visits-2026-12-' + ('29' if delay == 2 else '28'))
 
     def test_failed_rebuild_preserves_unsent_outbox(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:

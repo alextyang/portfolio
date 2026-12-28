@@ -15,7 +15,7 @@ WITH visits AS MATERIALIZED (
     coalesce((SELECT nullif(d.string_value, '') FROM session_data d
       WHERE d.session_id=v.session_id AND d.data_key='application' LIMIT 1), v.tag) AS company
   FROM visits v
-  WHERE v.ended_at + interval '30 minutes' > :'since'::timestamptz
+  WHERE v.ended_at + interval '30 minutes' > :'window_since'::timestamptz - interval '1 day'
     AND v.ended_at + interval '30 minutes' <= :'until'::timestamptz
     AND NOT (v.visit_id::text IN (SELECT jsonb_array_elements_text(:'delivered'::jsonb)))
 ), ranked AS MATERIALIZED (
@@ -57,12 +57,17 @@ WITH visits AS MATERIALIZED (
   ) AS story FROM selected v JOIN session s ON s.session_id=v.session_id
 )
 SELECT jsonb_build_object(
-  'processed_ids', (SELECT coalesce(jsonb_agg(visit_id ORDER BY visit_id), '[]'::jsonb) FROM eligible),
+  'processed_ids', (SELECT coalesce(jsonb_agg(visit_id ORDER BY visit_id), '[]'::jsonb) FROM eligible WHERE human),
+  'retained_ids', (SELECT coalesce(jsonb_agg(visit_id ORDER BY visit_id), '[]'::jsonb) FROM visits v
+    WHERE v.visit_id::text IN (SELECT jsonb_array_elements_text(:'delivered'::jsonb))
+      AND EXISTS (SELECT 1 FROM session_data d WHERE d.session_id=v.session_id
+        AND d.data_key='human' AND d.string_value='yes')
+      AND v.ended_at + interval '30 minutes' > :'window_since'::timestamptz - interval '1 day'),
   'human_count', (SELECT count(*) FROM eligible WHERE human),
   'application_count', (SELECT count(*) FROM eligible WHERE human AND company IS NOT NULL),
   'company_counts', (SELECT coalesce(jsonb_object_agg(company, visits), '{}'::jsonb)
     FROM (SELECT company, count(*) AS visits FROM eligible WHERE human AND company IS NOT NULL GROUP BY company) c),
-  'bot_count', (SELECT count(*) FROM eligible WHERE NOT human),
+  'bot_count', (SELECT count(*) FROM eligible WHERE NOT human AND ended_at + interval '30 minutes' > :'window_since'::timestamptz),
   'visits', (SELECT coalesce(jsonb_agg(story ORDER BY visit_id), '[]'::jsonb) FROM stories)
 );
 COMMIT;
