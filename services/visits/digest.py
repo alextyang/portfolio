@@ -420,7 +420,11 @@ def place_name(visit):
 
 
 def title(event):
-    name = TITLES.get(event.get('url_path'), 'another page')
+    raw_path = str(event.get('url_path') or '')
+    path = raw_path.rstrip('/') or ('/' if raw_path else '')
+    if path == '/portfolio':
+        path = '/'
+    name = TITLES.get(path, 'another page')
     if name == 'the home page':
         panel = parse.parse_qs(str(event.get('url_query') or '').lstrip('?')).get('p', [''])[0]
         if panel in ('resume', 'contact'):
@@ -460,8 +464,12 @@ def story_steps(visit):
             following = recorded[index + 1]
             label = clean(step['data'].get('label'), 60).casefold()
             if (following['kind'] == 'page' and following['title'] in TITLES.values()
-                    and label == following['title'].casefold()):
+                    and label.startswith(following['title'].casefold())):
                 recorded[index + 1] = dict(following, navigation=True)
+                for preceding in reversed(result):
+                    if preceding['kind'] == 'page':
+                        preceding['navigation_departure'] = True
+                        break
                 continue
         if (result and step['kind'] != 'page' and step['kind'] == result[-1]['kind']
                 and step['data'] == result[-1]['data']):
@@ -510,7 +518,7 @@ def page_words(step, first=False):
     if name in ('the resume panel', 'the contact panel'):
         phrase = 'opened ' + name + mode + (' for ' + duration(seconds) if seconds else '')
     elif name == 'the home page' and not step.get('navigation'):
-        if seconds and seconds < 10:
+        if seconds and seconds < 10 and not step.get('navigation_departure'):
             phrase = 'glanced at ' + name + mode + ' for ' + duration(seconds)
         else:
             phrase = ('landed on ' if first else 'returned to ') + name + mode
@@ -578,7 +586,7 @@ def story(visit, since, company_visits=1):
             if action:
                 phrases.append((action, False))
     events = visit.get('events', [])[:200]
-    if (recorded and recorded[-1]['kind'] == 'page' and events
+    if (pages == 1 and recorded and recorded[-1]['kind'] == 'page' and events
             and events[-1].get('event_name') in (None, 'read', 'landing')
             and number(visit.get('event_count', len(events))) <= 200):
         phrases.append(('left', False))

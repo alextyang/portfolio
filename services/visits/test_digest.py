@@ -50,6 +50,48 @@ def acme_visit():
 
 
 class Stories(unittest.TestCase):
+    def test_live_portfolio_card_click_before_departing_read(self):
+        expected = ('Someone opened your resume link for Live Check. '
+                    'They landed on the home page for 7 seconds, then opened '
+                    'Automating Email Production and read it for 20 seconds.')
+        for query in ('ref=live-check', '?ref=live-check'):
+            v = visit('live-check')
+            landing = event(path='/portfolio')
+            landing['url_query'] = query
+            v['events'] = [landing, event('landing', mode='plain'),
+                           event('click', label='Automating Email ProductionCut email production time by 75%'),
+                           event('read', path='/portfolio', seconds=7, scroll=72),
+                           event(path='/case/emails'), event('read', path='/case/emails', seconds=20, scroll=55)]
+            with self.subTest(query=query):
+                self.assertEqual(d.story(v, SINCE)[2], expected)
+                self.assertEqual(d.attention(v), 27)
+                letter = d.render(data([v]), SINCE, UNTIL)
+                self.assertIn(expected, letter['text'])
+                self.assertNotIn('clicked', letter['text'])
+
+    def test_home_alias_trailing_slashes_and_panel_queries(self):
+        for path in ('/', '/portfolio', '/portfolio/'):
+            for prefix in ('', '?'):
+                with self.subTest(path=path, prefix=prefix):
+                    self.assertEqual(d.title({'url_path': path, 'url_query': prefix + 'ref=live-check'}), 'the home page')
+                    for panel in ('resume', 'contact'):
+                        page = {'url_path': path, 'url_query': prefix + 'ref=live-check&p=' + panel}
+                        self.assertEqual(d.title(page), f'the {panel} panel')
+                        v = visit()
+                        v['events'] = [dict(page, event_name=None), event('read', seconds=48)]
+                        self.assertIn(f'opened the {panel} panel for 48 seconds', d.story(v, SINCE)[2])
+        self.assertEqual(d.title({'url_path': '/case/emails/'}), 'Automating Email Production')
+        self.assertEqual(d.title({'url_path': '/portfolio-other/'}), 'another page')
+
+    def test_card_label_title_prefix_is_case_insensitive(self):
+        v = visit()
+        v['events'] = [event(path='/portfolio/'),
+                       event('click', label='aUtOmAtInG eMaIl PrOdUcTiOnCut email production time by 75%'),
+                       event('read', seconds=7), event(path='/case/emails/'), event('read', seconds=20)]
+        body = d.story(v, SINCE)[2]
+        self.assertEqual(body.count('Automating Email Production'), 1)
+        self.assertNotIn('clicked', body)
+
     def test_acme_example_word_for_word(self):
         self.assertEqual(d.story(acme_visit(), SINCE)[2],
             'Someone opened your resume link for Acme Robotics again, 3 days after the last visit. '
