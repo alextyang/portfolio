@@ -40,6 +40,15 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async rewrites() {
+    return [
+      { source: "/portfolio/:code([A-Za-z0-9]{1,2})", destination: "/portfolio" },
+      { source: "/portfolio/:code([A-Za-z0-9]{1,2})/", destination: "/portfolio" },
+      { source: "/Portfolio/:code([A-Za-z0-9]{1,2})", destination: "/portfolio" },
+      { source: "/Portfolio/:code([A-Za-z0-9]{1,2})/", destination: "/portfolio" },
+      { source: "/Portfolio", destination: "/portfolio" },
+    ];
+  },
   async redirects() {
     return [
       {

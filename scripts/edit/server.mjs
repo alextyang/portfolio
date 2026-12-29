@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { editorPageName } from "../../components/edit/pageName.mjs";
 // Local editable portfolio mirror server.
 // Binds to 127.0.0.1:$PORT, answers /__edit/* itself, and proxies everything else
 // to a `next start` child running an edit build (NEXT_PUBLIC_EDIT=1).
@@ -200,7 +201,8 @@ export function mergeStoreEdits(currentEdits, body, { activeCommit, now = Date.n
       if (!rec || typeof rec.page !== "string" || typeof rec.id !== "string" || typeof rec.value !== "string") {
         continue;
       }
-      const key = `${rec.page}::${rec.id}`;
+      const page = editorPageName(rec.page);
+      const key = `${page}::${rec.id}`;
       const existing = nextEdits[key];
       const incomingTs = typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt) ? rec.updatedAt : now;
       const existingTs = typeof existing?.updatedAt === "number" ? existing.updatedAt : -1;
@@ -216,6 +218,7 @@ export function mergeStoreEdits(currentEdits, body, { activeCommit, now = Date.n
 
       const nextRec = {
         ...rec,
+        page,
         deleted: incomingDeleted ? true : undefined,
         commit: rec.commit || activeCommit,
         updatedAt: incomingTs,

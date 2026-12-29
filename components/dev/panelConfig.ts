@@ -1,3 +1,5 @@
+import { editorPageName } from "../edit/pageName.mjs";
+
 export const SITE_PANEL_URL = "https://visits.lan/site-panel";
 export const PANEL_ORIGIN = "https://visits.lan";
 export const EDITOR_ORIGIN = "https://portfolio.lan";
@@ -68,11 +70,7 @@ export async function queryLocalNetworkPermissions(
 }
 
 export function buildEditorUrl(pathname: string): string {
-  const pathOnly = pathname.split(/[?#]/, 1)[0];
-  const normalized = pathOnly.startsWith("/")
-    ? pathOnly.replace(/^\/+/, "/")
-    : `/${pathOnly}`;
-  return `${EDITOR_ORIGIN}${normalized}`;
+  return `${EDITOR_ORIGIN}${editorPageName(pathname)}`;
 }
 
 export function isAllowedPanelUrl(raw: string): boolean {

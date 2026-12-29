@@ -5,11 +5,17 @@
   all other hosts default to plain. Explicit `?print=` modes win over saved `print-mode` choices
   (`on` or `off`), then the host default. `/portfolio` reuses the homepage at its own address,
   including Resume/Contact query panels; `/portfolio/` permanently redirects to `/portfolio`.
+  `/Portfolio` and `/portfolio/X` or `/Portfolio/X` (one or two alphanumeric characters,
+  optional trailing slash) serve the same page while keeping the opened address.
   Canonical remains `https://alexya.ng/`. Unknown query parameters remain in the landing URL.
 - **Visits (T-01):** allowed public hosts send cookie-free page views (including `?p=` panels),
   labelled clicks, print switches and active reading/scroll depth to `https://visits.alexya.ng`.
   `?ref=COMPANY` tags all requests and remembers the latest normalized company on that site's
-  device storage for 90 days; the landing URL is preserved. `?track=off` opts the device out,
+  device storage for 90 days; exact, case-sensitive short codes from the host/path take precedence
+  and are remembered for the same period. Short-code page views and heatmaps use `/portfolio`.
+  The private `portfolio.referral` table maps codes to names through insert/update triggers
+  in the visits database (install `services/visits/referrals.sql` before registering codes).
+  The landing URL is preserved. `?track=off` opts the device out,
   `?track=on` restores collection, and `?dev=on` also opts out before collection starts.
   Every human visit gets masked-input rrweb replay and click/scroll heatmaps after trusted input
   or 10 visible seconds; browser do-not-track signals are ignored. Transient network/429/5xx failures
@@ -20,9 +26,16 @@
   `portfolio-visits-digest`, checked every 15 minutes). After 21:00 Pacific it sends one letter with the stories of the
   human visits through the assistant hub (`ops personal self-email`); days without human visits send nothing.
 - **Resume ref tagger:** the MacBook service `com.alexyang.portfolio.resume-ref` (source
-  `scripts/resume-ref/`) watches Downloads and adds `?ref=COMPANY` to portfolio links in newly
-  exported resume PDFs, using the company in the most recently edited resume docx in Downloads or
-  `~/Write/Resumes`. After changing it, copy the folder with `vendor/` and register it again.
+  `scripts/resume-ref/`) watches Downloads and writes short referral paths to landing-page
+  links in newly exported resume PDFs; other site pages keep `?ref=COMPANY`. The newest
+  resume docx in Downloads or `~/Write/Resumes` supplies the name. Codes are reserved in
+  private state before writing, then registered on Oracle; offline registrations retry on every
+  invocation. Missing referral state requires a successful server list before any PDF edits.
+  After changing it, copy the folder with `vendor/` and register it again; preserve state.
+- **Private text editor:** https://portfolio.lan runs from its own checkout kept by ops
+  and updates itself from main within about 10 minutes. Edits are stored outside the
+  repository and published only through `scripts/edit/apply.mjs`. All homepage aliases
+  share the page name `/`, saved edits and undo history.
 - **Plain server HTML:** Every page renders host-independent, plain server HTML:
   server HTML emits no `data-print` and no `data-atoms` on `<html>` (pages stay static), with no
   preconnect to the print asset host, no `printEngine` import, no atom image requests, and no print

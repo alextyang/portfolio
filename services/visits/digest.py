@@ -50,7 +50,13 @@ def clean(value, limit=80):
     return re.sub(r'\s+', ' ', value).strip()[:limit].strip()
 
 
+def raw_referral(value):
+    return bool(re.fullmatch(r"(alexya\.ng|alex\.garden)/(portfolio|Portfolio)/[A-Za-z0-9]{1,2}", str(value or "")))
+
+
 def company_name(value):
+    if raw_referral(value):
+        return ""
     name = clean(str(value or '').replace('-', ' ').replace('_', ' ').title(), 40)
     return name or ('Application visit' if value else '')
 
@@ -563,10 +569,11 @@ def reduced_visit(visit):
 
 
 def story(visit, since, company_visits=1, until=None, reduced=False):
+    unregistered = visit.get("company") if raw_referral(visit.get("company")) else ""
     known_state = US_STATES.get(str(visit.get('region') or '').upper().removeprefix('US-')) if reduced and visit.get('country') == 'US' else None
     if reduced:
         visit = reduced_visit(visit)
-    company = ('a company' if visit.get('company') else '') if reduced else company_name(visit.get('company'))
+    company = '' if unregistered else ('a company' if visit.get('company') else '') if reduced else company_name(visit.get('company'))
     started = stamp(visit['started_at']).astimezone(PACIFIC)
     place = place_name(visit)
     if known_state:
@@ -597,6 +604,8 @@ def story(visit, since, company_visits=1, until=None, reduced=False):
     recorded = story_steps(visit)
     pages = sum(step['kind'] == 'page' for step in recorded)
     sentences, groups, phrases, group_pages, seen_pages = [], [], [], 0, 0
+    if unregistered:
+        sentences.append("Someone opened a resume link that isn't registered yet (" + unregistered + ").")
     if company and pages and (pages > 1 or previous):
         introduction = 'Someone opened your resume link for ' + company
         if previous:
@@ -658,11 +667,14 @@ def _render(data, since, until, previous_send_failed=False, app_limit=40, other_
     order = lambda v: (-attention(v), v['started_at'], v.get('visit_id', ''))
     applications.sort(key=order)
     others.sort(key=order)
-    raw_counts = data.get('company_counts', Counter(v.get('company') for v in applications))
+    all_counts = data.get('company_counts', Counter(v.get('company') for v in visits if v.get('company')))
+    unregistered_count = sum(number(count, 10**9) for name, count in all_counts.items() if raw_referral(name))
+    raw_counts = {name: count for name, count in all_counts.items() if not raw_referral(name)}
     counts = Counter()
     for name, count in raw_counts.items():
-        counts[company_name(name)] += number(count, 10**9)
-    application_count = number(data.get('application_count', len(applications)), 10**9)
+        if company_name(name):
+            counts[company_name(name)] += number(count, 10**9)
+    application_count = max(0, number(data['application_count'], 10**9) - unregistered_count) if 'application_count' in data else len(applications)
     companies = list(dict.fromkeys([company_name(v.get('company')) for v in applications] + list(counts)))
     human_count = number(data.get('human_count', len(visits)), 10**9)
     bots = number(data.get('bot_count'), 10**9)

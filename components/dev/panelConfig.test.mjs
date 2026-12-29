@@ -108,3 +108,11 @@ test("queryLocalNetworkPermissions handles prompt, fallback name, unknown errors
   });
   assert.equal(unknown.state, "unknown");
 });
+
+
+test("Edit button opens the same home page for every portfolio alias", () => {
+  for (const page of ["/", "/portfolio", "/Portfolio", "/portfolio/k", "/Portfolio/Q0/", "/portfolio/a?p=resume#top"]) {
+    assert.equal(buildEditorUrl(page), "https://portfolio.lan/");
+  }
+  assert.equal(buildEditorUrl("/portfolio/abc"), "https://portfolio.lan/portfolio/abc");
+});

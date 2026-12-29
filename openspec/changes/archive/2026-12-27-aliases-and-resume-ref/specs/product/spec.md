@@ -23,8 +23,8 @@ When a resume PDF is newly exported to the MacBook's Downloads, its links to ale
 the page itself unchanged.
 
 #### Scenario: Exporting a resume for a company
-- **WHEN** Alex exports `AlexanderYang_Resume.pdf` after editing `AlexanderYang_Resume_IDME_tailored.docx`
-- **THEN** its portfolio link becomes `https://alexya.ng/?ref=idme` and a notification names the company
+- **WHEN** Alex exports `AlexanderYang_Resume.pdf` after editing `AlexanderYang_Resume_QZVX_tailored.docx`
+- **THEN** its portfolio link becomes `https://alexya.ng/?ref=qzvx` and a notification names the company
 
 #### Scenario: No company in the name
 - **WHEN** the most recently edited resume docx has no company in its name

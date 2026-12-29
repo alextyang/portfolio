@@ -4,11 +4,14 @@ import argparse
 import contextlib
 import fcntl
 import io
+import itertools
 import json
 import logging
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import stat
 import struct
 import subprocess
@@ -80,6 +83,109 @@ def rewrite_uri(uri, company):
     return origin + (path or "/") + "?" + "&".join(result) + (fragment or "")
 
 
+CODE = re.compile(r"(alexya\.ng|alex\.garden)/(portfolio|Portfolio)/[A-Za-z0-9]{1,2}\Z")
+ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+
+def server_command(args, *command, name=None):
+    prefix = args.registration_command
+    if prefix is None:
+        ops = os.environ.get("RESUME_REF_OPS") or shutil.which("ops", path=os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin")
+        if not ops:
+            raise ValueError("ops unavailable; referral registration will retry")
+        prefix = [str(Path(ops).resolve()), "run", "--as", "ubuntu@oracle", "--", "/etc/portfolio/visits/referral.sh"]
+    else:
+        prefix = shlex.split(prefix)
+    return subprocess.run(prefix + list(command), input=None if name is None else name + "\n", capture_output=True, text=True,
+                          timeout=args.registration_timeout, check=False)
+
+
+def server_referrals(args):
+    result = server_command(args, "list")
+    if result.returncode:
+        raise ValueError("referral list unavailable; PDF left unchanged; will retry next run")
+    try:
+        names = json.loads(result.stdout)
+        if not isinstance(names, dict) or any(not CODE.fullmatch(code) or not isinstance(name, str)
+                or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name) or len(name) > 50 for code, name in names.items()):
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise ValueError("invalid referral list; PDF left unchanged; will retry next run")
+    return {code: {"name": name, "registered": True} for code, name in names.items()}
+
+
+def choose_code(referrals, host, company):
+    host = host.lower().removeprefix("www.")
+    for code, entry in referrals.items():
+        if code.startswith(host + "/") and entry["name"] == company:
+            return code
+    for length in (1, 2):
+        for segment in ("portfolio", "Portfolio"):
+            for chars in itertools.product(ALPHABET, repeat=length):
+                code = host + "/" + segment + "/" + "".join(chars)
+                if code not in referrals:
+                    referrals[code] = {"name": company, "registered": False}
+                    return code
+    raise ValueError("all referral codes used for " + host)
+
+
+def short_uri(uri, company, referrals):
+    try:
+        parsed = urlsplit(uri)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme.lower() not in ("http", "https") or host not in HOSTS:
+            return uri
+        if not re.fullmatch(r"/(?:portfolio|Portfolio)(?:/[A-Za-z0-9]{1,2})?/?|/?", parsed.path):
+            return rewrite_uri(uri, company)
+    except ValueError:
+        return uri
+    code = choose_code(referrals, host, company)
+    # Keep the exported host (including www), query spelling/order and fragment.
+    match = re.fullmatch(r"https?://([^/?#]+)[^?#]*(?:\?([^#]*))?(#.*)?", uri, re.I | re.S)
+    authority, query, fragment = match.groups()
+    params = [part for part in (query.split("&") if query else [])
+              if unquote_plus(part.split("=", 1)[0]) != "ref"]
+    return "https://" + authority + "/" + code.split("/", 1)[1] + ("?" + "&".join(params) if params else "") + (fragment or "")
+
+
+def pdf_codes(data):
+    codes = set()
+    if data is not None:
+        for action in link_actions(pdf_library().PdfReader(io.BytesIO(data))):
+            url = urlsplit(uri_text(action["/URI"]))
+            code = (url.hostname or "").lower().removeprefix("www.") + url.path
+            if CODE.fullmatch(code):
+                codes.add(code)
+    return sorted(codes)
+
+
+def register_pending(args, state, state_path):
+    conflicts = set()
+    for code in list(state["referrals"]):
+        entry = state["referrals"][code]
+        if entry["registered"]:
+            continue
+        try:
+            result = server_command(args, "set", code, name=entry["name"])
+            if result.returncode == 3:
+                # Keep offline reservations that do not collide with the server.
+                remote = server_referrals(args)
+                conflicts.update(k for k, v in state["referrals"].items()
+                                 if k in remote and remote[k]["name"] != v["name"])
+                for record in state.get("tagged", {}).values():
+                    if conflicts.intersection(record["codes"]):
+                        record["repair"] = True
+                state["referrals"].update(remote)
+                save_state(state_path, state)
+                continue
+            if result.returncode == 0:
+                entry["registered"] = True
+                save_state(state_path, state)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass  # The durable reservation retries even with no new PDF.
+    return conflicts
+
+
 def signature(path):
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode):
@@ -110,9 +216,13 @@ def pdf_library():
 def notify(message, enabled):
     if not enabled:
         return
-    script = 'on run argv\n display notification (item 1 of argv) with title "Resume portfolio links"\nend run'
+    script = """ObjC.import('Foundation');
+var app = Application.currentApplication(); app.includeStandardAdditions = true;
+var data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+var message = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
+app.displayNotification(message, {withTitle: "Resume portfolio links"});"""
     try:
-        subprocess.run(["/usr/bin/osascript", "-e", script, message],
+        subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script], input=message, text=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
     except (OSError, subprocess.SubprocessError):
         pass
@@ -309,14 +419,15 @@ def incremental_writer(pypdf, original):
     return CompatibleWriter(io.BytesIO(original), incremental=True)
 
 
-def updated_pdf(original, reader, company):
+def updated_pdf(original, reader, company, referrals=None):
+    rewrite = rewrite_uri if referrals is None else lambda uri, name: short_uri(uri, name, referrals)
     pypdf = pdf_library()
     if reader.is_encrypted:
         raise ValueError("encrypted PDF left unchanged")
     if is_signed(reader):
         raise ValueError("signed PDF left unchanged")
     before = [(uri_text(a["/URI"]), uri_bytes(a["/URI"])) for a in link_actions(reader)]
-    expected = [rewrite_uri(text, company) for text, _ in before]
+    expected = [rewrite(text, company) for text, _ in before]
     portfolio = sum(rewrite_uri(text, company) != text or
                     rewrite_uri(text, "resume-ref-probe") != text for text, _ in before)
     if not portfolio:
@@ -328,7 +439,7 @@ def updated_pdf(original, reader, company):
             continue
         seen.add(id(action))
         old = uri_text(action["/URI"])
-        new = rewrite_uri(old, company)
+        new = rewrite(old, company)
         if new != old:
             action[pypdf.generic.NameObject("/URI")] = pypdf.generic.TextStringObject(new)
     if not writer.list_objects_in_increment():
@@ -399,6 +510,23 @@ def run(args):
             return 0
         existing_state = state_path.exists()
         state = json.loads(state_path.read_text()) if existing_state else {"handled": {}, "pending": {}, "seeded": False}
+        if "referrals" not in state:
+            try:
+                state["referrals"] = server_referrals(args)
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                message = "referral list unavailable; PDF left unchanged; will retry next run: " + str(exc)
+                print("referral list unavailable; PDF left unchanged; will retry next run")
+                notify(message, not args.no_notify and not args.dry_run)
+                return 0
+            if not args.dry_run:
+                save_state(state_path, state)
+        if not args.dry_run:
+            register_pending(args, state, state_path)
+            # A previous offline PDF may already carry the conflicting code.
+            for key, record in state.get("tagged", {}).items():
+                if record.get("repair"):
+                    state["handled"].pop(key, None)
+                    state["pending"].pop(key, None)
         if not args.file and not state.get("seeded", False):
             files = resume_files(downloads, ".pdf")
             for path in files:
@@ -431,26 +559,82 @@ def run(args):
                     continue
                 attempted = changed = True
                 try:
-                    company = company_from_name(docx.name) if docx else ""
-                    if not company:
-                        raise ValueError("no company in newest resume docx (%s)" % (docx.name if docx else "none found"))
+                    record = state.get("tagged", {}).get(key, {})
                     original, reader, sig = stable_pdf(path, args.timeout, args.stable_seconds)
                     attempt["pdf"] = sig[:2]
-                    replacement, count = updated_pdf(original, reader, company)
+                    finished = record.get("pdf") == sig[:2]
+                    if finished and not record.get("repair"):
+                        # The durable write record may precede handled state after interruption.
+                        state["handled"][key] = sig[:2]
+                        state["pending"].pop(key, None)
+                        continue
+                    repair = finished and record.get("repair")
+                    if record and not finished:
+                        state["tagged"].pop(key, None)
+                    docx = newest_docx(folders)
+                    attempt["docx"] = [str(docx), signature(docx)] if docx else None
+                    company = record["name"] if repair else company_from_name(docx.name) if docx else ""
+                    if not company:
+                        raise ValueError("no company in newest resume docx (%s)" % (docx.name if docx else "none found"))
+                    # Allocate and persist before any PDF write, even if verification fails.
+                    for action in link_actions(reader) if not reader.is_encrypted and not is_signed(reader) else []:
+                        short_uri(uri_text(action["/URI"]), company, state["referrals"])
+                    if not args.dry_run:
+                        save_state(state_path, state)
+                    replacement, count = updated_pdf(original, reader, company, state["referrals"])
                     handled_signature = sig[:2]
                     if replacement is not None and replacement != original and not args.dry_run:
                         handled_signature = write_in_place(path, original, replacement, sig)
+                    codes = pdf_codes(replacement)
+                    if codes:
+                        state.setdefault("tagged", {})[key] = {"name": company, "codes": codes, "pdf": handled_signature}
+                    if not args.dry_run:
+                        save_state(state_path, state)
+                        conflicts = register_pending(args, state, state_path)
+                        if conflicts.intersection(codes):
+                            # Re-read our own successful write and retry once with the authoritative list.
+                            original, reader, sig = stable_pdf(path, args.timeout, args.stable_seconds)
+                            if sig[:2] != handled_signature:
+                                state["tagged"].pop(key, None)
+                                docx = newest_docx(folders)
+                                company = company_from_name(docx.name) if docx else ""
+                                if not company:
+                                    raise ValueError("no company in newest resume docx (%s)" % (docx.name if docx else "none found"))
+                            for action in link_actions(reader):
+                                short_uri(uri_text(action["/URI"]), company, state["referrals"])
+                            save_state(state_path, state)
+                            replacement, count = updated_pdf(original, reader, company, state["referrals"])
+                            handled_signature = write_in_place(path, original, replacement, sig)
+                            codes = pdf_codes(replacement)
+                            state["tagged"][key] = {"name": company, "codes": codes, "pdf": handled_signature, "repair": True}
+                            save_state(state_path, state)
+                            if register_pending(args, state, state_path).intersection(codes):
+                                raise ValueError("referral allocation conflict; PDF will retry next run")
+                    if codes and not args.dry_run:
+                        state["tagged"][key]["repair"] = False
                     if count:
-                        message = "%d portfolio link%s tagged ref=%s (from %s)" % (count, "s" if count != 1 else "", company, docx.name)
+                        message = "%d portfolio link%s tagged ref=%s (from %s)" % (count, "s" if count != 1 else "", company, docx.name if docx else "saved referral")
+                        if codes:
+                            message = company + ": " + ", ".join(codes)
                     else:
                         message = "no portfolio links; left unchanged"
-                    print(path.name + ": " + ("[dry-run] " if args.dry_run else "") + message)
+                    log_message = ("tagged %d portfolio link%s" % (count, "s" if count != 1 else "")
+                                   + (": " + ", ".join(codes) if codes else "")) if count else message
+                    print("resume-ref: " + ("[dry-run] " if args.dry_run else "") + log_message)
                     notify(path.name + ": " + message, not args.no_notify and not args.dry_run)
                     state["handled"][key] = handled_signature
                     state["pending"].pop(key, None)
                 except Exception as exc:
                     message = str(exc)
-                    print(path.name + ": " + message)
+                    if isinstance(exc, ExportNotReady):
+                        log_message = "export not ready; will retry next run"
+                    elif message.startswith("no company"):
+                        log_message = "no company in newest resume docx" + (" (none found)" if docx is None else "")
+                    elif message.startswith(("signed PDF", "encrypted PDF")):
+                        log_message = "signed PDF left unchanged" if message.startswith("signed PDF") else "encrypted PDF left unchanged"
+                    else:
+                        log_message = "PDF update failed; will retry next run"
+                    print("resume-ref: " + log_message)
                     notify(path.name + ": " + message, not args.no_notify and not args.dry_run)
                     if isinstance(exc, ExportNotReady) and exc.settled_signature is not None:
                         attempt["pdf"] = exc.settled_signature
@@ -473,6 +657,8 @@ def main():
     parser.add_argument("--file", type=Path, help="Handle this PDF now, bypassing first-run seeding")
     parser.add_argument("--dry-run", action="store_true", help="Report only; write no PDF, state or lock and send no notification")
     parser.add_argument("--no-notify", action="store_true")
+    parser.add_argument("--registration-command", help="Override referral.sh command prefix (for tests)")
+    parser.add_argument("--registration-timeout", type=float, default=20.0)
     parser.add_argument("--timeout", type=float, default=30.0, help="Maximum export wait in seconds")
     parser.add_argument("--stable-seconds", type=float, default=1.0, help="Required unchanged interval")
     args = parser.parse_args()
@@ -481,7 +667,7 @@ def main():
     try:
         return run(args)
     except Exception as exc:
-        print("resume-ref: " + str(exc), file=sys.stderr)
+        print("resume-ref: " + type(exc).__name__ + "; unable to complete scan", file=sys.stderr)
         return 1
 
 

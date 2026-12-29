@@ -79,3 +79,37 @@ Alex's own network. Windows retain visits even after delays longer than seven da
 
 Verify: `python3 -m unittest discover -s services/visits -p 'test_digest.py' -v`.
 Tests use invented visits, a fake hub executable, and no live database or delivery.
+
+## Private resume referrals
+
+`referrals.sql` installs the idempotent `portfolio.referral` table and guarded,
+fail-open Umami 3.5.1 triggers on event tags and application session data. Only
+exact `alexya.ng|alex.garden` + `/portfolio|Portfolio/` + one or two alphanumeric
+characters are codes; case matters. Names stay only in private server/state data.
+Known codes become names before dashboard filters or the digest see them.
+Unknown codes stay raw; the letter calls them unregistered resume links.
+
+Install these files together on Oracle as `ubuntu` in `/etc/portfolio/visits`:
+`referrals.sql`, `referral-set.sql`, executable `referral.sh`, and `digest.py`.
+Use `ops deliver FILE --to ubuntu@oracle:/etc/portfolio/visits` for each file.
+Then run:
+
+```sh
+ops run --as ubuntu@oracle -- chmod 755 /etc/portfolio/visits/referral.sh
+ops run --as ubuntu@oracle -- /etc/portfolio/visits/referral.sh install
+ops run --as ubuntu@oracle -- /etc/portfolio/visits/referral.sh list
+```
+
+The script reads `DATABASE_URL` exactly like `run-cleanup.sh`, with the password
+only in `PGPASSWORD`. The database role must own the two Umami tables and have
+schema/function/trigger privileges. `referral.sh set CODE` (one validated name line on stdin) reserves a code
+and renames existing raw event/session values in one transaction. Repeating the
+same name succeeds; a different name exits 3 and changes nothing. Names pass through stdin and a short-lived psql environment variable, never
+process arguments or logs; codes use psql variables. `list` emits a JSON object. No Umami restart is needed;
+the installed digest is used at its next run. Enable the MacBook tagger only
+after `install` and `list` succeed. Keep real mappings out of this public repo.
+
+Verify SQL locally with a scratch `@electric-sql/pglite` install, then
+`PGLITE_MODULE=/absolute/scratch/node_modules/@electric-sql/pglite/dist/index.js node --test services/visits/referrals.test.mjs`.
+The test creates minimal Umami tables and checks repeat migration, insert/update
+translation, backfill, conflicts, constraints and lookup failure without Oracle.

@@ -7,11 +7,12 @@ import { CornerBar } from "./CornerBar";
 import { DomEditorController } from "./domEditor";
 import type { EditRecord } from "./markdown";
 import { MarginControls } from "./MarginControls";
+import { editorPageName } from "./pageName.mjs";
 import { EditStore, type SaveStatus } from "./store";
 
 export function EditLayer() {
   const rawPathname = usePathname();
-  const page = rawPathname || "/";
+  const page = editorPageName(rawPathname || "/");
 
   const storeRef = useRef<EditStore | null>(null);
   const editorRef = useRef<DomEditorController | null>(null);

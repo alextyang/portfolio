@@ -859,5 +859,19 @@ class HubDelivery(unittest.TestCase):
 
 
 
+class Referrals(unittest.TestCase):
+    def test_unregistered_code_is_not_a_company(self):
+        code = 'alexya.ng/Portfolio/q'
+        self.assertEqual(d.company_name(code), '')
+        heading, meta, body, replay = d.story(visit(code), SINCE)
+        self.assertIn("Someone opened a resume link that isn't registered yet (" + code + ")", body)
+        self.assertNotIn(code, heading)
+        self.assertNotIn('resume link for', body)
+        rendered = d._render(data([visit(code)], company_counts={code: 1}), SINCE, UNTIL)
+        self.assertIsNotNone(rendered)
+        self.assertNotIn("more application visits", rendered["text"])
+        self.assertIn("isn't registered yet", d.story(visit(code), SINCE, reduced=True)[2])
+
+
 if __name__ == '__main__':
     unittest.main()

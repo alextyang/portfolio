@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // @ts-expect-error Node strip-types requires the source extension; the app uses bundler resolution.
-import { clickLabel, trackingOff, normalizeRef, normalizeUrl, rememberedRef, REF_LIFETIME, replayChunks, sanitizeReplay, type ReplayEvent } from "./helpers.ts";
+import { normalizePath, referralPayload, currentRef, clickLabel, trackingOff, normalizeRef, normalizeUrl, rememberedRef, REF_LIFETIME, replayChunks, sanitizeReplay, type ReplayEvent } from "./helpers.ts";
 
 test("application refs are normalized and limited", () => {
     assert.equal(normalizeRef("  ACME  Corp! "), "acme-corp");
@@ -165,4 +165,32 @@ test("moving experiment print layers leave the still poster in replays", () => {
         assert.ok(blocked.has(3));
         assert.ok(blocked.has(4));
     }
+});
+
+test("short referral paths retain exact identity and normalize only the page", () => {
+    for (const host of ["alexya.ng", "alex.garden", "www.alexya.ng", "www.alex.garden"]) {
+        for (const path of ["/portfolio/k", "/Portfolio/K", "/Portfolio/a0/"]) {
+            const code = host.replace(/^www\./, "") + path.replace(/\/$/, "");
+            assert.equal(currentRef(host, path, "?ref=OTHER"), code);
+            assert.equal(rememberedRef(JSON.stringify({ref: code, date: 10}), 11), code);
+            assert.equal(normalizeUrl(`https://${host}${path}?p=resume`), "/portfolio?p=resume");
+            // Both wire fields use the exact captured value, without normalization.
+            assert.deepEqual(JSON.parse(JSON.stringify(referralPayload(currentRef(host, path, "")))), {tag: code, data: {application: code}});
+        }
+    }
+    for (const path of ["/portfolio/abc", "/PORTFOLIO/k", "/Portfolio/!", "/portfolio/a/more"]) {
+        assert.equal(currentRef("alexya.ng", path, "?ref=Acme%20Corp"), "acme-corp");
+    }
+    assert.equal(currentRef("evil.example", "/portfolio/k", ""), "");
+    assert.equal(normalizeUrl("/Portfolio"), "/portfolio");
+});
+
+
+test("recorder path comparisons use the same page for aliases, commits and clicks", () => {
+    for (const path of ["/portfolio", "/portfolio/k", "/Portfolio/k", "/Portfolio", "/Portfolio/k/?p=resume"]) {
+        assert.equal(normalizePath(path), "/portfolio");
+        assert.equal(normalizePath("https://alexya.ng" + path), normalizePath("/portfolio"));
+    }
+    assert.equal(normalizePath("/case/cache?p=resume"), "/case/cache");
+    assert.equal(normalizePath("/portfolio/abc"), "/portfolio/abc");
 });

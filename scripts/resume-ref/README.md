@@ -13,8 +13,11 @@ the company name. A leading company word “New” survives, including New Relic
 and New.Co & Sons; working words inside company names survive too.
 
 Only HTTP(S) link annotations to alexya.ng or alex.garden (including www) change.
-Other query parameters keep their original encoding and order; paths and
-fragments survive. Existing ref parameters are replaced. Subdomains, email and
+Landing links (empty path, `/`, `/portfolio`, `/Portfolio`, or an earlier short
+code) become `https://HOST/SEGMENT/X`; exported host spelling, other query
+parameters and fragments survive, and old `ref` parameters are removed.
+Other site pages keep the existing `?ref=COMPANY` behavior. The visible PDF
+label and extracted text never change. Subdomains, email and
 other links stay unchanged. A notification reports the company or why tagging
 was skipped. Signed and encrypted PDFs are left untouched.
 
@@ -46,6 +49,23 @@ location and uses `/usr/bin/python3` (Python 3.9 compatible); execution needs
 neither uv, a cache, a particular working directory nor an expanded PATH.
 An unchanged scan does not import pypdf.
 
+Private `state.json` adds `referrals: {code: {name, registered}}`. One code is
+reused per host/name, allocating `portfolio/a–z`, `A–Z`, `0–9`, then `Portfolio/`
+in the same order, then two-character codes. `www` shares its host's allocation.
+Choices are saved before writing the PDF. Missing referral state first fetches
+the server list; if unavailable, PDFs stay unchanged and retry next invocation.
+After writing, registration failures remain pending and retry at every run,
+even without a new PDF. Conflicts import the server list and retag with another
+code. Notifications include the name and code. Never commit real state or names.
+The default registration command uses the absolute `ops` executable found on
+PATH (also checking `/opt/homebrew/bin` and `/usr/local/bin` for launchd), then
+`run --as ubuntu@oracle -- /etc/portfolio/visits/referral.sh set CODE`, with
+one validated name line on stdin. The server passes it to psql through a temporary
+environment variable. Registration and notification names never enter argv;
+success logs contain only counts and public codes. Notifications and private state
+retain the name. A saved tagged signature is a completed write after interruption;
+conflict repairs use the settled PDF signature and the latest export's docx.
+
 The pinned pypdf incremental writer uses a small `_write_increment` override to
 preserve the newest source cross-reference format: a traditional table for
 classic and hybrid inputs, or an XRef stream (including its own entry) for pure
@@ -61,6 +81,8 @@ Quartz/Word exports and rendering when changing the pypdf pin.
 
 - `--file PATH`: handle one existing PDF immediately, bypassing first-scan seeding.
 - `--dry-run`: report only; no PDF, state, lock creation or notifications.
+- `--registration-command COMMAND`: override the command prefix for scratch tests.
+- `--registration-timeout SECONDS`: per-command limit (default 20).
 - `--no-notify`: suppress macOS notifications.
 - `--downloads PATH`: override Downloads (PDFs and docx files, top level).
 - `--docx-dir PATH`: override the additional docx folder; repeat for multiple
@@ -90,3 +112,22 @@ name assigned during installation. This directory never installs or loads a
 launchd job itself. To suppress only notifications, add `--no-notify` to its
 registered command. Keep state when stopping/restarting so old exports remain
 untouched.
+
+## Update the MacBook service
+
+Install the server migration first (see `services/visits/README.md`). From the
+reviewed checkout, build the vendor folder, then use the existing service:
+
+```sh
+./scripts/resume-ref/build.sh
+ops stop com.alexyang.portfolio.resume-ref
+ops register service com.alexyang.portfolio.resume-ref --from scripts/resume-ref --trigger path:/Users/alexyang/Downloads --permission full-disk --project portfolio
+ops start com.alexyang.portfolio.resume-ref
+```
+
+The install source must include ignored `vendor/`. Preserve the existing
+`~/Library/Application Support/portfolio-resume-ref/state.json` and its lock;
+do not seed again or run a test against real Downloads. Registration refreshes
+the service's installed files; no manual plist edits are needed. To test, use
+`--file`, `--downloads`, `--docx-dir`, `--state` and `--registration-command`
+against scratch copies. The unittest suite does this without contacting Oracle.

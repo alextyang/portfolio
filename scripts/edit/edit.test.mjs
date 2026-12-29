@@ -613,3 +613,39 @@ test("apply.mjs encodes every TS/TSX context safely, skips undetermined contexts
 test("escapeForTemplateLiteral escapes backticks, backslashes, and template expressions", () => {
   assert.equal(escapeForTemplateLiteral("use `x` and ${y} and \\z"), "use \\`x\\` and \\${y} and \\\\z");
 });
+
+
+test("home aliases share edits, persisted undo and server keys", async () => {
+  const oldStorage = globalThis.localStorage;
+  const oldFetch = globalThis.fetch;
+  globalThis.localStorage = makeMemoryStorage();
+  globalThis.fetch = async () => new Response(JSON.stringify({ commit: "c1", edits: {} }), {status: 200});
+  const stores = [];
+  try {
+    const first = new EditStore(); stores.push(first); await first.init();
+    first.recordEdit({page: "/portfolio", id: "home-title", record: {
+      page: "/portfolio", id: "home-title", kind: "text", original: "Original", value: "Edited",
+      source: "home-title", commit: "c1", updatedAt: 10,
+    }});
+    assert.equal(first.getEdit("/", "home-title")?.value, "Edited");
+    assert.equal(first.getEditsForPage("/Portfolio/k").length, 1);
+    const reloaded = new EditStore(); stores.push(reloaded); await reloaded.init();
+    assert.equal(reloaded.getEdit("/", "home-title")?.value, "Edited");
+    assert.equal(reloaded.canUndo("/"), true);
+    assert.equal(reloaded.popUndo("/")?.page, "/");
+    assert.equal(reloaded.getEdit("/portfolio/a", "home-title"), null);
+    assert.equal(reloaded.canRedo("/Portfolio"), true);
+    reloaded.popRedo("/Portfolio/k");
+    assert.equal(reloaded.getEdit("/", "home-title")?.value, "Edited");
+    const body = {edits: [{page: "/Portfolio/Q", id: "home-title", original: "Original", value: "New", updatedAt: 30}]};
+    const saved = mergeStoreEdits({}, body, {activeCommit: "c1", now: 40});
+    assert.deepEqual(Object.keys(saved.nextEdits), ["/::home-title"]);
+    assert.equal(saved.nextEdits["/::home-title"].page, "/");
+    const root = mergeStoreEdits(saved.nextEdits, {edits:[{...body.edits[0], page:"/", value:"Newest", updatedAt:50}]}, {activeCommit:"c1"});
+    assert.equal(Object.keys(root.nextEdits).length, 1);
+    assert.equal(root.nextEdits["/::home-title"].value, "Newest");
+  } finally {
+    stores.forEach(store => store.dispose());
+    globalThis.localStorage = oldStorage; globalThis.fetch = oldFetch;
+  }
+});

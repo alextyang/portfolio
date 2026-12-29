@@ -12,6 +12,29 @@ export function normalizeRef(value: string | null): string {
     return (value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
 }
 
+export function isReferralCode(value: string): boolean {
+    return /^(alexya\.ng|alex\.garden)\/(portfolio|Portfolio)\/[A-Za-z0-9]{1,2}$/.test(value);
+}
+
+export function pathReferral(hostname: string, pathname: string): string {
+    const code = hostname.replace(/^www\./, "") + pathname.replace(/\/$/, "");
+    return isReferralCode(code) ? code : "";
+}
+
+export function currentRef(hostname: string, pathname: string, search: string): string {
+    return pathReferral(hostname, pathname) || normalizeRef(new URLSearchParams(search).get("ref"));
+}
+
+export function referralPayload(application: string, human = false) {
+    return { tag: application || undefined,
+        data: { ...(application ? { application } : {}), ...(human ? { human: "yes" } : {}) } };
+}
+
+export function normalizePath(value: string): string {
+    const path = new URL(value, "https://alexya.ng").pathname;
+    return /^\/(portfolio|Portfolio)(\/[A-Za-z0-9]{1,2})?\/?$/.test(path) ? "/portfolio" : path;
+}
+
 export function normalizeUrl(value: string): string {
     const url = new URL(value, "https://alexya.ng");
     const query = new URLSearchParams();
@@ -22,14 +45,15 @@ export function normalizeUrl(value: string): string {
             if (key !== "ref" || normalized) query.set(key, normalized);
         }
     }
-    return url.pathname + (query.size ? `?${query}` : "");
+    const path = normalizePath(url.pathname);
+    return path + (query.size ? `?${query}` : "");
 }
 
 export function rememberedRef(raw: string | null, now: number): string {
     try {
         const saved = JSON.parse(raw ?? "null");
         return saved && typeof saved.date === "number" && now >= saved.date && now - saved.date < REF_LIFETIME
-            && typeof saved.ref === "string" ? normalizeRef(saved.ref) : "";
+            && typeof saved.ref === "string" ? (isReferralCode(saved.ref) ? saved.ref : normalizeRef(saved.ref)) : "";
     } catch { return ""; }
 }
 

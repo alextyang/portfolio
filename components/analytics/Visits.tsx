@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
-    COLLECTOR, HOSTS, WEBSITE, canCollect, clickLabel, normalizeRef, normalizeUrl,
+    COLLECTOR, HOSTS, WEBSITE, canCollect, clickLabel, currentRef, normalizePath, normalizeUrl, referralPayload,
     trackingOff, rememberedRef, recordingBody, replayChunks, sanitizeReplay, type ReplayEvent,
 } from "./helpers";
 
@@ -51,8 +51,7 @@ function applyChoice() {
     window.dispatchEvent(new Event(CHOICE_EVENT));
 }
 function captureRef() {
-    const params = new URLSearchParams(location.search);
-    const ref = normalizeRef(params.get("ref"));
+    const ref = currentRef(location.hostname, location.pathname, location.search);
     if (ref) { write(REF_KEY, JSON.stringify({ ref, date: Date.now() })); return ref; }
     return rememberedRef(read(REF_KEY), Date.now());
 }
@@ -162,13 +161,13 @@ function createVisit(initialRef: string) {
         if (!allowed()) return;
         post("send", JSON.stringify({ type, payload: {
             website: WEBSITE, hostname: location.hostname, screen: `${screen.width}x${screen.height}`,
-            language: navigator.language, title: pageTitle, url, tag: application || undefined,
+            language: navigator.language, title: pageTitle, url, tag: referralPayload(application).tag,
             ...(type === "event" ? { referrer: previous, ...(name ? { name: name.slice(0, 50) } : {}) } : {}),
             ...(data ? { data } : {}),
         } }));
     }
     function identify() {
-        send("identify", undefined, { ...(application ? { application } : {}), ...(human ? { human: "yes" } : {}) });
+        send("identify", undefined, referralPayload(application, human).data);
     }
     function flush() {
         if (!allowed()) { discard(); return; }
@@ -209,15 +208,15 @@ function createVisit(initialRef: string) {
         return { pageW: Math.max(root.scrollWidth, innerWidth), pageH: Math.max(root.scrollHeight, innerHeight), viewportW: innerWidth, viewportH: innerHeight };
     }
     let pageMetrics = metrics();
-    const pagePath = () => new URL(page || location.href, location.origin).pathname;
+    const pagePath = () => normalizePath(page || location.href);
     function measure() {
-        if (departing || (page && pagePath() !== location.pathname)) return;
+        if (departing || (page && pagePath() !== normalizePath(location.pathname))) return;
         pageMetrics = metrics();
         const { pageH } = pageMetrics;
         scroll = Math.max(scroll, Math.min(100, Math.round((scrollY + innerHeight) / pageH * 100)));
     }
     const headings = new IntersectionObserver(entries => {
-        if (departing || (page && pagePath() !== location.pathname)) return;
+        if (departing || (page && pagePath() !== normalizePath(location.pathname))) return;
         for (const entry of entries) {
             const y = entry.boundingClientRect.top + scrollY;
             if (entry.isIntersecting && y >= sectionY) {
@@ -247,18 +246,19 @@ function createVisit(initialRef: string) {
         tick(); measure(); departing = true; headings.disconnect();
     }
     function signalRoute() {
-        if (page && pagePath() !== location.pathname) prepareLeave();
+        if (page && pagePath() !== normalizePath(location.pathname)) prepareLeave();
         else { departing = false; route(); }
     }
     function route(committedPath?: string) {
         if (!allowed()) return;
-        if (page && pagePath() !== location.pathname && committedPath !== location.pathname) { prepareLeave(); return; }
+        if (committedPath !== undefined) committedPath = normalizePath(committedPath);
+        if (page && pagePath() !== normalizePath(location.pathname) && committedPath !== normalizePath(location.pathname)) { prepareLeave(); return; }
         const next = normalizeUrl(location.href);
         application = captureRef() || application;
         if (page === next) { if (committedPath) observeHeadings(); return; }
         const first = !page;
         if (page) {
-            if (pagePath() !== location.pathname) prepareLeave();
+            if (pagePath() !== normalizePath(location.pathname)) prepareLeave();
             leave(); previous = location.origin + page;
         }
         page = next; pageTitle = document.title; departing = false; tickAt = Date.now();
@@ -371,7 +371,7 @@ function createVisit(initialRef: string) {
         if (href) {
             try {
                 const url = new URL(href, location.href);
-                if (url.origin === location.origin && url.pathname !== pagePath() && !/\.[a-z0-9]+$/i.test(url.pathname) && !element.hasAttribute("download") && element.getAttribute("target") !== "_blank" && !click.metaKey && !click.ctrlKey && !click.shiftKey && !click.altKey) prepareLeave();
+                if (url.origin === location.origin && normalizePath(url.href) !== pagePath() && !/\.[a-z0-9]+$/i.test(url.pathname) && !element.hasAttribute("download") && element.getAttribute("target") !== "_blank" && !click.metaKey && !click.ctrlKey && !click.shiftKey && !click.altKey) prepareLeave();
                 if (url.pathname === "/AlexanderYang_Resume.pdf" && url.host === location.host) {
                     send("event", element.hasAttribute("download") ? "download-resume" : "open-resume"); return;
                 }

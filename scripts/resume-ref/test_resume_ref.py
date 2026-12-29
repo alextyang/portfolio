@@ -1,4 +1,5 @@
 import contextlib
+import argparse
 import io
 import json
 import os
@@ -25,7 +26,9 @@ def fixture(path, uris=None, shared=False, signed=False, encrypted=False):
     for page_number in range(2):
         page = writer.add_blank_page(width=612, height=792)
         stream = DecodedStreamObject()
-        stream.set_data(b"q 0 0 0 rg 20 20 100 100 re f Q\n")
+        font = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"), NameObject("/BaseFont"): NameObject("/Helvetica")})
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})})
+        stream.set_data(b"q 0 0 0 rg 20 20 100 100 re f Q\nBT /F1 12 Tf 10 50 Td (alexya.ng) Tj ET\n")
         page[NameObject("/Contents")] = writer._add_object(stream)
         annotations = ArrayObject()
         for uri in uris or ["https://alexya.ng/", "https://github.com/alextyang"]:
@@ -111,10 +114,10 @@ def links(path):
 class Names(unittest.TestCase):
     def test_names(self):
         cases = {
-            "AlexanderYang_Resume_IDME_tailored.docx": "idme",
+            "AlexanderYang_Resume_QZVX_tailored.docx": "qzvx",
             "AlexanderYang_Resume_Acme_Corp (2).docx": "acme-corp",
-            "AlexanderYang-Resume-CXLead.docx": "cxlead",
-            "Resume - AlexanderYang - DigitalMarketingRosenberg.docx": "digitalmarketingrosenberg",
+            "AlexanderYang-Resume-ZXQuill.docx": "zxquill",
+            "Resume - AlexanderYang - VelvotopicMangoKiln.docx": "velvotopicmangokiln",
             "AlexanderYang_Resume.docx": "",
             "Alex Yang Resume CV Final.docx": "",
             "Alexander_Yang_Resume_ACME_2026-12-27_v2_updated.docx": "acme",
@@ -132,7 +135,7 @@ class Names(unittest.TestCase):
             "AlexanderYang_Resume_before_chronology.docx": "",
             "AlexanderYang_Resume_BASE.docx": "",
             "AlexanderYang_Resume_new.docx": "",
-            "AlexanderYang_Resume_IDme.docx": "idme",
+            "AlexanderYang_Resume_QZvx.docx": "qzvx",
             "AlexanderYang_Resume_draft3_Acme_copy2_rev3_v2.docx": "acme",
             "AlexanderYang_Resume_New_final2.docx": "",
             "AlexanderYang_Resume_Acme_new_ideas_final.docx": "acme-new-ideas",
@@ -146,33 +149,36 @@ class Names(unittest.TestCase):
             for scheme in ["http", "https", "HTTPS"]:
                 base = scheme + "://" + host
                 cases = {
-                    base: base + "/?ref=idme",
-                    base + "/portfolio": base + "/portfolio?ref=idme",
-                    base + "/foo/?a=1%202&b=%2f#frag": base + "/foo/?a=1%202&b=%2f&ref=idme#frag",
-                    base + "?ref=old&a=one+two#x": base + "/?ref=idme&a=one+two#x",
-                    base + "/?ref=old&ref=again&x=#": base + "/?ref=idme&x=#",
-                    base + "/?%72ef=old&x=2": base + "/?ref=idme&x=2",
-                    base + "#hey": base + "/?ref=idme#hey",
+                    base: base + "/?ref=qzvx",
+                    base + "/portfolio": base + "/portfolio?ref=qzvx",
+                    base + "/foo/?a=1%202&b=%2f#frag": base + "/foo/?a=1%202&b=%2f&ref=qzvx#frag",
+                    base + "?ref=old&a=one+two#x": base + "/?ref=qzvx&a=one+two#x",
+                    base + "/?ref=old&ref=again&x=#": base + "/?ref=qzvx&x=#",
+                    base + "/?%72ef=old&x=2": base + "/?ref=qzvx&x=2",
+                    base + "#hey": base + "/?ref=qzvx#hey",
                 }
                 for old, expected in cases.items():
                     with self.subTest(url=old):
-                        self.assertEqual(ref.rewrite_uri(old, "idme"), expected)
-                        self.assertEqual(ref.rewrite_uri(expected, "idme"), expected)
+                        self.assertEqual(ref.rewrite_uri(old, "qzvx"), expected)
+                        self.assertEqual(ref.rewrite_uri(expected, "qzvx"), expected)
         for uri in ["https://genre.alex.garden/explorer/", "https://assets.alexya.ng/", "mailto:alex@alexya.ng", "https://alexya.ng.evil.com/", "https://github.com/alextyang", "ftp://alexya.ng/", "bad URL"]:
-            self.assertEqual(ref.rewrite_uri(uri, "idme"), uri)
+            self.assertEqual(ref.rewrite_uri(uri, "qzvx"), uri)
 
 
 class Integration(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
+        self.server = mock.patch.object(ref, "server_command", return_value=subprocess.CompletedProcess([], 0, "{}", ""))
+        self.server.start()
+        self.addCleanup(self.server.stop)
+        self.root = Path(self.temp.name).resolve()
         self.downloads = self.root / "Downloads"
         self.docs = self.root / "Resumes"
         self.downloads.mkdir()
         self.docs.mkdir()
         self.state = self.root / "state.json"
         self.pdf = self.downloads / "AlexanderYang_Resume.pdf"
-        self.doc = self.downloads / "AlexanderYang_Resume_IDME_tailored.docx"
+        self.doc = self.downloads / "AlexanderYang_Resume_QZVX_tailored.docx"
         self.doc.touch()
         self.args = ["--downloads", str(self.downloads), "--docx-dir", str(self.docs), "--state", str(self.state), "--no-notify", "--stable-seconds", "0.01", "--timeout", "2.0"]
 
@@ -195,22 +201,22 @@ class Integration(unittest.TestCase):
         with mock.patch.object(ref, "pdf_library", side_effect=AssertionError("must not import")):
             self.assertEqual(self.run_tagger(), "")
         fixture(self.pdf)
-        self.assertIn("ref=idme", self.run_tagger())
-        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/?ref=idme")
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger())
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/a")
         self.assertEqual(self.run_tagger(), "")
         new_doc = self.docs / "AlexanderYang_Resume_Acme_Corp.docx"
         new_doc.touch()
         os.utime(new_doc, ns=(time.time_ns() + 1000000000,) * 2)
         # Overwrite the same filename with an export containing its earlier ref.
-        fixture(self.pdf, ["https://alexya.ng/?ref=idme&x=%20#z"])
-        self.assertIn("ref=acme-corp", self.run_tagger())
-        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/?ref=acme-corp&x=%20#z")
+        fixture(self.pdf, ["https://alexya.ng/portfolio/a?x=%20#z"])
+        self.assertIn("alexya.ng/portfolio/b", self.run_tagger())
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/b?x=%20#z")
         self.assertEqual(self.run_tagger(), "")
 
     def test_first_scan_empty_then_new(self):
         self.run_tagger()
         fixture(self.pdf)
-        self.assertIn("ref=idme", self.run_tagger())
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger())
 
     def test_explicit_dry_run_writes_nothing(self):
         fixture(self.pdf)
@@ -230,14 +236,14 @@ class Integration(unittest.TestCase):
         self.assertEqual(self.pdf.read_bytes(), original)
         self.assertNotIn(str(self.pdf), json.loads(self.state.read_text())["handled"])
         self.assertEqual(self.run_tagger(), "")
-        nameless.rename(self.docs / "AlexanderYang_Resume_CXLead.docx")
-        self.assertIn("ref=cxlead", self.run_tagger())
+        nameless.rename(self.docs / "AlexanderYang_Resume_ZXQuill.docx")
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger())
 
     def test_word_lock_and_nonresume_files_ignored(self):
         lock = self.docs / "~$AlexanderYang_Resume_Wrong.docx"
         lock.touch()
         fixture(self.pdf)
-        self.assertIn("ref=idme", self.run_tagger("--file", str(self.pdf)))
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger("--file", str(self.pdf)))
         fixture(self.downloads / ".Hidden_resume.pdf")
         fixture(self.downloads / "other.pdf")
         (self.downloads / "folder_resume.pdf").mkdir()
@@ -249,7 +255,7 @@ class Integration(unittest.TestCase):
         before = self.pdf.read_bytes()
         self.run_tagger("--file", str(self.pdf))
         after = links(self.pdf)
-        self.assertEqual(after[:5], ["https://ALEXYA.NG/?ref=idme&x=1#z", "http://www.alex.garden/works?print=1&ref=idme"] + uris[2:])
+        self.assertEqual(after[:5], ["https://ALEXYA.NG/portfolio/a?x=1#z", "http://www.alex.garden/works?print=1&ref=qzvx"] + uris[2:])
         self.assertEqual(after[:5], after[5:])
         self.assertTrue(self.pdf.read_bytes().startswith(before))
         reader = pypdf.PdfReader(self.pdf)
@@ -264,8 +270,8 @@ class Integration(unittest.TestCase):
         else:
             os.setxattr(self.pdf, attr, b"preserve me")
         before = self.pdf.stat()
-        self.assertIn("ref=idme", self.run_tagger("--file", str(self.pdf)))
-        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/?ref=idme")
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger("--file", str(self.pdf)))
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/a")
         after = self.pdf.stat()
         self.assertEqual(before.st_ino, after.st_ino)
         if sys.platform == "darwin":
@@ -289,7 +295,7 @@ class Integration(unittest.TestCase):
         self.assertIn("not ready", self.run_tagger("--timeout", "0.15"))
         self.assertNotIn(str(self.pdf), json.loads(self.state.read_text())["handled"])
         fixture(self.pdf)
-        self.assertIn("ref=idme", self.run_tagger())
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger())
 
     def test_concurrent_run_returns_without_work(self):
         fixture(self.pdf)
@@ -307,11 +313,11 @@ class Integration(unittest.TestCase):
         self.assertEqual(self.pdf.read_bytes(), original + b"\nchanged")
 
     def test_already_tagged_does_not_append_or_duplicate(self):
-        fixture(self.pdf, ["https://alexya.ng/?ref=idme&x=2"])
+        fixture(self.pdf, ["https://alexya.ng/portfolio/a?x=2"])
         original = self.pdf.read_bytes()
         self.run_tagger("--file", str(self.pdf))
         self.assertEqual(self.pdf.read_bytes(), original)
-        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/?ref=idme&x=2")
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/a?x=2")
 
     def test_no_docx_waits_and_only_docx_change_does_not_retag_handled(self):
         self.doc.unlink()
@@ -319,7 +325,7 @@ class Integration(unittest.TestCase):
         fixture(self.pdf)
         self.assertIn("none found", self.run_tagger())
         self.doc.touch()
-        self.assertIn("ref=idme", self.run_tagger())
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger())
         original = self.pdf.read_bytes()
         newer = self.docs / "AlexanderYang_Resume_NewCompany.docx"
         newer.touch()
@@ -371,7 +377,7 @@ class Integration(unittest.TestCase):
         fixture(older)
         old_bytes = older.read_bytes()
         fixture(self.pdf)
-        self.assertIn("ref=idme", self.run_tagger("--file", str(self.pdf)))
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger("--file", str(self.pdf)))
         self.assertFalse(json.loads(self.state.read_text())["seeded"])
         self.assertEqual(self.run_tagger(), "")
         state = json.loads(self.state.read_text())
@@ -401,11 +407,11 @@ class Integration(unittest.TestCase):
                 self.assertIn(4, reader.xref_objStm)
                 self.assertEqual(ref.newest_xref_is_stream(reader, pypdf), not hybrid)
                 original = self.pdf.read_bytes()
-                self.assertIn("ref=idme", self.run_tagger("--file", str(self.pdf)))
+                self.assertIn("alexya.ng/portfolio/a", self.run_tagger("--file", str(self.pdf)))
                 self.assertTrue(self.pdf.read_bytes().startswith(original))
                 reader = pypdf.PdfReader(self.pdf, strict=True)
                 self.assertEqual(ref.newest_xref_is_stream(reader, pypdf), not hybrid)
-                self.assertEqual(links(self.pdf), ["https://alexya.ng/?ref=idme"])
+                self.assertEqual(links(self.pdf), ["https://alexya.ng/portfolio/a"])
                 self.assertEqual(reader.metadata.producer, "Compressed fixture")
                 if not hybrid:
                     stream = reader.stream
@@ -426,11 +432,11 @@ class Integration(unittest.TestCase):
             with self.subTest(kind=kind):
                 if kind == "classic":
                     fixture(self.pdf)
-                    expected = ["https://alexya.ng/?ref=idme", "https://github.com/alextyang"] * 2
+                    expected = ["https://alexya.ng/portfolio/a", "https://github.com/alextyang"] * 2
                 else:
                     compressed_fixture(self.pdf, hybrid=kind == "hybrid")
-                    expected = ["https://alexya.ng/?ref=idme"]
-                self.assertIn("ref=idme", self.run_tagger("--file", str(self.pdf)))
+                    expected = ["https://alexya.ng/portfolio/a"]
+                self.assertIn("alexya.ng/portfolio/a", self.run_tagger("--file", str(self.pdf)))
                 result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", PDFKIT_SCRIPT, str(self.pdf)], capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout), expected)
@@ -457,7 +463,7 @@ class Integration(unittest.TestCase):
         with mock.patch.object(ref, "stable_pdf", side_effect=AssertionError("must not retry")):
             self.assertEqual(self.run_tagger(), "")
         fixture(self.pdf)
-        self.assertIn("ref=idme", self.run_tagger())
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger())
 
     def test_still_growing_export_retries_next_invocation(self):
         self.run_tagger()
@@ -474,7 +480,7 @@ class Integration(unittest.TestCase):
             self.assertIn("not ready", self.run_tagger("--timeout", "0.08"))
         self.assertNotIn(str(self.pdf.resolve()), json.loads(self.state.read_text())["pending"])
         fixture(self.pdf)
-        self.assertIn("ref=idme", self.run_tagger())
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger())
 
     def test_settled_signature_used_for_deterministic_skip(self):
         self.run_tagger()
@@ -500,8 +506,8 @@ class Integration(unittest.TestCase):
             return real_update(*args)
         with mock.patch.object(ref, "updated_pdf", side_effect=arriving):
             output = self.run_tagger()
-        self.assertIn("Second_Resume.pdf: 2 portfolio links tagged ref=idme", output)
-        self.assertEqual(links(second)[0], "https://alexya.ng/?ref=idme")
+        self.assertIn("tagged 2 portfolio links: alexya.ng/portfolio/a", output)
+        self.assertEqual(links(second)[0], "https://alexya.ng/portfolio/a")
         self.assertEqual(self.run_tagger(), "")
 
     def test_build_replaces_stale_vendor_and_preserves_it_on_failure(self):
@@ -531,8 +537,217 @@ class Integration(unittest.TestCase):
         with mock.patch.object(subprocess, "run") as run:
             ref.notify(message, True)
         argv = run.call_args.args[0]
-        self.assertEqual(argv[-1], message)
-        self.assertNotIn(message, argv[2])
+        self.assertNotIn(message, argv)
+        self.assertEqual(run.call_args.kwargs["input"], message)
+        self.assertNotIn(message, argv[-1])
+
+
+    def test_short_code_order_and_hosts(self):
+        refs = {}
+        codes = [ref.choose_code(refs, "alexya.ng", "invented-" + str(i)) for i in range(126)]
+        expected = ["alexya.ng/" + segment + "/" + char for segment in ("portfolio", "Portfolio") for char in ref.ALPHABET]
+        self.assertEqual(codes[:124], expected)
+        self.assertEqual(codes[124:], ["alexya.ng/portfolio/aa", "alexya.ng/portfolio/ab"])
+        self.assertEqual(ref.choose_code(refs, "www.alexya.ng", "invented-0"), codes[0])
+        self.assertEqual(ref.choose_code(refs, "alex.garden", "invented-0"), "alex.garden/portfolio/a")
+
+    def test_short_uri_preserves_query_fragment_and_exported_host(self):
+        refs = {}
+        for path in ("", "/", "/portfolio", "/Portfolio", "/portfolio/Z", "/Portfolio/a0/"):
+            self.assertEqual(ref.short_uri("http://www.alex.garden" + path + "?x=%2f&%72ef=old&y=one+two#fragment", "sample-labs", refs),
+                             "https://www.alex.garden/portfolio/a?x=%2f&y=one+two#fragment")
+        self.assertEqual(ref.short_uri("https://alexya.ng/case/cache?x=1#z", "sample-labs", refs),
+                         "https://alexya.ng/case/cache?x=1&ref=sample-labs#z")
+        self.assertEqual(ref.short_uri("https://elsewhere.example/", "sample-labs", refs), "https://elsewhere.example/")
+
+    def test_missing_state_offline_leaves_pdf_and_retries(self):
+        fixture(self.pdf)
+        original = self.pdf.read_bytes()
+        with mock.patch.object(ref, "server_command", side_effect=OSError("offline")):
+            self.assertIn("PDF left unchanged", self.run_tagger("--file", str(self.pdf)))
+        self.assertEqual(self.pdf.read_bytes(), original)
+        self.assertFalse(self.state.exists())
+        self.assertIn("alexya.ng/portfolio/a", self.run_tagger("--file", str(self.pdf)))
+
+    def test_bootstrap_imports_server_and_reuses_name(self):
+        fixture(self.pdf)
+        with mock.patch.object(ref, "server_command", side_effect=lambda args, *cmd, **kwargs: subprocess.CompletedProcess([], 0, json.dumps({"alexya.ng/Portfolio/Q": "qzvx"}), "")):
+            self.run_tagger("--file", str(self.pdf))
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/Portfolio/Q")
+        self.assertTrue(json.loads(self.state.read_text())["referrals"]["alexya.ng/Portfolio/Q"]["registered"])
+
+    def test_reservation_is_saved_before_write_and_retried_without_pdf(self):
+        self.run_tagger()
+        fixture(self.pdf)
+        real_write = ref.write_in_place
+        def write(*args):
+            entry = json.loads(self.state.read_text())["referrals"]["alexya.ng/portfolio/a"]
+            self.assertEqual(entry, {"name": "qzvx", "registered": False})
+            return real_write(*args)
+        with mock.patch.object(ref, "write_in_place", side_effect=write), mock.patch.object(ref, "server_command", side_effect=OSError("offline")):
+            self.run_tagger()
+        self.assertFalse(json.loads(self.state.read_text())["referrals"]["alexya.ng/portfolio/a"]["registered"])
+        self.pdf.unlink()
+        with mock.patch.object(ref, "server_command", return_value=subprocess.CompletedProcess([], 0, "", "")) as command:
+            self.run_tagger()
+        command.assert_called_once()
+        self.assertEqual(command.call_args.args[1:], ("set", "alexya.ng/portfolio/a"))
+        self.assertEqual(command.call_args.kwargs["name"], "qzvx")
+        self.assertTrue(json.loads(self.state.read_text())["referrals"]["alexya.ng/portfolio/a"]["registered"])
+
+    def test_conflict_retags_and_keeps_authoritative_name(self):
+        fixture(self.pdf)
+        calls = []
+        def command(args, *cmd, **kwargs):
+            calls.append(cmd)
+            if cmd[0] == "list":
+                names = {} if len(calls) == 1 else {"alexya.ng/portfolio/a": "another-labs"}
+                return subprocess.CompletedProcess([], 0, json.dumps(names), "")
+            return subprocess.CompletedProcess([], 3 if cmd[1].endswith("/a") else 0, "", "")
+        with mock.patch.object(ref, "server_command", side_effect=command):
+            self.run_tagger("--file", str(self.pdf))
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/b")
+        refs = json.loads(self.state.read_text())["referrals"]
+        self.assertEqual(refs["alexya.ng/portfolio/a"]["name"], "another-labs")
+        self.assertTrue(refs["alexya.ng/portfolio/b"]["registered"])
+
+    def test_offline_conflict_repairs_original_name_after_docx_changes(self):
+        self.run_tagger()
+        fixture(self.pdf)
+        with mock.patch.object(ref, "server_command", side_effect=OSError("offline")):
+            self.run_tagger()
+        self.doc.rename(self.docs / "Resume_Changed_Labs.docx")
+        def command(args, *cmd, **kwargs):
+            if cmd[0] == "list":
+                return subprocess.CompletedProcess([], 0, '{"alexya.ng/portfolio/a":"another-labs"}', "")
+            return subprocess.CompletedProcess([], 3 if cmd[1].endswith("/a") else 0, "", "")
+        with mock.patch.object(ref, "server_command", side_effect=command):
+            self.run_tagger()
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/b")
+        self.assertEqual(json.loads(self.state.read_text())["referrals"]["alexya.ng/portfolio/b"]["name"], "qzvx")
+
+    def test_offline_conflict_repair_without_docx(self):
+        self.run_tagger()
+        fixture(self.pdf)
+        with mock.patch.object(ref, "server_command", side_effect=OSError("offline")):
+            self.run_tagger()
+        self.doc.unlink()
+        def command(args, *cmd, **kwargs):
+            if cmd[0] == "list":
+                return subprocess.CompletedProcess([], 0, '{"alexya.ng/portfolio/a":"another-labs"}', "")
+            return subprocess.CompletedProcess([], 3 if cmd[1].endswith("/a") else 0, "", "")
+        with mock.patch.object(ref, "server_command", side_effect=command):
+            self.run_tagger()
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/b")
+        self.assertEqual(self.run_tagger(), "")
+
+    def test_conflict_does_not_assign_old_name_to_new_export(self):
+        self.run_tagger()
+        fixture(self.pdf)
+        with mock.patch.object(ref, "server_command", side_effect=OSError("offline")):
+            self.run_tagger()
+        self.doc.rename(self.docs / "Resume_Changed_Labs.docx")
+        fixture(self.pdf)
+        def command(args, *cmd, **kwargs):
+            if cmd[0] == "list":
+                return subprocess.CompletedProcess([], 0, '{"alexya.ng/portfolio/a":"another-labs"}', "")
+            return subprocess.CompletedProcess([], 3 if cmd[1].endswith("/a") else 0, "", "")
+        with mock.patch.object(ref, "server_command", side_effect=command):
+            self.run_tagger()
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/b")
+        self.assertEqual(json.loads(self.state.read_text())["referrals"]["alexya.ng/portfolio/b"]["name"], "changed-labs")
+
+    def test_pdfkit_label_and_repeat_exports(self):
+        fixture(self.pdf, ["https://alexya.ng/"])
+        self.run_tagger("--file", str(self.pdf))
+        self.assertEqual(pypdf.PdfReader(self.pdf).pages[0].extract_text(), "alexya.ng")
+        if sys.platform == "darwin":
+            script = PDFKIT_SCRIPT.replace('return JSON.stringify(urls);', 'return JSON.stringify({urls: urls, text: ObjC.unwrap(doc.string)});')
+            result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script, str(self.pdf)], capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            opened = json.loads(result.stdout)
+            self.assertEqual(opened["urls"], ["https://alexya.ng/portfolio/a"] * 2)
+            self.assertIn("alexya.ng", opened["text"])
+        fixture(self.pdf, ["https://alexya.ng/"])
+        self.run_tagger("--file", str(self.pdf))
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/a")
+        self.doc.rename(self.docs / "Resume_Invented_Labs.docx")
+        fixture(self.pdf, ["https://alexya.ng/"])
+        self.run_tagger("--file", str(self.pdf))
+        self.assertEqual(links(self.pdf)[0], "https://alexya.ng/portfolio/b")
+
+    def test_registration_command_override_and_timeout(self):
+        fake = self.root / "fake-referral"
+        fake.write_text('#!/usr/bin/python3\nimport json,sys\nprint(json.dumps({"alexya.ng/portfolio/z":"sample-labs"}) if sys.argv[1] == "list" else "")\n')
+        fake.chmod(0o700)
+        args = argparse.Namespace(registration_command=str(fake), registration_timeout=1)
+        # Exercise the actual subprocess implementation rather than our fixture mock.
+        self.server.stop()
+        self.assertEqual(ref.server_referrals(args)["alexya.ng/portfolio/z"]["name"], "sample-labs")
+        self.assertEqual(ref.server_command(args, "set", "alexya.ng/portfolio/z", name="sample-labs").returncode, 0)
+        with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired([], 1)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                ref.server_command(args, "list")
+
+
+    def test_registration_keeps_names_out_of_process_arguments(self):
+        self.server.stop()
+        args = argparse.Namespace(registration_command="/fake/referral.sh", registration_timeout=1)
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as command:
+            ref.server_command(args, "set", "alexya.ng/portfolio/a", name="invented-labs")
+        self.assertNotIn("invented-labs", command.call_args.args[0])
+        self.assertEqual(command.call_args.kwargs["input"], "invented-labs\n")
+
+    def test_interrupted_finished_write_is_recovered_without_retagging(self):
+        self.run_tagger()
+        fixture(self.pdf)
+        self.run_tagger()
+        before = self.pdf.read_bytes()
+        state = json.loads(self.state.read_text())
+        state["handled"].pop(str(self.pdf))
+        self.state.write_text(json.dumps(state))
+        self.doc.rename(self.docs / "Resume_Changed_Labs.docx")
+        self.run_tagger()
+        self.assertEqual(self.pdf.read_bytes(), before)
+        state = json.loads(self.state.read_text())
+        self.assertEqual(state["handled"][str(self.pdf)], ref.signature(self.pdf))
+        self.assertEqual(state["tagged"][str(self.pdf)]["name"], "qzvx")
+
+    def test_conflict_repair_uses_the_settled_export_signature(self):
+        self.run_tagger()
+        fixture(self.pdf)
+        with mock.patch.object(ref, "server_command", side_effect=OSError("offline")):
+            self.run_tagger()
+        self.doc.rename(self.docs / "Resume_Changed_Labs.docx")
+        def command(args, *cmd, **kwargs):
+            if cmd[0] == "list":
+                return subprocess.CompletedProcess([], 0, '{"alexya.ng/portfolio/a":"another-labs"}', "")
+            return subprocess.CompletedProcess([], 3 if cmd[1].endswith("/a") else 0, "", "")
+        stable = ref.stable_pdf
+        def replace_during_wait(*args):
+            fixture(self.pdf)
+            return stable(*args)
+        with mock.patch.object(ref, "server_command", side_effect=command), mock.patch.object(ref, "stable_pdf", side_effect=replace_during_wait):
+            self.run_tagger()
+        state = json.loads(self.state.read_text())
+        code = links(self.pdf)[0].removeprefix("https://")
+        self.assertEqual(state["referrals"][code]["name"], "changed-labs")
+
+
+    def test_company_names_stay_out_of_tagger_logs(self):
+        fixture(self.pdf)
+        with mock.patch.object(ref, "notify") as notification:
+            output = self.run_tagger("--file", str(self.pdf))
+        self.assertNotIn("qzvx", output.lower())
+        self.assertIn("qzvx: alexya.ng/portfolio/a", notification.call_args.args[0])
+
+
+    def test_company_names_stay_out_of_skip_logs(self):
+        private_pdf = self.downloads / "Resume_InventedLabs.pdf"
+        fixture(private_pdf, signed=True)
+        output = self.run_tagger("--file", str(private_pdf))
+        self.assertIn("signed PDF", output)
+        self.assertNotIn("inventedlabs", output.lower())
 
 
 if __name__ == "__main__":

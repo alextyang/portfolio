@@ -1,9 +1,10 @@
 "use client";
 
+import { editorPageName } from "./pageName.mjs";
 import type { BlockCaret, EditRecord, RevealState } from "./markdown";
 
 function editStorageKey(page: string, id: string): string {
-  return `${page}::${id}`;
+  return `${editorPageName(page)}::${id}`;
 }
 
 export type SaveStatus = "saved" | "saving" | "retrying";
@@ -102,6 +103,7 @@ function writePendingBucket(storage: Storage, key: string, records: Record<strin
 }
 
 function readHistory(page: string): PageHistory {
+  page = editorPageName(page);
   try {
     const raw = localStorage.getItem(HISTORY_PREFIX + page);
     if (!raw) return { undo: [], redo: [] };
@@ -116,6 +118,7 @@ function readHistory(page: string): PageHistory {
 }
 
 function writeHistory(page: string, history: PageHistory) {
+  page = editorPageName(page);
   try {
     localStorage.setItem(HISTORY_PREFIX + page, JSON.stringify(history));
   } catch {
@@ -185,6 +188,7 @@ export class EditStore {
 
   // Returns only active (non-deleted) edits for `page`.
   getEditsForPage(page: string): EditRecord[] {
+    page = editorPageName(page);
     const prefix = `${page}::`;
     return Object.entries(this.edits)
       .filter(([k, v]) => k.startsWith(prefix) && !v.deleted)
@@ -198,10 +202,12 @@ export class EditStore {
   }
 
   getUnfittedForPage(page: string): EditRecord[] {
+    page = editorPageName(page);
     return this.unfittedByPage.get(page) ?? [];
   }
 
   setUnfittedForPage(page: string, records: EditRecord[]) {
+    page = editorPageName(page);
     const prev = this.unfittedByPage.get(page) ?? [];
     const prevSig = prev.map((r) => `${r.id}:${r.updatedAt}`).join("|");
     const nextSig = records.map((r) => `${r.id}:${r.updatedAt}`).join("|");
@@ -211,6 +217,7 @@ export class EditStore {
   }
 
   dismissUnfitted(record: EditRecord) {
+    record = { ...record, page: editorPageName(record.page) };
     const now = Date.now();
     const key = editStorageKey(record.page, record.id);
     const tombstone: EditRecord = { ...record, deleted: true, updatedAt: Math.max(now, record.updatedAt + 1) };
@@ -224,6 +231,7 @@ export class EditStore {
   }
 
   private getHistory(page: string): PageHistory {
+    page = editorPageName(page);
     let h = this.historyByPage.get(page);
     if (!h) {
       h = readHistory(page);
@@ -361,7 +369,8 @@ export class EditStore {
     forceNewGroup?: boolean;
     skipHistory?: boolean;
   }) {
-    const { page, record, id, supersededKeys, beforeCaret, afterCaret, reveal, groupKey, forceNewGroup, skipHistory } = params;
+    const { record, id, supersededKeys, beforeCaret, afterCaret, reveal, groupKey, forceNewGroup, skipHistory } = params;
+    const page = editorPageName(params.page);
     const key = editStorageKey(page, id);
     const prevRaw = this.edits[key];
     const prevActive = prevRaw && !prevRaw.deleted ? prevRaw : null;
@@ -397,7 +406,7 @@ export class EditStore {
 
     let nextActive: EditRecord | null = null;
     if (record && !record.deleted && record.value !== record.original) {
-      const stored: EditRecord = { ...record, deleted: undefined, updatedAt: now };
+      const stored: EditRecord = { ...record, page, deleted: undefined, updatedAt: now };
       this.edits[key] = stored;
       this.pending[key] = stored;
       nextActive = stored;
