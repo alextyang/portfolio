@@ -119,8 +119,9 @@
   mode uses the `"color"` tone and `genre-poster.png`, while both print renderers use the
   monochrome `"ink"` tone and `genre-print-poster.png`. In plain mode, `PosterGlyphCanvasHost` sets
   `uInkStroke` (`4.5 / 1200`) on `GlyphImageHoverNoiseMesh` so the Genre poster's glyph pass keeps
-  its exact node colours and `#151514` linework without edge-filter blackening or outline gaps, and
-  `main()` skips zero-weight glyph passes.
+  its exact node colours and `#151514` linework without edge-filter blackening or outline gaps, sets
+  `uRevealInk` (`1`) on the Campfire poster so its glyph pass derives warm fire colours from
+  `uRevealImage`, and `main()` skips zero-weight glyph passes.
   The game poster is a 2D pixel asterisk in plain and print modes. Regenerate the experiment
   loops with `node scripts/bake-experiment-loops.mjs` on a machine with hardware WebGL.
   Interactive hover/focus/active states print on first use using the element's locked resting

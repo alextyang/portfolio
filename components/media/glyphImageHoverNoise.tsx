@@ -46,6 +46,7 @@ const fragmentShader = /* glsl */ `
     uniform float uKeyWhiteToAlpha;  // 1.0 = key out white/near-white backgrounds
     uniform float uRevealDarkPalette; // 1.0 = remap Genre Project revealed layer to dark palette
     uniform float uInkStroke;        // >0: line width as fraction of poster width (Genre Project)
+    uniform float uRevealInk;        // 1.0 = derive glyph ink from uRevealImage (Campfire)
     uniform float uPrintTexture;     // 0..1, subtle static plate-matched pixel dither anchored to poster pixels
     uniform vec2  uPrintTextureScale; // logical poster coordinates for static print texture
 
@@ -261,6 +262,33 @@ const fragmentShader = /* glsl */ `
                 float scale = max(1.0, target / bestDepth);
                 inkFinal = clamp(vec3(1.0) - (vec3(1.0) - bestCol) * scale, 0.0, 1.0);
             }
+        } else if (uRevealInk > 0.5 && uHasRevealImage > 0.5) {
+            vec2 stepUV = vec2(cellSz * 0.33) / uResolution;
+            vec3 bestCol = vec3(0.0);
+            float bestLum = -1.0;
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    vec2 uv = sampleUV + vec2(float(dx), float(dy)) * stepUV;
+                    vec3 lc = (dx == 0 && dy == 0) ? col : texture2D(uImage, uv).rgb;
+                    if (1.0 - min(lc.r, min(lc.g, lc.b)) > 0.05) {
+                        vec3 rc = texture2D(uRevealImage, uv).rgb;
+                        float lum = dot(rc, vec3(0.299, 0.587, 0.114));
+                        if (lum > bestLum) {
+                            bestLum = lum;
+                            bestCol = rc;
+                        }
+                    }
+                }
+            }
+            if (bestLum > 0.0) {
+                float v = max(bestCol.r, max(bestCol.g, bestCol.b));
+                vec3 c = bestCol - min(bestCol.r, min(bestCol.g, bestCol.b)) * 0.9;
+                c /= max(max(c.r, max(c.g, c.b)), 1e-6);
+                c.g = min(c.g, 0.42);
+                inkFinal = c * mix(0.5, 1.0, smoothstep(0.0, 0.45, v));
+            } else {
+                inkFinal = vec3(0.0);
+            }
         } else {
             vec3 hsv = rgb2hsv(col);
             // Keep saturated fills legible at the fine glyph endpoint for uShowGlyphOnHover only.
@@ -405,6 +433,7 @@ type HoverNoiseShaderUniforms = {
     uKeyWhiteToAlpha: { value: number };
     uRevealDarkPalette: { value: number };
     uInkStroke: { value: number };
+    uRevealInk: { value: number };
     uPrintTexture: { value: number };
     uPrintTextureScale: { value: THREE.Vector2 };
 };
@@ -482,6 +511,7 @@ export type GlyphImageHoverNoiseMeshProps = {
     keyWhiteToAlpha?: boolean;
     revealDarkPalette?: boolean;
     uInkStroke?: number;
+    uRevealInk?: number;
     printTexture?: number;
     printTextureScale?: [number, number];
     textureSource?: GlyphTextureSource | null;
@@ -514,6 +544,7 @@ export function GlyphImageHoverNoiseMesh({
     keyWhiteToAlpha = false,
     revealDarkPalette = false,
     uInkStroke = 0,
+    uRevealInk = 0,
     printTexture = 0,
     printTextureScale,
     textureSource = null,
@@ -573,6 +604,7 @@ export function GlyphImageHoverNoiseMesh({
         uKeyWhiteToAlpha: { value: keyWhiteToAlpha ? 1.0 : 0.0 },
         uRevealDarkPalette: { value: revealDarkPalette ? 1.0 : 0.0 },
         uInkStroke: { value: uInkStroke },
+        uRevealInk: { value: uRevealInk },
         uPrintTexture: { value: printTexture },
         uPrintTextureScale: { value: new THREE.Vector2(printScaleX, printScaleY) },
     }));
@@ -657,6 +689,7 @@ export function GlyphImageHoverNoiseMesh({
         keyWhiteToAlpha,
         revealDarkPalette,
         uInkStroke,
+        uRevealInk,
         printTexture,
         printScaleX,
         printScaleY,
@@ -703,6 +736,7 @@ export function GlyphImageHoverNoiseMesh({
         u.uKeyWhiteToAlpha.value = keyWhiteToAlpha ? 1.0 : 0.0;
         u.uRevealDarkPalette.value = revealDarkPalette ? 1.0 : 0.0;
         u.uInkStroke.value = uInkStroke;
+        u.uRevealInk.value = uRevealInk;
         u.uPrintTexture.value = printTexture;
         u.uPrintTextureScale.value.set(printScaleX, printScaleY);
 
@@ -732,7 +766,7 @@ export function GlyphImageHoverNoiseMesh({
         const hoverScale = showGlyphOnHover ? 1.8 : 2.4;
         u.uHoverProgress.value = hoverScale * (0.4 * progress + 0.6 * progress * progress * progress);
 
-        const signature = `${activeTex.uuid}|${activeTexVersion}|${activeRevealTex.uuid}|${activeRevealTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${uInkStroke}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
+        const signature = `${activeTex.uuid}|${activeTexVersion}|${activeRevealTex.uuid}|${activeRevealTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${uInkStroke}|${uRevealInk}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
         if (signature !== lastSignatureRef.current) {
             lastSignatureRef.current = signature;
             onFrameDirty?.();

@@ -338,6 +338,7 @@ function RegisteredPosterGlyph({
     if (!layout) return null;
 
     const isGenreProject = id === "genre-project";
+    const isCampfire = id === "campfire";
     const printTextureScale: [number, number] = isGenreProject
         ? [poster.width, poster.height]
         : [poster.width * 2, poster.height * 2];
@@ -356,6 +357,7 @@ function RegisteredPosterGlyph({
             keyWhiteToAlpha={poster.keyWhiteToAlpha}
             revealDarkPalette={isGenreProject}
             uInkStroke={isGenreProject ? 4.5 / 1200 : 0}
+            uRevealInk={isCampfire ? 1 : 0}
             printTexture={1}
             printTextureScale={printTextureScale}
             textureSource={poster.textureSource}
