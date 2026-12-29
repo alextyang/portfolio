@@ -297,3 +297,10 @@ export function isNonContentEditUi(el: { closest?(selector: string): unknown } |
   if (el.closest?.("[data-edit-abbr-editor], .edit-notes-item")) return false;
   return true;
 }
+
+export const LIVE_NOTICE_MS = 10 * 60 * 1000;
+
+export function shouldShowLiveNotice(publish: PublishState, pendingCount: number, now: number): boolean {
+  return publish.phase === "live" && pendingCount === 0 &&
+    typeof publish.finishedAt === "number" && now < publish.finishedAt + LIVE_NOTICE_MS;
+}

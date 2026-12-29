@@ -91,7 +91,9 @@ Unknown codes stay raw; the letter calls them unregistered resume links.
 
 Install these files together on Oracle as `ubuntu` in `/etc/portfolio/visits`:
 `referrals.sql`, `referral-set.sql`, executable `referral.sh`, and `digest.py`.
-Use `ops deliver FILE --to ubuntu@oracle:/etc/portfolio/visits` for each file.
+For each file, use `ops run --as ACCOUNT@MACHINE` to write the new file next to
+the old one, then rename it into place. This replaces the existing file without
+adding an expiration date.
 Then run:
 
 ```sh

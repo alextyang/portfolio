@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Comment, CommentStatus, PublishState } from "./api";
 import type { EditRecord } from "./markdown";
 import type { SaveStatus } from "./store";
+import { LIVE_NOTICE_MS, shouldShowLiveNotice } from "./stateHelpers";
 
 function UndoIcon() {
   return (
@@ -92,7 +93,14 @@ export function CornerBar({
     publishState.phase === "checking" ||
     publishState.phase === "publishing" ||
     publishState.phase === "deploying";
-  const isLive = publishState.phase === "live";
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (publishState.phase !== "live" || publishState.finishedAt === undefined) return;
+    const remaining = publishState.finishedAt + LIVE_NOTICE_MS - Date.now();
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, remaining));
+    return () => window.clearTimeout(timer);
+  }, [publishState.phase, publishState.finishedAt]);
+  const isLive = shouldShowLiveNotice(publishState, pendingCount, now);
   const isFailed = publishState.phase === "failed";
   const publishDisabled = !isPublishing && !isFailed && pendingCount === 0;
 

@@ -168,5 +168,5 @@ Run the server/CLI/Git integration suite (local bare origins and stub executable
 text/design combinations and the 13 review regressions run in parallel):
 
 ```bash
-node --experimental-strip-types --test scripts/edit/edit.test.mjs scripts/edit/workflow.test.mjs scripts/edit/review-fixes.test.mjs
+node --experimental-strip-types --test "components/edit/*.test.ts" "scripts/edit/*.test.mjs"
 ```

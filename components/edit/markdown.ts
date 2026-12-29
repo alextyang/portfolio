@@ -24,6 +24,7 @@ export interface RevealState {
 }
 
 export interface EditRecord {
+  label?: string;
   id: string;
   page: string;
   kind: EditKind;

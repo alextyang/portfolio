@@ -321,3 +321,14 @@ test("reportPublished sends reason: applied-upstream with upstream-applied delet
   });
   store.dispose();
 });
+
+test("Live notice expires ten minutes after completion and hides for pending changes", async () => {
+  const { shouldShowLiveNotice, LIVE_NOTICE_MS } = (await import(new URL("./stateHelpers.ts", import.meta.url).href)) as typeof HelpersMod;
+  const live = { phase: "live" as const, finishedAt: 1000 };
+  assert.equal(shouldShowLiveNotice(live, 0, 1000), true);
+  assert.equal(shouldShowLiveNotice(live, 1, 1000), false);
+  assert.equal(shouldShowLiveNotice(live, 0, 1000 + LIVE_NOTICE_MS - 1), true);
+  assert.equal(shouldShowLiveNotice(live, 0, 1000 + LIVE_NOTICE_MS), false);
+  assert.equal(shouldShowLiveNotice({ phase: "live" }, 0, 1000), false);
+  assert.equal(shouldShowLiveNotice({ phase: "deploying", finishedAt: 1000 }, 0, 1000), false);
+});

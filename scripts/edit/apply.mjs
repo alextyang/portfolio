@@ -411,6 +411,35 @@ export function findSequenceAlreadyAppliedFile(edit, fileContents, sourceCache) 
 
 // Extract all text-bearing AST slots from a TS/TSX file so every replacement is
 // encoded for its exact syntactic context.
+// Keep property ownership alongside offsets; labels never participate in matching.
+function propertyOwner(node) {
+  const prop = node.parent;
+  if (!prop || !ts.isPropertyAssignment(prop) || prop.initializer !== node ||
+      !ts.isObjectLiteralExpression(prop.parent)) return {};
+  const name = prop.name && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) ? prop.name.text : undefined;
+  const slug = prop.parent.properties.find(p => ts.isPropertyAssignment(p) &&
+    (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === "slug" && ts.isStringLiteral(p.initializer));
+  return { property: name, caseSlug: slug?.initializer.text, objectStart: prop.parent.pos };
+}
+
+function chooseCaseProperty(hits, edit) {
+  if (!hits.length || new Set(hits.map(h => h.filePath)).size !== 1 ||
+      !hits[0].filePath.endsWith(`${path.sep}content${path.sep}cases.tsx`) ||
+      hits.some(h => !h.slot.property || !h.slot.caseSlug)) return null;
+  const poster = /^poster:(.+)-caption:(title|sub)$/.exec(edit.id || "");
+  const page = /^\/case\/([^/]+)\/?$/.exec(edit.page || "");
+  const part = poster?.[2] || (/^case:.*-title$/.test(edit.id || "") ? "title" :
+    /^case:.*-subtitle$/.test(edit.id || "") ? "sub" : null);
+  const slug = poster?.[1] || page?.[1];
+  if (!slug || !part || (!poster && edit.id !== `case:${slug}-${part === "sub" ? "subtitle" : "title"}`)) return null;
+  const scoped = hits.filter(h => h.slot.caseSlug === slug);
+  if (!scoped.length || new Set(scoped.map(h => h.slot.objectStart)).size !== 1 ||
+      new Set(scoped.map(h => h.slot.property)).size !== scoped.length) return null;
+  const property = poster ? (part === "title" ? "previewTitle" : "previewSubtitle") :
+    part === "title" ? "title" : "subtitle";
+  return scoped.find(h => h.slot.property === property) || null;
+}
+
 export function extractAstTextSlots(filePath, source, sourceFile) {
   const kind = filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = sourceFile || ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, kind);
@@ -437,6 +466,7 @@ export function extractAstTextSlots(filePath, source, sourceFile) {
           });
         } else {
           slots.push({
+            ...propertyOwner(node),
             context: quote === '"' ? "double-string" : "single-string",
             quote,
             contentStart,
@@ -455,6 +485,7 @@ export function extractAstTextSlots(filePath, source, sourceFile) {
       const end = node.getEnd();
       if (source[start] === "`" && end >= start + 2) {
         slots.push({
+          ...propertyOwner(node),
           context: "template-string",
           quote: "`",
           contentStart: start + 1,
@@ -474,6 +505,7 @@ export function extractAstTextSlots(filePath, source, sourceFile) {
       const contentEnd = ts.isTemplateTail(node) ? end - 1 : end - 2;
       if (contentEnd >= contentStart) {
         slots.push({
+          ...propertyOwner(node),
           context: "template-string",
           quote: "`",
           contentStart,
@@ -785,7 +817,7 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
         appliedByFile.set(filePath, entries);
         continue;
       }
-      const exactHits = [];
+      let exactHits = [];
       if (edit.original.includes("\n\n")) {
         for (const [filePath, src] of fileContents) {
           for (const match of findConsecutiveJsxElementMatches(filePath, src, edit.original.split("\n\n"), sourceCache?.parse(filePath, src).sourceFile)) {
@@ -802,6 +834,24 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
         }
       }
 
+      const propertyCandidates = [...exactHits];
+      for (const [filePath, slots] of fileSlots) {
+        for (const slot of slots) {
+          if (slot.decoded === edit.value) propertyCandidates.push({ filePath, slot, mode: "exact" });
+        }
+      }
+      const propertyHit = chooseCaseProperty(propertyCandidates, edit);
+      if (propertyHit?.slot.decoded === edit.value) {
+        alreadyApplied.push({ edit, file: path.relative(rootDir, propertyHit.filePath) });
+        continue;
+      }
+      if (propertyHit) exactHits = [propertyHit];
+      else if ((/^poster:.+-caption:(title|sub)$/.test(edit.id || "") ||
+          /^case:.+-(title|subtitle)$/.test(edit.id || "")) &&
+          propertyCandidates.some(h => h.slot.caseSlug && h.filePath.endsWith(`${path.sep}content${path.sep}cases.tsx`))) {
+        unsure.push({ edit, reason: "No unique matching case-study property; refusing ambiguous edit" });
+        continue;
+      }
       let chosen = null;
       if (exactHits.length === 1) {
         const hit = exactHits[0];

@@ -212,6 +212,10 @@ export function mergeStoreEdits(currentEdits, body, { activeCommit, now = Date.n
           (incomingDeleted !== Boolean(existing.deleted) || rec.value !== existing.value || rec.original !== existing.original));
 
       if (!isNewer) continue;
+      // A display-label refresh cannot create a new content revision.
+      if (existing && rec.label !== existing.label && rec.value === existing.value &&
+          rec.original === existing.original && incomingDeleted === Boolean(existing.deleted) &&
+          rec.reason === existing.reason) continue;
 
       const nextRec = {
         ...rec,

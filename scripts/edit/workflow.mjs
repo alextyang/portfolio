@@ -10,6 +10,15 @@ import { promisify } from 'node:util';
 import { executable, managedExecutable, waitForManaged } from './runtime.mjs';
 import { git, ancestor, cleanDraft, syncDraft, designList, recoverMerge, commitSelected } from './draft.mjs';
 import { editorPageName } from '../../components/edit/pageName.mjs';
+export function recordLabel(e) {
+  const phrase = /^home:phrase:(\d+)$/.exec(e.id || '');
+  const poster = /^poster:.*-caption:(sub|title)$/.exec(e.id || '');
+  return (e.label || e.heading || (phrase ? `Intro line ${Number(phrase[1]) + 1}` :
+    poster ? `Poster ${poster[1] === 'sub' ? 'subtitle' : 'title'}` :
+    e.kind === 'caption' ? 'Caption' : e.kind === 'case-body' ? 'Body text' :
+    e.kind === 'abbr-title' ? 'Abbreviation title' : /:h[1-6]$/.test(e.source || '') ? 'Heading' : 'Text')).slice(0, 120);
+}
+
 export { executable, git, cleanDraft, syncDraft, designList };
 import { applyEdits, collectCandidateFiles, extractAstTextSlots, findContentTemplateLiteral, findSequenceAlreadyAppliedFile } from './apply.mjs';
 const exec = promisify(execFile);
@@ -242,8 +251,8 @@ export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, r
       const issue = result.unsure[0];
       const publishable = result.applied.length + result.alreadyApplied.length === 1;
       const pageTitle = titles[e.page] || (e.page === '/' || e.page === '/portfolio' ? 'Home' : e.page.split('/').filter(Boolean).at(-1)?.replace(/[-_]/g, ' ') || e.page);
-      let label = e.label || e.heading || (e.kind === 'caption' ? 'Caption' : e.kind === 'case-body' ? 'Body text' : e.kind === 'abbr-title' ? 'Abbreviation title' : /:h[1-6]$/.test(e.source || '') ? 'Heading' : 'Text');
-      if (e.slug) {
+      let label = recordLabel(e);
+      if (e.slug && !e.label) {
         try {
           const file = path.join(root, 'content', e.slug, 'content.tsx');
           const source = snapshot.contents.get(file) ?? fs.readFileSync(file, 'utf8');

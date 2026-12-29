@@ -1,5 +1,6 @@
 "use client";
 
+import { fieldLabel } from "./fieldLabel";
 import type { BlockRef } from "./api";
 import {
   blocksToMarkdown,
@@ -48,6 +49,7 @@ interface ProseSlot {
 }
 
 interface FieldInfo {
+  label: string;
   id: string;
   el: HTMLElement;
   kind: "caption" | "text";
@@ -1015,7 +1017,7 @@ export class DomEditorController {
     breakMode: FieldBreakMode = "single",
   ) {
     this.withApplying(() => {
-      const info: FieldInfo = { id, el, kind: "text", breakMode, original, source };
+      const info: FieldInfo = { label: fieldLabel(el, id), id, el, kind: "text", breakMode, original, source };
       this.fields.set(id, info);
       this.fieldByEl.set(el, info);
       el.setAttribute("contenteditable", "true");
@@ -1339,6 +1341,7 @@ export class DomEditorController {
       const original = parsed && rawSource ? rawSource.slice(parsed.start, parsed.end) : cleanOriginal;
       const id = parsed ? opts.srcAttr! : uniqueId(opts.baseId);
 
+      const label = fieldLabel(el, id);
       let host: HTMLElement | undefined;
       let wrappedHost: HTMLElement | undefined;
 
@@ -1363,6 +1366,7 @@ export class DomEditorController {
       }
 
       const info: FieldInfo = {
+        label,
         id,
         el,
         kind: opts.kind ?? "text",
@@ -2308,6 +2312,7 @@ export class DomEditorController {
               page: this.page,
               id: ob.src,
               record: {
+                label: fieldLabel(grouped.get(ob.src)?.[0] ?? slot.container, ob.src),
                 id: ob.src,
                 page: this.page,
                 kind: "case-body",
@@ -2388,6 +2393,7 @@ export class DomEditorController {
           nextMd === spanOrig
             ? null
             : {
+                label: fieldLabel(middleEls[0] ?? slot.container, spanId),
                 id: spanId,
                 page: this.page,
                 kind: "case-body",
@@ -2483,6 +2489,7 @@ export class DomEditorController {
       value === field.original
         ? null
         : {
+            label: field.label,
             id: field.id,
             page: this.page,
             kind: field.kind,
