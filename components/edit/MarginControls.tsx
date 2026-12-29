@@ -352,26 +352,6 @@ export function MarginControls({
       });
     }
 
-    // 9. Footer visits notice (Recording / Opted-out states)
-    const visitsNotice = document.querySelector<HTMLElement>(".visits-notice[data-edit-visits-view]");
-    if (visitsNotice && isElementVisible(visitsNotice)) {
-      const active = Number(visitsNotice.dataset.editVisitsView ?? "0") === 1 ? 1 : 0;
-      const next: 0 | 1 = active === 0 ? 1 : 0;
-      const pos = measurePosition(visitsNotice, true);
-      found.push({
-        key: "footer-visits-notice",
-        kind: "rotate",
-        target: visitsNotice,
-        ...pos,
-        countText: `${active + 1}/2`,
-        title: next === 1 ? "Opted-out notice (2 of 2)" : "Visits notice (1 of 2)",
-        onClick: () => {
-          window.dispatchEvent(new CustomEvent("edit:visits-notice", { detail: { index: next } }));
-          window.requestAnimationFrame(scheduleRecompute);
-        },
-      });
-    }
-
     // Prevent vertical collisions between icons placed near the same horizontal x.
     found.sort((a, b) => a.top - b.top);
     for (let i = 1; i < found.length; i++) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
     COLLECTOR, HOSTS, WEBSITE, canCollect, clickLabel, currentRef, normalizePath, normalizeUrl, referralPayload,
@@ -13,7 +13,6 @@ const OFF_KEY = "visits-off";
 const REF_KEY = "visits-ref";
 const CACHE_KEY = "visits-cache";
 const CHOICE_EVENT = "visits-choice";
-let deviceChoice: boolean | undefined;
 let appliedChoice: string | undefined;
 // DevPanelGate removes ?dev before effects run. Capture it before hydration;
 // explicit choices remain effective for this document, including blocked storage.
@@ -35,7 +34,7 @@ function write(key: string, value: string | null, session = false) {
 function off() {
     let cookie = "";
     try { cookie = document.cookie; } catch { /* Cookies may be unavailable. */ }
-    return trackingOff(choiceSearch(), cookie, read(OFF_KEY) === "1", deviceChoice);
+    return trackingOff(choiceSearch(), cookie, read(OFF_KEY) === "1");
 }
 function applyChoice() {
     const params = new URLSearchParams(choiceSearch());
@@ -62,43 +61,6 @@ function subscribeChoice(callback: (event: Event) => void) {
         window.removeEventListener(CHOICE_EVENT, callback);
         window.removeEventListener("storage", callback);
     };
-}
-
-export function VisitsNotice() {
-    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
-    const disabled = useSyncExternalStore(subscribeChoice, off, () => null);
-    const [editView, setEditView] = useState<0 | 1>(0);
-
-    useEffect(() => {
-        if (!editing) return;
-        const onEditNotice = (event: Event) => {
-            const idx = (event as CustomEvent<{ index: 0 | 1 }>).detail?.index;
-            if (idx === 0 || idx === 1) setEditView(idx);
-        };
-        window.addEventListener("edit:visits-notice", onEditNotice);
-        return () => window.removeEventListener("edit:visits-notice", onEditNotice);
-    }, [editing]);
-
-    const effectiveDisabled = editing ? editView === 1 : disabled;
-
-    return (
-        <div
-            data-edit-visits-view={editing ? editView : undefined}
-            className="visits-notice sans small mt-2! mb-0! text-center opacity-60"
-        >
-            {[false, true].map(value => (
-                <p key={String(value)} data-ink={value ? "visits-off-note" : "visits-notice"} className="sans small" style={{ visibility: effectiveDisabled === value ? "visible" : "hidden" }}>
-                    <span>{value ? "" : ""}</span>{" "}
-                    <button type="button" data-ink-action="" className="cursor-pointer underline underline-offset-2" onClick={() => {
-                        if (editing) return;
-                        deviceChoice = !value;
-                        write(OFF_KEY, deviceChoice ? "1" : null);
-                        window.dispatchEvent(new Event(CHOICE_EVENT));
-                    }}><span>{value ? "" : ""}</span></button>
-                </p>
-            ))}
-        </div>
-    );
 }
 
 type Data = Record<string, string | number>;
@@ -365,7 +327,7 @@ function createVisit(initialRef: string) {
             if (heatmap.length > 200) heatmap.shift();
         }
         const element = event.target instanceof Element ? event.target.closest('a,button,[role="button"]') : null;
-        if (!element || element.closest(".visits-notice,[contenteditable]:not([contenteditable=\"false\"]),input,textarea")) return;
+        if (!element || element.closest('[contenteditable]:not([contenteditable="false"]),input,textarea')) return;
         const label = clickLabel(element);
         const href = element.getAttribute("href");
         if (href) {
@@ -434,8 +396,7 @@ export function Visits() {
         };
         const idle = "requestIdleCallback" in window;
         const id = idle ? window.requestIdleCallback(start, { timeout: 2000 }) : window.setTimeout(start, 0);
-        const choice = (event?: Event) => {
-            if (event?.type === "storage") deviceChoice = undefined;
+        const choice = () => {
             if (off()) { current.current?.stop(); current.current = null; }
             else if (!current.current) start();
         };

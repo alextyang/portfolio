@@ -64,7 +64,6 @@ export function validateComment(c) {
     for (const key of ['phraseIndex', 'carouselIndex', 'segmentedIndex']) if (c.reveal[key] !== undefined) num(c.reveal[key], `reveal ${key}`);
     if (c.reveal.subPage !== undefined && !['intro', 'resume', 'contact'].includes(c.reveal.subPage)) fail('Invalid reveal page');
     if (c.reveal.captionView !== undefined && !['desktop', 'mobile'].includes(c.reveal.captionView)) fail('Invalid reveal caption');
-    if (c.reveal.visitsView !== undefined && ![0, 1].includes(c.reveal.visitsView)) fail('Invalid reveal visits');
     if (c.reveal.printerNotesOpen !== undefined && typeof c.reveal.printerNotesOpen !== 'boolean') fail('Invalid reveal printer notes');
   }
   return c;

@@ -702,7 +702,6 @@ html[data-print] .case-caption {
 [data-case-page] [data-ink$="-details"] > p,
 .case-caption,
 [data-ink="footer-print-note"],
-.visits-notice > p > span,
 .rf-chart-title,
 .rf-note,
 .rf-ledger-label,
@@ -3266,10 +3265,6 @@ html[data-print] .case-disclosure-toggle {
     transition: none;
   }
 }
-
-/* Both choices reserve the same footer space before hydration. */
-.visits-notice { display: grid; width: 100%; }
-.visits-notice > p { grid-area: 1 / 1; margin: 0; }
 
 /* Replay-only native paint. data-print remains for identical line breaks and
    geometry; live GL/atom readiness is removed from the serialized DOM. */

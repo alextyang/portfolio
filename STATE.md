@@ -20,8 +20,8 @@
   Every human visit gets masked-input rrweb replay and click/scroll heatmaps after trusted input
   or 10 visible seconds; browser do-not-track signals are ignored. Transient network/429/5xx failures
   retry in order after 12 seconds, twice at most; buffers stay bounded. Replay pauses
-  after 60 seconds without input and stops at 30 minutes per load. The footer explains recording
-  and provides “Don’t record mine” / “Undo”; opting out discards held data immediately.
+  after 60 seconds without input and stops at 30 minutes per load. The footer carries no visit
+  notice; opting out via query parameter or storage discards held data immediately.
 - **Daily visits email:** `services/visits/digest.py` runs on Oracle from `/etc/portfolio/visits/` (schedule entry
   `portfolio-visits-digest`, checked every 15 minutes). After 21:00 Pacific it sends one letter with the stories of the
   human visits through the assistant hub (`ops personal self-email`); days without human visits send nothing.

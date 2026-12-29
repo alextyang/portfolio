@@ -19,7 +19,6 @@ export interface RevealState {
   captionView?: "desktop" | "mobile";
   disclosureKey?: string;
   abbrKey?: string;
-  visitsView?: 0 | 1;
   printerNotesOpen?: boolean;
 }
 

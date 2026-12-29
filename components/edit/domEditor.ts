@@ -1208,11 +1208,6 @@ export class DomEditorController {
     });
     const openDisc = document.querySelector<HTMLElement>("[data-edit-disclosure].is-open");
     if (openDisc) reveal.disclosureKey = openDisc.getAttribute("data-edit-disclosure") ?? undefined;
-    const visits = document.querySelector<HTMLElement>("[data-edit-visits-view]");
-    if (visits) {
-      const v = Number(visits.dataset.editVisitsView ?? "0");
-      if (v === 1) reveal.visitsView = 1;
-    }
     if (document.querySelector(".edit-notes-popup")) reveal.printerNotesOpen = true;
     return reveal;
   }
@@ -1519,7 +1514,7 @@ export class DomEditorController {
       register(btn.querySelector<HTMLElement>(".case-disclosure-meta"), { baseId: `disclosure:${idx}:meta`, source: "caseDisclosure:meta" });
     });
 
-    // 6. Charts (.rf-*), Flowcharts (.cf-*), Tables, and Footer VisitsNotice
+    // 6. Charts (.rf-*), Flowcharts (.cf-*), and Tables
     document.querySelectorAll<HTMLElement>(
       ".rf-chart-title, .rf-process-name, .rf-note, .rf-dimension > span, .rf-flip-label, .rf-tally-day, .rf-tally-rate, .rf-tally-name, .rf-ledger-count, .rf-ledger-label, .rf-ledger-foot, .rf-timeline-axis > span, .rf-month-axis > span, .rf-month-label",
     ).forEach((el) => {
@@ -1578,11 +1573,6 @@ export class DomEditorController {
           else register(cells[c], { baseId: `table:${tIdx}:r${rIdx}:c${c}`, source: `table:${tIdx}:cell:${rIdx}:${c}`, breakMode: "soft" });
         }
       });
-    });
-
-    document.querySelectorAll<HTMLElement>(".visits-notice > p").forEach((p, idx) => {
-      register(p.querySelector<HTMLElement>(":scope > span"), { baseId: `footer:visits:${idx}:text`, source: `VisitsNotice:${idx}:text`, breakMode: "soft" });
-      register(p.querySelector<HTMLElement>(":scope > button > span"), { baseId: `footer:visits:${idx}:btn`, source: `VisitsNotice:${idx}:button`, breakMode: "single" });
     });
   }
 
@@ -2071,11 +2061,6 @@ export class DomEditorController {
     if (disclosure && !el.closest(".case-disclosure-toggle")) {
       reveal.disclosureKey = disclosure.getAttribute("data-edit-disclosure") ?? undefined;
     }
-    const visitsP = el.closest<HTMLElement>(".visits-notice > p");
-    if (visitsP?.parentElement) {
-      const idx = Array.from(visitsP.parentElement.children).indexOf(visitsP);
-      if (idx === 0 || idx === 1) reveal.visitsView = idx;
-    }
     if (el.closest(".edit-notes-popup")) reveal.printerNotesOpen = true;
     const abbrEditor = el.closest<HTMLElement>("[data-edit-abbr-editor]");
     if (abbrEditor) {
@@ -2127,13 +2112,6 @@ export class DomEditorController {
       const disc = document.querySelector<HTMLElement>(`[data-edit-disclosure="${CSS.escape(reveal.disclosureKey)}"]`);
       if (disc && !disc.classList.contains("is-open")) {
         disc.dispatchEvent(new CustomEvent("edit:disclosure", { detail: { open: true } }));
-        needsWait = true;
-      }
-    }
-    if (reveal.visitsView !== undefined) {
-      const notice = document.querySelector<HTMLElement>("[data-edit-visits-view]");
-      if (notice && Number(notice.dataset.editVisitsView) !== reveal.visitsView) {
-        window.dispatchEvent(new CustomEvent("edit:visits-notice", { detail: { index: reveal.visitsView } }));
         needsWait = true;
       }
     }
