@@ -64,7 +64,7 @@ function makeComment(id: string, status: "open" | "working" | "done" | "question
   };
 }
 
-test("Fix 1: per-item outbox storage prevents another tab from erasing unsent comments", () => {
+test("per-item outbox storage prevents another tab from erasing unsent comments", () => {
   const storage = makeMemoryStorage();
   const itemA = { id: "create:cA", kind: "create" as const, comment: makeComment("cA"), createdAt: 100 };
   const itemB = { id: "create:cB", kind: "create" as const, comment: makeComment("cB"), createdAt: 200 };
@@ -96,7 +96,7 @@ test("Fix 1: per-item outbox storage prevents another tab from erasing unsent co
   assert.equal(storage.getItem(LEGACY_OUTBOX_KEY), null);
 });
 
-test("Fix 2: build reload waits during IME composition and restarts 3s pause after compositionend", () => {
+test("build reload waits during IME composition and restarts 3s pause after compositionend", () => {
   assert.equal(
     canExecuteBuildReload({
       now: 10_000,
@@ -129,7 +129,7 @@ test("Fix 2: build reload waits during IME composition and restarts 3s pause aft
   );
 });
 
-test("Fix 3 & Fix 7: page undo ignores comment inputs/controls while allowing editable hidden-copy popups", () => {
+test("page undo ignores comment inputs/controls while allowing editable hidden-copy popups", () => {
   const makeTarget = (tag: string, matches: string[]) => ({
     tagName: tag,
     closest(sel: string) {
@@ -159,7 +159,7 @@ test("Fix 3 & Fix 7: page undo ignores comment inputs/controls while allowing ed
   assert.equal(isNonContentEditUi(commentCard), true);
 });
 
-test("Fix 4: comment queued while another is in flight is drained in the same loop", async () => {
+test("comment queued while another is in flight is drained in the same loop", async () => {
   const storage = makeMemoryStorage();
   const item1 = { id: "create:c1", kind: "create" as const, comment: makeComment("c1"), createdAt: 100 };
   const item2 = { id: "create:c2", kind: "create" as const, comment: makeComment("c2"), createdAt: 200 };
@@ -189,7 +189,7 @@ test("Fix 4: comment queued while another is in flight is drained in the same lo
   assert.deepEqual(readAllOutboxItems(storage), []);
 });
 
-test("Fix 8: server-refused 4xx items stay visible without blocking reload or fast-polling", () => {
+test("server-refused 4xx items stay visible without blocking reload or fast-polling", () => {
   assert.equal(isPermanentClientFailure(400), true);
   assert.equal(isPermanentClientFailure(409), true);
   assert.equal(isPermanentClientFailure(408), false);
@@ -215,7 +215,7 @@ test("Fix 8: server-refused 4xx items stay visible without blocking reload or fa
   );
 });
 
-test("Fix 11: Publish dialog opens on review except while running or on an unseen failure", () => {
+test("Publish dialog opens on review except while running or on an unseen failure", () => {
   assert.equal(initialPublishDialogView({ phase: "idle" }, null), "review");
   assert.equal(initialPublishDialogView({ phase: "live", finishedAt: 500 }, null), "review");
   assert.equal(initialPublishDialogView({ phase: "publishing", startedAt: 500 }, null), "progress");
@@ -224,7 +224,7 @@ test("Fix 11: Publish dialog opens on review except while running or on an unsee
   assert.equal(initialPublishDialogView({ phase: "failed", finishedAt: 1200 }, 900), "progress");
 });
 
-test("Fix 12: Publish failure marks the last running phase rather than always Checking", () => {
+test("Publish failure marks the last running phase rather than always Checking", () => {
   assert.equal(computePhaseStepState("failed", "checking", "deploying"), "done");
   assert.equal(computePhaseStepState("failed", "publishing", "deploying"), "done");
   assert.equal(computePhaseStepState("failed", "deploying", "deploying"), "failed");
@@ -239,7 +239,7 @@ test("Fix 12: Publish failure marks the last running phase rather than always Ch
   assert.equal(computePhaseStepState("failed", "deploying", "checking", true), "failed");
 });
 
-test("Fix 13 & Fix 14: reconcileUncheckedKeys preserves unticked items across pending list reloads", () => {
+test("reconcileUncheckedKeys preserves unticked items across pending list reloads", () => {
   const prevUnchecked = new Set(["/::a", "/::gone"]);
   const nextItems = [
     { key: "/::a", updatedAt: 1, page: "/", pageTitle: "Home", label: "A", before: "1", after: "2", publishable: true },
@@ -249,7 +249,7 @@ test("Fix 13 & Fix 14: reconcileUncheckedKeys preserves unticked items across pe
   assert.deepEqual([...reconciled], ["/::a"]);
 });
 
-test("Fix 17: openComments > 0 alone does not keep 3s fast poll when comments are done/question", () => {
+test("openComments > 0 alone does not keep 3s fast poll when comments are done/question", () => {
   const baseState = {
     commit: "c1",
     updating: false,
@@ -285,7 +285,7 @@ test("Fix 17: openComments > 0 alone does not keep 3s fast poll when comments ar
   );
 });
 
-test("Fix 18: never reloads twice for the same served commit, but reloads for a newer commit", () => {
+test("never reloads twice for the same served commit, but reloads for a newer commit", () => {
   assert.equal(
     shouldTriggerBuildReload({ servedCommit: "c2", buildCommit: "c1", lastReloadedCommit: null }),
     true,
@@ -300,7 +300,7 @@ test("Fix 18: never reloads twice for the same served commit, but reloads for a 
   );
 });
 
-test("Fix 19: reportPublished sends reason: applied-upstream with upstream-applied deletions", async () => {
+test("reportPublished sends reason: applied-upstream with upstream-applied deletions", async () => {
   const storage = makeMemoryStorage();
   const store = new EditStore({ storage, tabId: "t1" });
   let postedBody: unknown = null;

@@ -941,7 +941,7 @@ test("apply.mjs writes JSX <br />, repeats JSX <p>/<li> minus key/id/mt-0!, writ
   }
 });
 
-test("Fix 1: rescan skips Return-added <p>/<li> elements that already carry data-edit-field-owner", () => {
+test("rescan skips Return-added <p>/<li> elements that already carry data-edit-field-owner", () => {
   const addedParagraph = {
     hasAttribute: (name) => name === "data-edit-field-owner",
     closest: () => null,
@@ -955,7 +955,7 @@ test("Fix 1: rescan skips Return-added <p>/<li> elements that already carry data
   assert.equal(shouldSkipFieldRegistration(freshParagraph, true), true);
 });
 
-test("Fix 2: restored trailing <br> in a doc block gets a sentinel so editing a sibling does not delete it", () => {
+test("restored trailing <br> in a doc block gets a sentinel so editing a sibling does not delete it", () => {
   const parsed = markdownToBlocks("First line<br>\n\nSecond paragraph");
   assert.equal(parsed.length, 2);
   assert.equal(parsed[0].html, "First line<br>");
@@ -973,14 +973,14 @@ test("Fix 2: restored trailing <br> in a doc block gets a sentinel so editing a 
   assert.equal(needsTrailingSentinelOnBlock(normalPara), false);
 });
 
-test("Fix 3: IME composition guards Return during active composition or keyCode 229", () => {
+test("IME composition guards Return during active composition or keyCode 229", () => {
   assert.equal(isImeComposingKeyEvent({ isComposing: true, keyCode: 13 }, false), true);
   assert.equal(isImeComposingKeyEvent({ isComposing: false, keyCode: 13 }, true), true);
   assert.equal(isImeComposingKeyEvent({ isComposing: false, keyCode: 229 }, false), true);
   assert.equal(isImeComposingKeyEvent({ isComposing: false, keyCode: 13 }, false), false);
 });
 
-test("Fix 4: selection across multiple added paragraphs collapses middle blocks cleanly with no empty paragraph", () => {
+test("selection across multiple added paragraphs collapses middle blocks cleanly with no empty paragraph", () => {
   const res = planMultiBlockSelectionCollapse(["Alpha one", "Middle block", "Omega end"], 0, 6, 2, 6);
   assert.deepEqual(res, {
     blocks: ["Alpha end"],
@@ -993,7 +993,7 @@ test("Fix 4: selection across multiple added paragraphs collapses middle blocks 
   assert.deepEqual([left, right], ["Alpha", "end"]);
 });
 
-test("Fix 5: second Shift+Return adjacent to a real <br> is detected for immediate sibling-block promotion", () => {
+test("second Shift+Return adjacent to a real <br> is detected for immediate sibling-block promotion", () => {
   function linkSiblings(parent, children) {
     parent.childNodes = children;
     parent.contains = (other) => other === parent || children.includes(other);
@@ -1036,7 +1036,7 @@ test("Fix 5: second Shift+Return adjacent to a real <br> is detected for immedia
   assert.equal(findAdjacentRealBrAtCaret(block, { collapsed: true, startContainer: textA, startOffset: 3 }), null);
 });
 
-test("Fix 6: literally typed <br>, &#10;, and \\n stay literal text while legacy saved breaks still work", () => {
+test("literally typed <br>, &#10;, and \\n stay literal text while legacy saved breaks still work", () => {
   // 1. Literal <br> / <br /> / &lt;br&gt; in markdown text nodes:
   const litPara = el("p", ["Type <br> and <br /> and &lt;br&gt; then ", el("br"), "real break"]);
   const md = blocksToMarkdown([litPara]);
@@ -1059,7 +1059,7 @@ test("Fix 6: literally typed <br>, &#10;, and \\n stay literal text while legacy
   assert.match(inlineMarkdownToHtml('<abbr title="Line 1&#10;Line 2">API</abbr>'), /data-edit-abbr-title="Line 1&#10;Line 2"/);
 
   // 3. Literal \n (backslash + n) in FIGURE caption and JS string literal vs real newline:
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portfolio-fix6-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portfolio-literal-breaks-"));
   try {
     const contentDir = path.join(tmp, "content", "demo");
     const compDir = path.join(tmp, "components", "content");
@@ -1129,8 +1129,8 @@ test("Fix 6: literally typed <br>, &#10;, and \\n stay literal text while legacy
   }
 });
 
-test("Fix 7: neighbouring paragraph sequence never masks an unapplied edit or wrong-file location, and removing an emptied JSX paragraph works", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portfolio-fix7-"));
+test("neighbouring paragraph sequence never masks an unapplied edit or wrong-file location, and removing an emptied JSX paragraph works", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portfolio-paragraphs-"));
   try {
     const compDir = path.join(tmp, "components", "content");
     fs.mkdirSync(compDir, { recursive: true });
@@ -1264,4 +1264,39 @@ test("Fix 7: neighbouring paragraph sequence never masks an unapplied edit or wr
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("published paragraph splits and removals can be edited and restored through snapshots", async () => {
+  const { SourceCache } = await import('./source-cache.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'paragraph-undo-'));
+  try {
+    fs.mkdirSync(path.join(root, 'components'));
+    const file = path.join(root, 'components', 'copy.tsx');
+    const before = 'export const Copy = () => <div>\n  <p>First paragraph</p>\n  <p>Keep this paragraph</p>\n</div>;\n';
+    fs.writeFileSync(file, before);
+    const cache = new SourceCache();
+    const record = {page:'/',id:'copy',kind:'text',source:'copy:p',original:'First paragraph',value:'One\nline\n\nSecond paragraph',updatedAt:1};
+    const apply = edit => applyEdits({rootDir:root,edits:{'/::copy':edit},sourceCache:cache,snapshot:cache.snapshot(root)});
+    const split = apply(record);
+    assert.equal(split.applied.length,1);assert.equal(split.changes.length,1);
+    assert.match(split.changes[0].after, /<br/);
+    const undo = apply({...record,original:record.value,value:record.original});
+    assert.equal(undo.applied.length,1);assert.equal(undo.changes.length,1);
+    assert.equal(fs.readFileSync(file,'utf8'),before);
+    const removed = apply({...record,value:''});
+    assert.equal(removed.applied[0].detail,'jsx-remove');
+    assert.equal(removed.changes.length,1);
+    const restored=apply({...record,original:'',value:record.original,restoration:removed.applied[0].restoration});
+    assert.equal(restored.applied[0].detail,'jsx-restore');
+    assert.equal(restored.changes.length,1);assert.equal(fs.readFileSync(file,'utf8'),before);
+    fs.mkdirSync(path.join(root,'content','example'),{recursive:true});
+    const caseFile=path.join(root,'content','example','content.tsx');
+    fs.writeFileSync(caseFile,'export default `Before\\n\\nRemove this\\n\\nAfter`;');
+    const caseEdit={page:'/case/example',id:'example:8:19',kind:'case-body',slug:'example',source:'example',start:8,end:19,original:'Remove this',value:'',updatedAt:1};
+    const removeCase=apply(caseEdit);assert.equal(removeCase.applied.length,1);
+    const restoreCase=apply({...caseEdit,original:'',value:'Remove this',restoration:removeCase.applied[0].restoration});
+    assert.equal(restoreCase.applied.length,1);assert.equal(restoreCase.changes.length,1);
+    assert.equal(fs.readFileSync(caseFile,'utf8'),'export default `Before\\n\\nRemove this\\n\\nAfter`;');
+
+  } finally {fs.rmSync(root,{recursive:true,force:true});}
 });

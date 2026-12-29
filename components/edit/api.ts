@@ -188,7 +188,7 @@ export function postCommentStatus(
 export function deleteComment(commentId: string, fetchImpl?: typeof fetch): Promise<{ ok: boolean }> {
   return requestJson<{ ok: boolean }>(
     `/__edit/comments/${encodeURIComponent(commentId)}`,
-    { method: "DELETE" },
+    { method: "DELETE", body: JSON.stringify({}) },
     fetchImpl,
   );
 }

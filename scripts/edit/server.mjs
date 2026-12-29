@@ -5,7 +5,6 @@ import { editorPageName } from "../../components/edit/pageName.mjs";
 // to a `next start` child running an edit build (NEXT_PUBLIC_EDIT=1).
 
 import { execFile, spawn } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -13,6 +12,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { createWorkflow, syncDraft } from "./workflow.mjs";
+import { ensureDependencies } from "./runtime.mjs";
+import { ownerError } from "./owner-messages.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -89,11 +91,6 @@ function findFreePort() {
       srv.close(() => resolve(port));
     });
   });
-}
-
-function fileSha256(filePath) {
-  if (!fs.existsSync(filePath)) return "";
-  return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
 }
 
 function writeJsonAtomic(filePath, data) {
@@ -212,7 +209,7 @@ export function mergeStoreEdits(currentEdits, body, { activeCommit, now = Date.n
         !existing ||
         incomingTs > existingTs ||
         (incomingTs === existingTs &&
-          (incomingDeleted !== Boolean(existing.deleted) || rec.value !== existing.value));
+          (incomingDeleted !== Boolean(existing.deleted) || rec.value !== existing.value || rec.original !== existing.original));
 
       if (!isNewer) continue;
 
@@ -279,6 +276,7 @@ export function applyReportToStore(currentEdits, body, { activeCommit, now = Dat
         ...existing,
         value: existing.original ?? existing.value,
         deleted: true,
+        reason: "applied-upstream",
         commit: activeCommit,
         updatedAt: Math.max(now, existing.updatedAt + 1),
       };
@@ -352,6 +350,7 @@ export function createEditApiHandler({
   getMeta,
   saveFn = writeJsonAtomic,
   appendHistoryFn = appendHistory,
+  workflowOptions,
 }) {
   let storeState = loadEditsStrict(editsPath);
   if (!storeState.ok) {
@@ -370,7 +369,17 @@ export function createEditApiHandler({
     return false;
   }
 
-  return async function handleEditApi(req, res, reqUrl) {
+  const workflow = createWorkflow({
+    dataDir: path.dirname(editsPath), editsPath, appDir: process.cwd(), getMeta,
+    getEdits: () => { if (!ensureStoreReady()) throw Object.assign(new Error(`edits.json unreadable: ${storeState.error}`), { statusCode: 503 }); return storeState.store.edits; },
+    setEdits: (body) => {
+      if (!ensureStoreReady()) throw Object.assign(new Error(`edits.json unreadable: ${storeState.error}`), { statusCode: 503 });
+      const { nextEdits, historyLines } = mergeStoreEdits(storeState.store.edits, workflow.normalizeEdits(body), { activeCommit: getMeta().commit });
+      if (historyLines.length) { saveFn(editsPath, { version: 1, edits: nextEdits }); appendHistoryFn(historyPath, historyLines); storeState.store = { version: 1, edits: nextEdits }; }
+    },
+    requestUpdate: async () => {}, env: {}, ...workflowOptions,
+  });
+  const handler = async function handleEditApi(req, res, reqUrl) {
     const meta = getMeta();
 
     if (req.method === "GET" && reqUrl.pathname === "/__edit/health") {
@@ -384,6 +393,7 @@ export function createEditApiHandler({
         distDir: meta.distDir,
         updating: meta.updating,
         lastFailedCommit: meta.lastFailedCommit || null,
+        ...workflow.health(),
       });
       return;
     }
@@ -412,7 +422,7 @@ export function createEditApiHandler({
       }
       try {
         const body = await readJsonBody(req);
-        const { nextEdits, historyLines } = mergeStoreEdits(storeState.store.edits, body, {
+        const { nextEdits, historyLines } = mergeStoreEdits(storeState.store.edits, workflow.normalizeEdits(body), {
           activeCommit: meta.commit,
         });
         if (historyLines.length > 0) {
@@ -422,7 +432,7 @@ export function createEditApiHandler({
         }
         sendJson(res, 200, { ok: true, commit: meta.commit, edits: storeState.store.edits });
       } catch (err) {
-        sendJson(res, err.statusCode || 500, { ok: false, error: err.message });
+        const fields = ownerError(err); sendJson(res, err.statusCode || 500, { ok: false, error: fields.message, ...fields });
       }
       return;
     }
@@ -460,13 +470,24 @@ export function createEditApiHandler({
 
         sendJson(res, 200, { ok: true, dropped: droppedKeys });
       } catch (err) {
-        sendJson(res, err.statusCode || 500, { ok: false, error: err.message });
+        const fields = ownerError(err); sendJson(res, err.statusCode || 500, { ok: false, error: fields.message, ...fields });
       }
       return;
     }
 
-    sendJson(res, 404, { ok: false, error: "Not found" });
+    try {
+      let body;
+      if (req.method !== "GET") {
+        if (!isAllowedOrigin(req, allowedOrigins)) { sendJson(res, 403, { error: "Origin not allowed" }); return; }
+        body = await readJsonBody(req);
+      }
+      const result = await workflow.route(req, reqUrl, body);
+      if (result !== null) { const { statusCode = 200, ...payload } = result; sendJson(res, statusCode, payload); return; }
+      sendJson(res, 404, { ok: false, error: "Not found" });
+    } catch (err) { const fields = ownerError(err); sendJson(res, err.statusCode || 500, { error: err.message === "changed" ? "changed" : fields.message, ...fields }); }
   };
+  handler.workflow = workflow;
+  return handler;
 }
 
 async function gitHead(cwd) {
@@ -584,6 +605,9 @@ async function runEditBuild({ cwd, distDir, commit, onSpawn }) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  const draftDir = process.env.EDIT_DRAFT_DIR, draftBranch = process.env.EDIT_DRAFT_BRANCH;
+  if (Boolean(draftDir) !== Boolean(draftBranch)) throw new Error("Set both EDIT_DRAFT_DIR and EDIT_DRAFT_BRANCH");
+  if (draftDir) { opts.appDir = path.resolve(draftDir); opts.autoUpdate = true; }
   if (isInsideDir(opts.dataDir, opts.appDir)) {
     console.error(`[edit-server] Refusing EDIT_DATA_DIR inside repo (${opts.dataDir}). Set EDIT_DATA_DIR outside the repo.`);
     process.exit(1);
@@ -604,6 +628,10 @@ async function main() {
   let lastCheckAt = 0;
   let lastActivityAt = Date.now();
   let lastFailedCommit = "";
+  let updateError = "";
+  let updateDetail = "";
+  let updateRequested = false;
+  let workflow;
 
   // Pick initial usable build without rebuilding unnecessarily.
   const savedCurrent = readCurrentBuild(currentPath);
@@ -643,35 +671,28 @@ async function main() {
     console.log(`[edit-server] Serving ${activeCommit.slice(0, 8)} (${activeDistDir}) on 127.0.0.1:${activePort}`);
   }
 
-  async function maybeInstallDeps(prevLockHash) {
-    const lockPath = path.join(opts.appDir, "package-lock.json");
-    const nextLockHash = fileSha256(lockPath);
-    const hasModules = fs.existsSync(path.join(opts.appDir, "node_modules"));
-    if (!hasModules || (prevLockHash && nextLockHash !== prevLockHash)) {
-      console.log("[edit-server] Running npm ci (package-lock.json changed or node_modules missing)...");
-      await runCommand("npm", ["ci"], {
-        cwd: opts.appDir,
-        env: process.env,
-        onSpawn: (c) => {
-          activeBuildChild = c;
-        },
-      });
+  async function maybeInstallDeps() {
+    await ensureDependencies({ cwd: opts.appDir, dataDir: opts.dataDir, install: async () => {
+      await runCommand("npm", ["ci"], { cwd: opts.appDir, env: process.env, onSpawn: c => { activeBuildChild = c; } });
       activeBuildChild = null;
-    }
+    } });
   }
 
   async function buildInitial() {
+    if (updating) return;
     updating = true;
     let targetSha = "";
     try {
       targetSha = await gitHead(opts.appDir);
-      if (opts.autoUpdate && !(await hasTrackedChanges(opts.appDir))) {
-        const prevLock = fileSha256(path.join(opts.appDir, "package-lock.json"));
+      if (draftDir) {
+        targetSha = await syncDraft({ dir: opts.appDir, branch: draftBranch, wake: workflow?.wake, journalPath: path.join(opts.dataDir, "draft-merge.json") });
+        await maybeInstallDeps();
+      } else if (opts.autoUpdate && !(await hasTrackedChanges(opts.appDir))) {
         await execFileAsync("git", ["fetch", "origin", "main"], { cwd: opts.appDir, timeout: 30_000 });
         const { stdout } = await execFileAsync("git", ["rev-parse", "origin/main"], { cwd: opts.appDir, timeout: 10_000 });
         targetSha = stdout.trim() || targetSha;
         await execFileAsync("git", ["checkout", "--detach", "origin/main"], { cwd: opts.appDir, timeout: 15_000 });
-        await maybeInstallDeps(prevLock);
+        await maybeInstallDeps();
       }
       const distDir = SLOT_A;
       console.log(`[edit-server] Building initial editor (${targetSha.slice(0, 8)}) into ${distDir}...`);
@@ -688,37 +709,44 @@ async function main() {
     } catch (err) {
       activeBuildChild = null;
       if (targetSha) lastFailedCommit = targetSha;
+      ({ message: updateError, detail: updateDetail } = ownerError(err, { update: true }));
       console.error("[edit-server] Initial build failed:", err.message);
     } finally {
       updating = false;
+      if (updateRequested) { updateRequested = false; void maybeAutoUpdate({ force: true }); }
     }
   }
 
   async function maybeAutoUpdate({ force = false } = {}) {
-    if (!opts.autoUpdate || updating) return;
+    if ((!opts.autoUpdate && !force) || updating || (workflow?.busy() && workflow.publishPhase() !== "deploying")) return;
     const now = Date.now();
     if (!force && now - lastCheckAt < opts.autoUpdateIntervalMs) return;
     lastCheckAt = now;
     updating = true;
+    updateError = ""; updateDetail = "";
 
     let targetSha = "";
     try {
-      if (await hasTrackedChanges(opts.appDir)) {
+      if (!draftDir && await hasTrackedChanges(opts.appDir)) {
+        updateError = "Claude is still working on a change. Try again when it's done.";
+        updateDetail = "Tracked files have local changes";
         console.log("[edit-server] Skipping auto-update: tracked files have local changes.");
         return;
       }
-      await execFileAsync("git", ["fetch", "origin", "main"], { cwd: opts.appDir, timeout: 30_000 });
-      const { stdout } = await execFileAsync("git", ["rev-parse", "origin/main"], { cwd: opts.appDir, timeout: 10_000 });
-      targetSha = stdout.trim();
+      if (draftDir) targetSha = await syncDraft({ dir: opts.appDir, branch: draftBranch, wake: workflow?.wake, journalPath: path.join(opts.dataDir, "draft-merge.json") });
+      else {
+        await execFileAsync("git", ["fetch", "origin", "main"], { cwd: opts.appDir, timeout: 30_000 });
+        const { stdout } = await execFileAsync("git", ["rev-parse", "origin/main"], { cwd: opts.appDir, timeout: 10_000 });
+        targetSha = stdout.trim();
+      }
       if (!targetSha || targetSha === activeCommit) return;
-      if (targetSha === lastFailedCommit) return;
+      if (targetSha === lastFailedCommit && !force) return;
 
       const nextDist = selectNextDistDir(activeDistDir);
       console.log(`[edit-server] origin/main moved to ${targetSha.slice(0, 8)}; updating in place into ${nextDist}...`);
 
-      const prevLock = fileSha256(path.join(opts.appDir, "package-lock.json"));
-      await execFileAsync("git", ["checkout", "--detach", "origin/main"], { cwd: opts.appDir, timeout: 15_000 });
-      await maybeInstallDeps(prevLock);
+      if (!draftDir) await execFileAsync("git", ["checkout", "--detach", "origin/main"], { cwd: opts.appDir, timeout: 15_000 });
+      await maybeInstallDeps();
 
       await runEditBuild({
         cwd: opts.appDir,
@@ -734,9 +762,11 @@ async function main() {
     } catch (err) {
       activeBuildChild = null;
       if (targetSha) lastFailedCommit = targetSha;
+      ({ message: updateError, detail: updateDetail } = ownerError(err, { update: true }));
       console.error("[edit-server] Auto-update failed; keeping existing build:", err.message);
     } finally {
       updating = false;
+      if (updateRequested) { updateRequested = false; void maybeAutoUpdate({ force: true }); }
     }
   }
 
@@ -753,9 +783,11 @@ async function main() {
       commit: activeCommit || "building",
       distDir: activeDistDir || SLOT_A,
       updating,
-      lastFailedCommit,
+      lastFailedCommit, updateError, updateDetail,
     }),
+    workflowOptions: { appDir: opts.appDir, env: process.env, requestUpdate: () => { if (updating) { updateRequested = true; return; } return maybeAutoUpdate({ force: true }); } },
   });
+  workflow = handleEditApi.workflow;
 
   const server = http.createServer(async (req, res) => {
     lastActivityAt = Date.now();
@@ -809,6 +841,7 @@ async function main() {
 
   const shutdown = () => {
     server.close();
+    workflow.close();
     stopChild(activeBuildChild);
     stopChild(activeChild);
     process.exit(0);
@@ -818,11 +851,10 @@ async function main() {
 
   server.listen(opts.port, "127.0.0.1", () => {
     console.log(`[edit-server] Listening on http://127.0.0.1:${opts.port} (dataDir=${opts.dataDir})`);
-    if (!activeChild) {
-      void buildInitial();
-    } else if (opts.autoUpdate) {
-      void maybeAutoUpdate({ force: true });
-    }
+    void workflow.recovery.then(() => {
+      if (!activeChild) void buildInitial();
+      else if (opts.autoUpdate) void maybeAutoUpdate({ force: true });
+    });
     if (opts.autoUpdate) {
       const pollMs = Math.min(60_000, Math.max(1000, Math.floor(opts.autoUpdateIntervalMs / 2)));
       const interval = setInterval(() => {

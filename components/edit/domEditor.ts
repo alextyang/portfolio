@@ -1704,6 +1704,7 @@ export class DomEditorController {
         if (reconcile) published.push({ key, updatedAt: edit.updatedAt });
         continue;
       }
+      if (field && edit.original.includes("\n\n")) this.adoptPublishedBlockSequence(edit.original, field);
       if (!field || field.original !== edit.original) {
         const matches = Array.from(this.fields.values()).filter((f) => f.original === edit.original);
         if (matches.length === 1) {
@@ -1816,6 +1817,29 @@ export class DomEditorController {
       if (ok) return true;
     }
     return false;
+  }
+
+  // A published split becomes separate source elements. Rejoin only an exact sequence
+  // before applying a reversal, so its former continuation is not left on the page.
+  private adoptPublishedBlockSequence(value: string, field: FieldInfo) {
+    if (!value.includes("\n\n") || !field.host || !this.matchesPublishedBlockSequence(value, field)) return;
+    const siblings: FieldInfo[] = [];
+    let current = this.getNextBlocksFieldSibling(field);
+    for (let i = 1; i < value.split("\n\n").length && current; i++) {
+      siblings.push(current);
+      current = this.getNextBlocksFieldSibling(current);
+    }
+    for (const sibling of siblings) {
+      for (const block of this.getFieldBlocks(sibling)) {
+        block.setAttribute("data-edit-field-owner", field.id);
+        block.removeAttribute("data-edit-field");
+        field.host.appendChild(block);
+        this.fieldByEl.set(block, field);
+      }
+      sibling.wrappedHost?.remove();
+      this.fields.delete(sibling.id);
+    }
+    field.original = value;
   }
 
   private captureFieldCaret(field: FieldInfo): BlockCaret | undefined {
@@ -2185,7 +2209,8 @@ export class DomEditorController {
 
       const field = this.fields.get(id);
       if (field) {
-        this.setFieldDomValue(field, record ? record.value : field.original);
+        this.adoptPublishedBlockSequence(entry.after?.value ?? "", field);
+        this.setFieldDomValue(field, record ? record.value : (entry.after?.original ?? field.original));
         if (record) this.appliedFieldIds.add(field.id);
         else this.appliedFieldIds.delete(field.id);
         focusTarget = field.host ?? field.el;

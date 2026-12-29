@@ -33,6 +33,7 @@ export interface EditRecord {
   commit: string;
   updatedAt: number;
   deleted?: boolean;
+  reason?: "applied-upstream";
   slug?: string;
   start?: number;
   end?: number;

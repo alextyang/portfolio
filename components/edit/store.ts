@@ -224,7 +224,7 @@ export class EditStore {
     record = { ...record, page: editorPageName(record.page) };
     const now = Date.now();
     const key = editStorageKey(record.page, record.id);
-    const tombstone: EditRecord = { ...record, deleted: true, updatedAt: Math.max(now, record.updatedAt + 1) };
+    const tombstone: EditRecord = { ...record, deleted: true, reason: undefined, updatedAt: Math.max(now, record.updatedAt + 1) };
     this.edits[key] = tombstone;
     this.pending[key] = tombstone;
     this.persistOwnPending();
@@ -401,7 +401,7 @@ export class EditStore {
         const cur = this.edits[sKey];
         if (cur && !cur.deleted) {
           superseded.push(cur);
-          const tomb: EditRecord = { ...cur, deleted: true, updatedAt: Math.max(now, cur.updatedAt + 1) };
+          const tomb: EditRecord = { ...cur, deleted: true, reason: undefined, updatedAt: Math.max(now, cur.updatedAt + 1) };
           this.edits[sKey] = tomb;
           this.pending[sKey] = tomb;
         }
@@ -410,12 +410,12 @@ export class EditStore {
 
     let nextActive: EditRecord | null = null;
     if (record && !record.deleted && record.value !== record.original) {
-      const stored: EditRecord = { ...record, page, deleted: undefined, updatedAt: now };
+      const stored: EditRecord = { ...record, page, deleted: undefined, reason: undefined, updatedAt: now };
       this.edits[key] = stored;
       this.pending[key] = stored;
       nextActive = stored;
     } else if (prevRaw) {
-      const tomb: EditRecord = { ...prevRaw, deleted: true, updatedAt: now };
+      const tomb: EditRecord = { ...prevRaw, deleted: true, reason: undefined, updatedAt: now };
       this.edits[key] = tomb;
       this.pending[key] = tomb;
     }
@@ -470,7 +470,7 @@ export class EditStore {
     for (const key of keysToDelete) {
       const cur = this.edits[key];
       if (cur && !cur.deleted) {
-        const tomb: EditRecord = { ...cur, deleted: true, updatedAt: Math.max(now, cur.updatedAt + 1) };
+        const tomb: EditRecord = { ...cur, deleted: true, reason: undefined, updatedAt: Math.max(now, cur.updatedAt + 1) };
         this.edits[key] = tomb;
         this.pending[key] = tomb;
         changed = true;
@@ -487,11 +487,11 @@ export class EditStore {
     const cur = this.edits[key];
     const ts = Math.max(now, (cur?.updatedAt ?? 0) + 1);
     if (target) {
-      const restored: EditRecord = { ...target, deleted: undefined, updatedAt: ts };
+      const restored: EditRecord = { ...target, deleted: undefined, reason: undefined, updatedAt: ts };
       this.edits[key] = restored;
       this.pending[key] = restored;
     } else if (cur || fallbackFrom) {
-      const tomb: EditRecord = { ...(cur ?? fallbackFrom!), deleted: true, updatedAt: ts };
+      const tomb: EditRecord = { ...(cur ?? fallbackFrom!), deleted: true, reason: undefined, updatedAt: ts };
       this.edits[key] = tomb;
       this.pending[key] = tomb;
     }
@@ -701,7 +701,7 @@ export class EditStore {
     for (const [k, cur] of Object.entries(this.edits)) {
       if (k in this.pending || cur.deleted) continue;
       if (!(k in serverEdits)) {
-        merged[k] = { ...cur, deleted: true, updatedAt: Math.max(Date.now(), cur.updatedAt + 1) };
+        merged[k] = { ...cur, deleted: true, reason: undefined, updatedAt: Math.max(Date.now(), cur.updatedAt + 1) };
         changedKeys.push(k);
       }
     }
@@ -716,7 +716,7 @@ export class EditStore {
     for (const item of dropped) {
       const cur = this.edits[item.key];
       if (cur && cur.updatedAt === item.updatedAt) {
-        this.edits[item.key] = { ...cur, deleted: true, updatedAt: item.updatedAt + 1 };
+        this.edits[item.key] = { ...cur, deleted: true, reason: "applied-upstream", updatedAt: item.updatedAt + 1 };
       }
       if (this.pending[item.key]?.updatedAt === item.updatedAt) {
         delete this.pending[item.key];

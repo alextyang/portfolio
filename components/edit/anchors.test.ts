@@ -71,7 +71,7 @@ test("layoutMarginCards prevents overlap even when focused card is near top edge
   assert.ok(top2 >= top1 + 100 + 10, `cards must never overlap: ${top1}, ${top2}`);
 });
 
-test("Fix 5: doesCandidateBlockMatchAnchor rejects shifted blocks that lack the stored quote or element text", () => {
+test("doesCandidateBlockMatchAnchor rejects shifted blocks that lack the stored quote or element text", () => {
   const textAnchor = {
     kind: "text" as const,
     quote: "email publishing app",

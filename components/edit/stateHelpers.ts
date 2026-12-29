@@ -19,7 +19,7 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-// ---------- Fix 1: Per-item outbox storage (no cross-tab overwrite) ----------
+// ---------- Per-item outbox storage (no cross-tab overwrite) ----------
 
 function parseOutboxItem(raw: string | null): OutboxItem | null {
   if (!raw) return null;
@@ -102,7 +102,7 @@ export function readAllOutboxItems(storage: StorageLike | null): OutboxItem[] {
   return Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt);
 }
 
-// ---------- Fix 4 & Fix 8: Queue drain & plain failure reasons ----------
+// ---------- Queue drain & plain failure reasons ----------
 
 export function hasRetryableOutboxItems(items: readonly OutboxItem[]): boolean {
   return items.some((item) => !item.failedReason);
@@ -165,7 +165,7 @@ export function formatRefusalReason(status: number, rawMessage?: string): string
   return "The server could not save this.";
 }
 
-// ---------- Fix 2 & Fix 18: Build reload guards ----------
+// ---------- Build reload guards ----------
 
 export function shouldTriggerBuildReload(params: {
   servedCommit: string;
@@ -194,7 +194,7 @@ export function canExecuteBuildReload(params: {
   return true;
 }
 
-// ---------- Fix 17: Fast polling rhythm ----------
+// ---------- Fast polling rhythm ----------
 
 export function isRunningPublishPhase(phase: PublishPhase): phase is RunningPublishPhase {
   return phase === "checking" || phase === "publishing" || phase === "deploying";
@@ -211,7 +211,7 @@ export function shouldUseFastPoll(params: {
   return params.comments.some((c) => c.status === "open" || c.status === "working");
 }
 
-// ---------- Fix 11, 12, 13, 14: Publish dialog state rules ----------
+// ---------- Publish dialog state rules ----------
 
 export type RunningPublishPhase = "checking" | "publishing" | "deploying";
 
@@ -266,7 +266,7 @@ export function reconcileUncheckedKeys(
   return next;
 }
 
-// ---------- Fix 3: Page undo/redo target guard ----------
+// ---------- Page undo/redo target guard ----------
 
 export interface UndoTargetLike {
   tagName?: string;
@@ -289,7 +289,7 @@ export function shouldIgnorePageUndoTarget(target: UndoTargetLike | null | undef
   return false;
 }
 
-// ---------- Fix 7: Hidden-copy popup editable text check ----------
+// ---------- Hidden-copy popup editable text check ----------
 
 export function isNonContentEditUi(el: { closest?(selector: string): unknown } | null | undefined): boolean {
   if (!el) return false;

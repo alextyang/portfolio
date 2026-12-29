@@ -308,10 +308,10 @@ function getJsxElementAttrText(openingEl, attrName) {
   return null;
 }
 
-function findConsecutiveJsxElementMatches(filePath, source, wantParts) {
+export function findConsecutiveJsxElementMatches(filePath, source, wantParts, sourceFile) {
   if (wantParts.length < 2) return [];
   const kind = filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, kind);
+  const sf = sourceFile || ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, kind);
   const matches = [];
 
   const elementDecoded = (el) => {
@@ -353,6 +353,7 @@ function findConsecutiveJsxElementMatches(filePath, source, wantParts) {
             filePath,
             tag,
             elStart: first.getStart(sf),
+            elEnd: elems[i + wantParts.length - 1].end,
             dataInk: getJsxElementAttrText(first.openingElement, "data-ink"),
           });
         }
@@ -365,19 +366,19 @@ function findConsecutiveJsxElementMatches(filePath, source, wantParts) {
   return matches;
 }
 
-function matchesSequenceAtSlot(filePath, source, slot, editValue) {
+function matchesSequenceAtSlot(filePath, source, slot, editValue, sourceCache) {
   if (!editValue.includes("\n\n") || slot.context !== "jsx-text" || !slot.canRepeatElement) return false;
   const wantParts = editValue.split("\n\n");
-  const matches = findConsecutiveJsxElementMatches(filePath, source, wantParts);
+  const matches = findConsecutiveJsxElementMatches(filePath, source, wantParts, sourceCache?.parse(filePath, source).sourceFile);
   return matches.some((m) => m.elStart === slot.elStart);
 }
 
-function findSequenceAlreadyAppliedFile(edit, fileContents) {
+export function findSequenceAlreadyAppliedFile(edit, fileContents, sourceCache) {
   if (!edit.value.includes("\n\n")) return null;
   const wantParts = edit.value.split("\n\n");
   const allMatches = [];
   for (const [filePath, src] of fileContents.entries()) {
-    allMatches.push(...findConsecutiveJsxElementMatches(filePath, src, wantParts));
+    allMatches.push(...findConsecutiveJsxElementMatches(filePath, src, wantParts, sourceCache?.parse(filePath, src).sourceFile));
   }
   if (allMatches.length === 0) return null;
 
@@ -410,9 +411,9 @@ function findSequenceAlreadyAppliedFile(edit, fileContents) {
 
 // Extract all text-bearing AST slots from a TS/TSX file so every replacement is
 // encoded for its exact syntactic context.
-export function extractAstTextSlots(filePath, source) {
+export function extractAstTextSlots(filePath, source, sourceFile) {
   const kind = filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, kind);
+  const sf = sourceFile || ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, kind);
   const slots = [];
 
   const visit = (node) => {
@@ -551,7 +552,7 @@ export function extractAstTextSlots(filePath, source) {
   return slots;
 }
 
-function collectCandidateFiles(rootDir) {
+export function collectCandidateFiles(rootDir) {
   const files = [];
   const walk = (dir) => {
     if (!fs.existsSync(dir)) return;
@@ -595,13 +596,14 @@ function writeAtomic(filePath, content) {
 }
 
 // Write a file (unless check mode), then re-parse with TypeScript; restore on any new syntax error.
-function writeAndValidateTs(filePath, originalSource, nextSource, check) {
-  const origErrors = countTsSyntaxErrors(filePath, originalSource);
+function writeAndValidateTs(filePath, originalSource, nextSource, check, sourceCache) {
+  const syntaxErrors = text => sourceCache ? sourceCache.parse(filePath, text).sourceFile.parseDiagnostics.length : countTsSyntaxErrors(filePath, text);
+  const origErrors = syntaxErrors(originalSource);
   if (!check) {
     writeAtomic(filePath, nextSource);
   }
   const written = check ? nextSource : fs.readFileSync(filePath, "utf8");
-  const nextErrors = countTsSyntaxErrors(filePath, written);
+  const nextErrors = syntaxErrors(written);
   if (nextErrors > origErrors) {
     if (!check) {
       writeAtomic(filePath, originalSource);
@@ -611,14 +613,15 @@ function writeAndValidateTs(filePath, originalSource, nextSource, check) {
   return { ok: true, origErrors, nextErrors };
 }
 
-export function applyEdits({ editsPath, rootDir, check = false }) {
-  const raw = fs.readFileSync(editsPath, "utf8");
-  const parsed = JSON.parse(raw);
-  const recordList = Object.values(parsed?.edits ?? {});
+export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sourceCache, snapshot }) {
+  const parsed = edits ? { edits } : JSON.parse(fs.readFileSync(editsPath, "utf8"));
+  const selected = keys ? new Set(keys) : null;
+  const recordList = Object.entries(parsed?.edits ?? {}).filter(([key]) => !selected || selected.has(key)).map(([, edit]) => edit);
 
   const applied = [];
   const alreadyApplied = [];
   const unsure = [];
+  const changes = [];
 
   // Group case-body / caption offset edits by slug.
   const bySlug = new Map();
@@ -649,8 +652,8 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
       continue;
     }
 
-    const fileSource = fs.readFileSync(filePath, "utf8");
-    const tpl = findContentTemplateLiteral(fileSource);
+    const fileSource = snapshot?.contents.get(filePath) ?? fs.readFileSync(filePath, "utf8");
+    const tpl = sourceCache ? sourceCache.template(filePath, fileSource) : findContentTemplateLiteral(fileSource);
     if (!tpl) {
       for (const edit of slugEdits) {
         unsure.push({ edit, reason: `Could not locate template literal in ${relFile}` });
@@ -667,7 +670,16 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
       }
       let start = edit.start;
       let end = edit.end;
-      if (slice !== edit.original) {
+      if (edit.original === "" && edit.restoration?.runtimePrefix !== undefined && edit.value === edit.restoration.originalValue) {
+        const r = edit.restoration, needle = r.runtimePrefix + r.runtimeSuffix;
+        const at = needle ? tpl.runtime.indexOf(needle) : -1;
+        if (at < 0 || tpl.runtime.indexOf(needle, at + 1) >= 0) {
+          unsure.push({ edit, reason: "The paragraph's surroundings changed. Ask Claude to restore it." });
+          continue;
+        }
+        start = at + r.runtimePrefix.length;
+        end = start;
+      } else if (slice !== edit.original) {
         // Relocate only if the original text still occurs uniquely in the document.
         const hits = findAllOccurrences(tpl.runtime, edit.original);
         if (hits.length === 1) {
@@ -721,7 +733,7 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
       nextSource = nextSource.slice(0, item.rawStart) + escaped + nextSource.slice(item.rawEnd);
     }
 
-    const validation = writeAndValidateTs(filePath, fileSource, nextSource, check);
+    const validation = writeAndValidateTs(filePath, fileSource, nextSource, check, sourceCache);
     if (!validation.ok) {
       for (const item of nonOverlapping) {
         unsure.push({
@@ -732,25 +744,56 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
       continue;
     }
 
+    changes.push({ file: relFile, before: fileSource, after: nextSource });
     for (const item of nonOverlapping) {
       applied.push({
         edit: item.edit,
         file: relFile,
         detail: `case-study markdown ${item.start}:${item.end}`,
+        ...(item.edit.value === "" ? { restoration: { originalValue: item.edit.original,
+          runtimePrefix: tpl.runtime.slice(Math.max(0, item.start - 100), item.start),
+          runtimeSuffix: tpl.runtime.slice(item.end, item.end + 100) } } : {}),
       });
     }
   }
 
   // 2. Apply generic TSX/TS edits using TypeScript AST context detection and encoding.
   if (genericEdits.length > 0) {
-    const candidateFiles = collectCandidateFiles(rootDir);
-    const originalContents = new Map(candidateFiles.map((f) => [f, fs.readFileSync(f, "utf8")]));
+    const candidateFiles = snapshot?.files || collectCandidateFiles(rootDir);
+    const originalContents = new Map(candidateFiles.map((f) => [f, snapshot?.contents.get(f) ?? fs.readFileSync(f, "utf8")]));
+    const slotsFor = (file, text) => sourceCache ? sourceCache.parse(file, text).slots : extractAstTextSlots(file, text);
     const fileContents = new Map(originalContents);
-    const fileSlots = new Map(candidateFiles.map((f) => [f, extractAstTextSlots(f, originalContents.get(f))]));
+    const fileSlots = new Map(candidateFiles.map((f) => [f, slotsFor(f, originalContents.get(f))]));
     const appliedByFile = new Map();
 
     for (const edit of genericEdits) {
+      if (edit.original === "" && edit.restoration && edit.value === edit.restoration.originalValue) {
+        const r = edit.restoration;
+        const filePath = path.resolve(rootDir, r.file);
+        const current = fileContents.get(filePath);
+        const needle = r.prefix + r.suffix;
+        const at = current === undefined ? -1 : current.indexOf(needle);
+        if (!needle || at < 0 || current.indexOf(needle, at + 1) >= 0) {
+          unsure.push({ edit, reason: "The paragraph's surroundings changed. Ask Claude to restore it." });
+          continue;
+        }
+        const pos = at + r.prefix.length;
+        fileContents.set(filePath, current.slice(0, pos) + r.removed + current.slice(pos));
+        fileSlots.set(filePath, slotsFor(filePath, fileContents.get(filePath)));
+        const entries = appliedByFile.get(filePath) || [];
+        entries.push({ edit, file: r.file, detail: "jsx-restore", position: pos });
+        appliedByFile.set(filePath, entries);
+        continue;
+      }
       const exactHits = [];
+      if (edit.original.includes("\n\n")) {
+        for (const [filePath, src] of fileContents) {
+          for (const match of findConsecutiveJsxElementMatches(filePath, src, edit.original.split("\n\n"), sourceCache?.parse(filePath, src).sourceFile)) {
+            const first = fileSlots.get(filePath).find(slot => slot.elStart === match.elStart && slot.context === "jsx-text");
+            if (first) exactHits.push({ filePath, slot: { ...first, decoded: edit.original, elEnd: match.elEnd, sequence: true }, mode: "exact" });
+          }
+        }
+      }
       for (const [filePath, slots] of fileSlots.entries()) {
         for (const slot of slots) {
           if (slot.decoded === edit.original) {
@@ -762,7 +805,7 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
       let chosen = null;
       if (exactHits.length === 1) {
         const hit = exactHits[0];
-        if (matchesSequenceAtSlot(hit.filePath, fileContents.get(hit.filePath), hit.slot, edit.value)) {
+        if (matchesSequenceAtSlot(hit.filePath, fileContents.get(hit.filePath), hit.slot, edit.value, sourceCache)) {
           alreadyApplied.push({ edit, file: path.relative(rootDir, hit.filePath) });
           continue;
         }
@@ -784,7 +827,7 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
           }
         }
         if (valueHits.length === 0) {
-          const seqFile = findSequenceAlreadyAppliedFile(edit, fileContents);
+          const seqFile = findSequenceAlreadyAppliedFile(edit, fileContents, sourceCache);
           if (seqFile) valueHits.push(seqFile);
         }
         if (valueHits.length === 1) {
@@ -859,8 +902,9 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
         !edit.id?.startsWith("poster:");
 
       let updated;
+      let restoration;
       let detail = slot.context;
-      if (shouldRepeat) {
+      if (shouldRepeat || (slot.sequence && nextDecoded !== "")) {
         const rep = formatRepeatedJsxElement(slot, nextDecoded, currentSrc);
         updated = currentSrc.slice(0, rep.replaceStart) + rep.replacement + currentSrc.slice(rep.replaceEnd);
         detail = "jsx-repeat";
@@ -868,6 +912,10 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
         const rep = formatRemovedJsxElement(slot, currentSrc);
         updated = currentSrc.slice(0, rep.replaceStart) + rep.replacement + currentSrc.slice(rep.replaceEnd);
         detail = "jsx-remove";
+        restoration = { file: path.relative(rootDir, filePath), originalValue: edit.original,
+          removed: currentSrc.slice(rep.replaceStart, rep.replaceEnd),
+          prefix: currentSrc.slice(Math.max(0, rep.replaceStart - 100), rep.replaceStart),
+          suffix: currentSrc.slice(rep.replaceEnd, rep.replaceEnd + 100) };
       } else {
         const encoded = slot.encode(nextDecoded);
         updated =
@@ -877,10 +925,10 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
       }
 
       fileContents.set(filePath, updated);
-      fileSlots.set(filePath, extractAstTextSlots(filePath, updated));
+      fileSlots.set(filePath, slotsFor(filePath, updated));
 
       const rel = path.relative(rootDir, filePath);
-      const entry = { edit, file: rel, detail };
+      const entry = { edit, file: rel, detail, position: slot.contentStart, ...(restoration ? { restoration } : {}) };
       const list = appliedByFile.get(filePath) ?? [];
       list.push(entry);
       appliedByFile.set(filePath, list);
@@ -889,7 +937,7 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
     for (const [filePath, entries] of appliedByFile.entries()) {
       const orig = originalContents.get(filePath);
       const next = fileContents.get(filePath);
-      const validation = writeAndValidateTs(filePath, orig, next, check);
+      const validation = writeAndValidateTs(filePath, orig, next, check, sourceCache);
       if (!validation.ok) {
         const rel = path.relative(rootDir, filePath);
         for (const entry of entries) {
@@ -900,11 +948,12 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
         }
         continue;
       }
+      changes.push({ file: path.relative(rootDir, filePath), before: orig, after: next });
       applied.push(...entries);
     }
   }
 
-  return { applied, alreadyApplied, unsure };
+  return { applied, alreadyApplied, unsure, changes };
 }
 
 function parseArgs(argv) {
