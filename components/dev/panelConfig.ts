@@ -1,5 +1,6 @@
 export const SITE_PANEL_URL = "https://visits.lan/site-panel";
 export const PANEL_ORIGIN = "https://visits.lan";
+export const EDITOR_ORIGIN = "https://portfolio.lan";
 export const PROBE_TIMEOUT_MS = 4000;
 export const PROBE_PROMPT_TIMEOUT_MS = 120_000;
 export const RETRY_COOLDOWN_MS = 60_000;
@@ -64,6 +65,14 @@ export async function queryLocalNetworkPermissions(
   };
 
   return { state, watchGranted };
+}
+
+export function buildEditorUrl(pathname: string): string {
+  const pathOnly = pathname.split(/[?#]/, 1)[0];
+  const normalized = pathOnly.startsWith("/")
+    ? pathOnly.replace(/^\/+/, "/")
+    : `/${pathOnly}`;
+  return `${EDITOR_ORIGIN}${normalized}`;
 }
 
 export function isAllowedPanelUrl(raw: string): boolean {

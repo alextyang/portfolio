@@ -33,10 +33,30 @@ export const PANEL_SHADOW_CSS = `
   box-sizing: border-box;
 }
 
-.dp-trigger {
+.dp-triggers {
   position: fixed;
   right: calc(16px + env(safe-area-inset-right, 0px));
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.dp-triggers[data-hidden="1"] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.dp-triggers[data-hidden="1"] .dp-trigger {
+  pointer-events: none;
+}
+
+.dp-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   pointer-events: auto;
   appearance: none;
   margin: 0;
@@ -51,10 +71,12 @@ export const PANEL_SHADOW_CSS = `
   font-weight: 450;
   line-height: 1;
   letter-spacing: 0.01em;
+  text-decoration: none;
+  white-space: nowrap;
   box-shadow: 0 1px 4px var(--dp-edge);
   cursor: pointer;
   user-select: none;
-  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .dp-trigger:hover {
@@ -65,12 +87,6 @@ export const PANEL_SHADOW_CSS = `
 .dp-trigger:focus-visible {
   outline: 2px solid var(--dp-fg);
   outline-offset: 2px;
-}
-
-.dp-trigger[data-hidden="1"] {
-  opacity: 0;
-  pointer-events: none;
-  visibility: hidden;
 }
 
 .dp-overlay {
@@ -365,6 +381,7 @@ export const PANEL_SHADOW_CSS = `
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .dp-triggers,
   .dp-trigger,
   .dp-overlay,
   .dp-sheet,

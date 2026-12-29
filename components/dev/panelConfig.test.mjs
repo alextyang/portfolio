@@ -1,10 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  EDITOR_ORIGIN,
+  buildEditorUrl,
   isAllowedPanelUrl,
   parseSitePanelResponse,
   queryLocalNetworkPermissions,
 } from "./panelConfig.ts";
+
+test("buildEditorUrl joins https://portfolio.lan with path only", () => {
+  assert.equal(EDITOR_ORIGIN, "https://portfolio.lan");
+  assert.equal(buildEditorUrl("/"), "https://portfolio.lan/");
+  assert.equal(buildEditorUrl("/case/emails"), "https://portfolio.lan/case/emails");
+  assert.equal(buildEditorUrl("/case/emails?track=off#results"), "https://portfolio.lan/case/emails");
+  assert.equal(buildEditorUrl("/?dev=on&track=off#top"), "https://portfolio.lan/");
+  assert.equal(buildEditorUrl(""), "https://portfolio.lan/");
+  assert.equal(buildEditorUrl("?foo=1"), "https://portfolio.lan/");
+  assert.equal(buildEditorUrl("#hash"), "https://portfolio.lan/");
+  assert.equal(buildEditorUrl("case/cache"), "https://portfolio.lan/case/cache");
+  assert.equal(buildEditorUrl("//case/cache"), "https://portfolio.lan/case/cache");
+});
 
 test("isAllowedPanelUrl accepts only https://visits.lan URLs", () => {
   assert.equal(isAllowedPanelUrl("https://visits.lan/"), true);
