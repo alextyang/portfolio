@@ -355,6 +355,7 @@ function RegisteredPosterGlyph({
             isHovered={poster.isHovered}
             keyWhiteToAlpha={poster.keyWhiteToAlpha}
             revealDarkPalette={isGenreProject}
+            uInkStroke={isGenreProject ? 4.5 / 1200 : 0}
             printTexture={1}
             printTextureScale={printTextureScale}
             textureSource={poster.textureSource}

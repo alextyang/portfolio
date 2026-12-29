@@ -45,6 +45,7 @@ const fragmentShader = /* glsl */ `
     uniform float uStagger;          // 0..1, how spread-out the per-cell stagger is
     uniform float uKeyWhiteToAlpha;  // 1.0 = key out white/near-white backgrounds
     uniform float uRevealDarkPalette; // 1.0 = remap Genre Project revealed layer to dark palette
+    uniform float uInkStroke;        // >0: line width as fraction of poster width (Genre Project)
     uniform float uPrintTexture;     // 0..1, subtle static plate-matched pixel dither anchored to poster pixels
     uniform vec2  uPrintTextureScale; // logical poster coordinates for static print texture
 
@@ -182,6 +183,27 @@ const fragmentShader = /* glsl */ `
         return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
     }
 
+    void considerInkSample(
+        vec3 c,
+        inout vec3 bestCol,
+        inout float bestScore,
+        inout float bestDepth,
+        inout bool bestColoured
+    ) {
+        float mn = min(c.r, min(c.g, c.b));
+        float mx = max(c.r, max(c.g, c.b));
+        float depth = 1.0 - mn;
+        float tone = (mx - mn) / max(depth, 1e-3);
+        bool coloured = tone > 0.15 && depth > 0.05;
+        float score = depth + (coloured ? tone + depth : 0.0);
+        if (score > bestScore) {
+            bestScore = score;
+            bestCol = c;
+            bestDepth = depth;
+            bestColoured = coloured;
+        }
+    }
+
     // Render one glyph pass at a given cell size. tStep is the time-quantized
     // jitter step shared between coarse and fine so they don't jitter independently.
     vec4 renderGlyph(vec2 pix, float cellSz, float tStep) {
@@ -200,11 +222,61 @@ const fragmentShader = /* glsl */ `
         float e = sobelEdge(sampleUV);
         gray = mix(gray, clamp(gray - uEdgeStrength * e, 0.0, 1.0), uEdgeMix);
 
-        vec3 hsv = rgb2hsv(col);
         float idx = clamp(floor((1.0 - gray) * (uCharCount - 1.0) + 0.5), 0.0, uCharCount - 1.0);
-        // Keep saturated fills legible at the fine glyph endpoint for uShowGlyphOnHover only.
-        if (uShowGlyphOnHover > 0.5 && hsv.y > 0.35 && hsv.z > 0.1) {
-            idx = max(idx, 10.0); // 'G' in RAMP
+        vec3 inkFinal;
+
+        if (uInkStroke > 0.0) {
+            float cellW = cellSz / uResolution.x;
+            float fillR = (cellW - uInkStroke) * 0.5;
+            float r = clamp(fillR, 2.0 / 1200.0, 9.0 / 1200.0);
+            vec2 stepUV = vec2(r, r * (uResolution.x / uResolution.y));
+            vec2 halfUV = stepUV * 0.5;
+
+            vec3 bestCol = col;
+            float bestScore = -1.0;
+            float bestDepth = 0.0;
+            bool bestColoured = false;
+            considerInkSample(col, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2( stepUV.x, 0.0)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2(-stepUV.x, 0.0)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2(0.0,  stepUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2(0.0, -stepUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2( halfUV.x, 0.0)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2(-halfUV.x, 0.0)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2(0.0,  halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2(0.0, -halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2( halfUV.x,  halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2(-halfUV.x,  halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2( halfUV.x, -halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+            considerInkSample(texture2D(uImage, sampleUV + vec2(-halfUV.x, -halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+
+            if (fillR >= 2.0 / 1200.0 && bestColoured && bestDepth > 0.8) {
+                idx = max(idx, 10.0);
+            }
+
+            if (bestDepth < 0.05) {
+                inkFinal = vec3(0.0);
+            } else {
+                float target = bestColoured ? 0.88 : 0.993;
+                float scale = max(1.0, target / bestDepth);
+                inkFinal = clamp(vec3(1.0) - (vec3(1.0) - bestCol) * scale, 0.0, 1.0);
+            }
+        } else {
+            vec3 hsv = rgb2hsv(col);
+            // Keep saturated fills legible at the fine glyph endpoint for uShowGlyphOnHover only.
+            if (uShowGlyphOnHover > 0.5 && hsv.y > 0.35 && hsv.z > 0.1) {
+                idx = max(idx, 10.0); // 'G' in RAMP
+            }
+
+            // Color pipeline
+            float k = smoothstep(0.08, 0.35, hsv.y) * smoothstep(0.05, 0.20, hsv.z);
+            float sBoost = clamp(hsv.y * 2.0, 0.0, 1.0);
+            hsv.y = mix(hsv.y, mix(sBoost, 1.0, 0.35), k);
+            hsv.z = pow(mix(0.1, 0.65, hsv.z), 0.8);
+            vec3 ink = hsv2rgb(hsv);
+
+            float tHi = smoothstep(0.80, 0.98, dot(col, vec3(0.299, 0.587, 0.114)));
+            inkFinal = mix(ink, vec3(0.0), tHi);
         }
 
         vec2 local = fract(pix / cellSz);
@@ -217,17 +289,7 @@ const fragmentShader = /* glsl */ `
         float rowIdx = (uFontGrid.y - 1.0) - floor(idx / cols);
         vec2 atlasUV = (vec2(colIdx, rowIdx) + inner) / uFontGrid;
         float a = texture2D(uFont, atlasUV).a * inside;
-
-        // Color pipeline
-        float k = smoothstep(0.08, 0.35, hsv.y) * smoothstep(0.05, 0.20, hsv.z);
-        float sBoost = clamp(hsv.y * 2.0, 0.0, 1.0);
-        hsv.y = mix(hsv.y, mix(sBoost, 1.0, 0.35), k);
-        hsv.z = pow(mix(0.1, 0.65, hsv.z), 0.8);
-        vec3 ink = hsv2rgb(hsv);
-
-        float aa   = pow(a, 0.85);
-        float tHi  = smoothstep(0.80, 0.98, dot(col, vec3(0.299, 0.587, 0.114)));
-        vec3 inkFinal = mix(ink, vec3(0.0), tHi);
+        float aa = pow(a, 0.85);
 
         return vec4(inkFinal, aa);
     }
@@ -270,22 +332,34 @@ const fragmentShader = /* glsl */ `
         float trigger4 = hash12(cellId4 + vec2(113.51, 137.83)) * uStagger;
         float cellPhase4 = smoothstep(trigger4, trigger4 + snapWidth, phase4) * (1.0 - uShowGlyphOnHover);
 
-        vec4 cell1 = renderGlyph(pix, uCoarseCell,     tStep);
-        vec4 cell2 = renderGlyph(pix, uMediumCell,     tStep);
-        vec4 cell3 = renderGlyph(pix, uMediumFineCell, tStep);
-        vec4 cell4 = renderGlyph(pix, uFineCell,       tStep);
+        float wGlyph = 1.0 - cellPhase4;
+        float w4 = wGlyph * cellPhase3;
+        float w3 = wGlyph * (1.0 - cellPhase3) * cellPhase2;
+        float w2 = wGlyph * (1.0 - cellPhase3) * (1.0 - cellPhase2) * cellPhase1;
+        float w1 = wGlyph * (1.0 - cellPhase3) * (1.0 - cellPhase2) * (1.0 - cellPhase1);
+
+        vec4 cell1 = vec4(0.0);
+        vec4 cell2 = vec4(0.0);
+        vec4 cell3 = vec4(0.0);
+        vec4 cell4 = vec4(0.0);
+        if (w1 > 0.0) cell1 = renderGlyph(pix, uCoarseCell,     tStep);
+        if (w2 > 0.0) cell2 = renderGlyph(pix, uMediumCell,     tStep);
+        if (w3 > 0.0) cell3 = renderGlyph(pix, uMediumFineCell, tStep);
+        if (w4 > 0.0) cell4 = renderGlyph(pix, uFineCell,       tStep);
 
         // Original image at full resolution (keying uses un-remapped source color)
-        vec3 baseImgCol = texture2D(uImage, vUv).rgb;
-        vec3 imgCol = (uHasRevealImage > 0.5 && cellPhase4 > 0.0)
-            ? texture2D(uRevealImage, vUv).rgb
-            : baseImgCol;
-        vec3 imgHsv = rgb2hsv(imgCol);
-        float lowSat  = 1.0 - smoothstep(0.03, 0.18, imgHsv.y);
-        float highVal = smoothstep(0.86, 0.99, imgHsv.z);
-        float imgAlpha = 1.0 - lowSat * highVal * uKeyWhiteToAlpha;
-        vec3 finalImgCol = (uRevealDarkPalette > 0.5 && cellPhase4 > 0.0) ? remapGenreDark(imgCol) : imgCol;
-        vec4 img = vec4(finalImgCol, imgAlpha);
+        vec4 img = vec4(0.0);
+        if (cellPhase4 > 0.0) {
+            vec3 imgCol = (uHasRevealImage > 0.5)
+                ? texture2D(uRevealImage, vUv).rgb
+                : texture2D(uImage, vUv).rgb;
+            vec3 imgHsv = rgb2hsv(imgCol);
+            float lowSat  = 1.0 - smoothstep(0.03, 0.18, imgHsv.y);
+            float highVal = smoothstep(0.86, 0.99, imgHsv.z);
+            float imgAlpha = 1.0 - lowSat * highVal * uKeyWhiteToAlpha;
+            vec3 finalImgCol = (uRevealDarkPalette > 0.5) ? remapGenreDark(imgCol) : imgCol;
+            img = vec4(finalImgCol, imgAlpha);
+        }
 
         // Premultiplied alpha blends through all four phases
         vec4 pm1   = vec4(cell1.rgb * cell1.a, cell1.a);
@@ -330,6 +404,7 @@ type HoverNoiseShaderUniforms = {
     uStagger: { value: number };
     uKeyWhiteToAlpha: { value: number };
     uRevealDarkPalette: { value: number };
+    uInkStroke: { value: number };
     uPrintTexture: { value: number };
     uPrintTextureScale: { value: THREE.Vector2 };
 };
@@ -406,6 +481,7 @@ export type GlyphImageHoverNoiseMeshProps = {
     showGlyphOnHover?: boolean;
     keyWhiteToAlpha?: boolean;
     revealDarkPalette?: boolean;
+    uInkStroke?: number;
     printTexture?: number;
     printTextureScale?: [number, number];
     textureSource?: GlyphTextureSource | null;
@@ -437,6 +513,7 @@ export function GlyphImageHoverNoiseMesh({
     showGlyphOnHover = false,
     keyWhiteToAlpha = false,
     revealDarkPalette = false,
+    uInkStroke = 0,
     printTexture = 0,
     printTextureScale,
     textureSource = null,
@@ -495,6 +572,7 @@ export function GlyphImageHoverNoiseMesh({
         uStagger: { value: stagger },
         uKeyWhiteToAlpha: { value: keyWhiteToAlpha ? 1.0 : 0.0 },
         uRevealDarkPalette: { value: revealDarkPalette ? 1.0 : 0.0 },
+        uInkStroke: { value: uInkStroke },
         uPrintTexture: { value: printTexture },
         uPrintTextureScale: { value: new THREE.Vector2(printScaleX, printScaleY) },
     }));
@@ -578,6 +656,7 @@ export function GlyphImageHoverNoiseMesh({
         showGlyphOnHover,
         keyWhiteToAlpha,
         revealDarkPalette,
+        uInkStroke,
         printTexture,
         printScaleX,
         printScaleY,
@@ -623,6 +702,7 @@ export function GlyphImageHoverNoiseMesh({
         u.uStagger.value = stagger;
         u.uKeyWhiteToAlpha.value = keyWhiteToAlpha ? 1.0 : 0.0;
         u.uRevealDarkPalette.value = revealDarkPalette ? 1.0 : 0.0;
+        u.uInkStroke.value = uInkStroke;
         u.uPrintTexture.value = printTexture;
         u.uPrintTextureScale.value.set(printScaleX, printScaleY);
 
@@ -652,7 +732,7 @@ export function GlyphImageHoverNoiseMesh({
         const hoverScale = showGlyphOnHover ? 1.8 : 2.4;
         u.uHoverProgress.value = hoverScale * (0.4 * progress + 0.6 * progress * progress * progress);
 
-        const signature = `${activeTex.uuid}|${activeTexVersion}|${activeRevealTex.uuid}|${activeRevealTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
+        const signature = `${activeTex.uuid}|${activeTexVersion}|${activeRevealTex.uuid}|${activeRevealTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${uInkStroke}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
         if (signature !== lastSignatureRef.current) {
             lastSignatureRef.current = signature;
             onFrameDirty?.();
