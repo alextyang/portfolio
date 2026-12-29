@@ -10,6 +10,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
 import {
   IFRAME_TIMEOUT_MS,
@@ -18,6 +19,7 @@ import {
   RETRY_COOLDOWN_MS,
   SITE_PANEL_URL,
   TAB_STORAGE_KEY,
+  buildEditorUrl,
   parseSitePanelResponse,
   queryLocalNetworkPermissions,
   type PanelPage,
@@ -56,6 +58,7 @@ function ShadowPortal({ children }: { children: ReactNode }) {
 }
 
 export default function DevPanel() {
+  const pathname = usePathname() ?? "/";
   const [pages, setPages] = useState<PanelPage[] | null>(null);
   const [activeId, setActiveId] = useState<string>("");
   const [open, setOpen] = useState(false);
@@ -321,23 +324,41 @@ export default function DevPanel() {
     setReloadNonce((n) => n + 1);
   };
 
+  const editUrl = buildEditorUrl(pathname);
+
   return (
     <ShadowPortal>
       <style>{PANEL_SHADOW_CSS}</style>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="dp-trigger"
+      <div
+        className="dp-triggers"
         data-hidden={open ? "1" : "0"}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={hasOpened ? dialogId : undefined}
         aria-hidden={open || undefined}
-        tabIndex={open ? -1 : 0}
-        onClick={handleOpen}
+        inert={open}
       >
-        Visits
-      </button>
+        <a
+          className="dp-trigger"
+          href={editUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-hidden={open || undefined}
+          tabIndex={open ? -1 : 0}
+        >
+          Edit
+        </a>
+        <button
+          ref={triggerRef}
+          type="button"
+          className="dp-trigger"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={hasOpened ? dialogId : undefined}
+          aria-hidden={open || undefined}
+          tabIndex={open ? -1 : 0}
+          onClick={handleOpen}
+        >
+          Visits
+        </button>
+      </div>
 
       {hasOpened && (
         <div
