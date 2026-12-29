@@ -61,6 +61,15 @@ type PosterGlyphLayout = {
 
 const MAX_CONTEXT_RETRIES = 2;
 
+// Campfire glyph glow (plain mode only): strength and warm amber/orange palette.
+const CAMPFIRE_GLOW_STRENGTH = 1.0;
+const CAMPFIRE_GLOW_INNER_COLOR: readonly [number, number, number] = [0.92, 0.42, 0.05];
+const CAMPFIRE_GLOW_OUTER_COLOR: readonly [number, number, number] = [0.94, 0.60, 0.18];
+
+// Reddit Party Game glyph background (plain mode only): slightly heavier, soft purple resting dots.
+const GAME_BG_DOT_COLOR: readonly [number, number, number] = [0.44, 0.23, 0.68];
+const GAME_BG_DOT_WEIGHT = 1.0;
+
 let cachedWebGLSupport: boolean | null = null;
 
 function hasWebGLSupport() {
@@ -339,6 +348,7 @@ function RegisteredPosterGlyph({
 
     const isGenreProject = id === "genre-project";
     const isCampfire = id === "campfire";
+    const isPartyGame = id === "party-game";
     const printTextureScale: [number, number] = isGenreProject
         ? [poster.width, poster.height]
         : [poster.width * 2, poster.height * 2];
@@ -358,6 +368,11 @@ function RegisteredPosterGlyph({
             revealDarkPalette={isGenreProject}
             uInkStroke={isGenreProject ? 4.5 / 1200 : 0}
             uRevealInk={isCampfire ? 1 : 0}
+            glowStrength={isCampfire ? CAMPFIRE_GLOW_STRENGTH : 0}
+            glowInnerColor={isCampfire ? CAMPFIRE_GLOW_INNER_COLOR : undefined}
+            glowOuterColor={isCampfire ? CAMPFIRE_GLOW_OUTER_COLOR : undefined}
+            bgDotColor={isPartyGame ? GAME_BG_DOT_COLOR : undefined}
+            bgDotWeight={isPartyGame ? GAME_BG_DOT_WEIGHT : 0}
             printTexture={1}
             printTextureScale={printTextureScale}
             textureSource={poster.textureSource}

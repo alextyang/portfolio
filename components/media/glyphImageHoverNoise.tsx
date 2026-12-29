@@ -4,6 +4,14 @@ import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { ErrorBoundary } from "next/dist/client/components/error-boundary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { CampfireGlowMap } from "./campfireGlow";
+
+function srgbToLinearChannel(c: number): number {
+    const clamped = Math.max(0, Math.min(1, c));
+    return clamped <= 0.04045 ? clamped / 12.92 : Math.pow((clamped + 0.055) / 1.055, 2.4);
+}
+
+const ZERO_RGB: readonly [number, number, number] = [0, 0, 0];
 
 const RAMP = ".,:;i1tfLCG08@"; // Glyph ramp from light to dark
 const FONT_CSS = "400 128px Mono, system-ui, -apple-system, Segoe UI, Arial";
@@ -47,6 +55,12 @@ const fragmentShader = /* glsl */ `
     uniform float uRevealDarkPalette; // 1.0 = remap Genre Project revealed layer to dark palette
     uniform float uInkStroke;        // >0: line width as fraction of poster width (Genre Project)
     uniform float uRevealInk;        // 1.0 = derive glyph ink from uRevealImage (Campfire)
+    uniform sampler2D uGlowMap;      // low-res blurred fire brightness map (Campfire)
+    uniform float uGlowStrength;     // >0: enable campfire glyph glow
+    uniform vec3  uGlowInnerColor;   // linear RGB amber/orange near fire
+    uniform vec3  uGlowOuterColor;   // linear RGB paler amber away from fire
+    uniform vec3  uBgDotColor;       // linear RGB tint for resting background dots (default black)
+    uniform float uBgDotWeight;      // 0 = regular dot weight, >0 = heavier background dots
     uniform float uPrintTexture;     // 0..1, subtle static plate-matched pixel dither anchored to poster pixels
     uniform vec2  uPrintTextureScale; // logical poster coordinates for static print texture
 
@@ -225,6 +239,8 @@ const fragmentShader = /* glsl */ `
 
         float idx = clamp(floor((1.0 - gray) * (uCharCount - 1.0) + 0.5), 0.0, uCharCount - 1.0);
         vec3 inkFinal;
+        float glowAlphaScale = 1.0;
+        float dotWeight = 0.0;
 
         if (uInkStroke > 0.0) {
             float cellW = cellSz / uResolution.x;
@@ -289,6 +305,30 @@ const fragmentShader = /* glsl */ `
             } else {
                 idx = 0.0;
                 inkFinal = vec3(0.0);
+                if (uGlowStrength > 0.0) {
+                    float edgeMargin = 3.0 * uCoarseCell;
+                    float edgeDist = min(
+                        min(cellCenter.x, uResolution.x - cellCenter.x),
+                        min(cellCenter.y, uResolution.y - cellCenter.y)
+                    );
+                    float edgeFade = smoothstep(edgeMargin, edgeMargin + 6.0 * uCoarseCell, edgeDist);
+                    float glowRaw = texture2D(uGlowMap, cellCenter / uResolution).r;
+                    float glow = clamp(glowRaw * uGlowStrength * edgeFade, 0.0, 1.0);
+                    if (glow > 0.025) {
+                        // Light ramp characters (., : ; i 1 t), capped at 't' (6) so the flames stay dominant.
+                        float charLevel = smoothstep(0.05, 0.94, glow) * 6.0;
+                        idx = clamp(floor(charLevel + 0.5), 0.0, 6.0);
+                        vec3 glowCol = mix(uGlowOuterColor, uGlowInnerColor, smoothstep(0.15, 0.88, glow));
+                        if (idx < 0.5) {
+                            // Fringe dot cells: softly warm-tint the dot before returning to black
+                            // so there is never a pale bleached ring outside the glow.
+                            inkFinal = mix(vec3(0.0), glowCol * 0.55, smoothstep(0.025, 0.16, glow));
+                        } else {
+                            inkFinal = glowCol;
+                            glowAlphaScale = mix(0.72, 0.96, smoothstep(0.12, 0.72, glow));
+                        }
+                    }
+                }
             }
         } else {
             vec3 hsv = rgb2hsv(col);
@@ -305,7 +345,9 @@ const fragmentShader = /* glsl */ `
             vec3 ink = hsv2rgb(hsv);
 
             float tHi = smoothstep(0.80, 0.98, dot(col, vec3(0.299, 0.587, 0.114)));
-            inkFinal = mix(ink, vec3(0.0), tHi);
+            float isBgDot = tHi * (1.0 - step(0.5, idx));
+            inkFinal = mix(ink, mix(vec3(0.0), uBgDotColor, isBgDot), tHi);
+            dotWeight = isBgDot * uBgDotWeight;
         }
 
         vec2 local = fract(pix / cellSz);
@@ -318,7 +360,14 @@ const fragmentShader = /* glsl */ `
         float rowIdx = (uFontGrid.y - 1.0) - floor(idx / cols);
         vec2 atlasUV = (vec2(colIdx, rowIdx) + inner) / uFontGrid;
         float a = texture2D(uFont, atlasUV).a * inside;
-        float aa = pow(a, 0.85);
+        if (dotWeight > 0.0) {
+            vec2 dUv = vec2(dotWeight * 0.045) / uFontGrid;
+            a = max(a, max(
+                max(texture2D(uFont, atlasUV + vec2(dUv.x, 0.0)).a, texture2D(uFont, atlasUV - vec2(dUv.x, 0.0)).a),
+                max(texture2D(uFont, atlasUV + vec2(0.0, dUv.y)).a, texture2D(uFont, atlasUV - vec2(0.0, dUv.y)).a)
+            ) * inside);
+        }
+        float aa = pow(a, mix(0.85, 0.65, dotWeight)) * glowAlphaScale;
 
         return vec4(inkFinal, aa);
     }
@@ -435,6 +484,12 @@ type HoverNoiseShaderUniforms = {
     uRevealDarkPalette: { value: number };
     uInkStroke: { value: number };
     uRevealInk: { value: number };
+    uGlowMap: { value: THREE.Texture };
+    uGlowStrength: { value: number };
+    uGlowInnerColor: { value: THREE.Vector3 };
+    uGlowOuterColor: { value: THREE.Vector3 };
+    uBgDotColor: { value: THREE.Vector3 };
+    uBgDotWeight: { value: number };
     uPrintTexture: { value: number };
     uPrintTextureScale: { value: THREE.Vector2 };
 };
@@ -513,6 +568,11 @@ export type GlyphImageHoverNoiseMeshProps = {
     revealDarkPalette?: boolean;
     uInkStroke?: number;
     uRevealInk?: number;
+    glowStrength?: number;
+    glowInnerColor?: readonly [number, number, number];
+    glowOuterColor?: readonly [number, number, number];
+    bgDotColor?: readonly [number, number, number];
+    bgDotWeight?: number;
     printTexture?: number;
     printTextureScale?: [number, number];
     textureSource?: GlyphTextureSource | null;
@@ -546,6 +606,11 @@ export function GlyphImageHoverNoiseMesh({
     revealDarkPalette = false,
     uInkStroke = 0,
     uRevealInk = 0,
+    glowStrength = 0,
+    glowInnerColor = ZERO_RGB,
+    glowOuterColor = ZERO_RGB,
+    bgDotColor = ZERO_RGB,
+    bgDotWeight = 0,
     printTexture = 0,
     printTextureScale,
     textureSource = null,
@@ -559,7 +624,7 @@ export function GlyphImageHoverNoiseMesh({
     onFrameDirty,
 }: GlyphImageHoverNoiseMeshProps) {
     const imageTex = useLoader(THREE.TextureLoader, imageUrl, undefined, undefined);
-    const { invalidate } = useThree();
+    const { gl, invalidate } = useThree();
     const matRef = useRef<THREE.ShaderMaterial>(null!);
     const hoverProgressRef = useRef(0);
     const lastTimeRef = useRef<number | null>(null);
@@ -579,6 +644,14 @@ export function GlyphImageHoverNoiseMesh({
 
     const printScaleX = printTextureScale?.[0] ?? resolutionWidth;
     const printScaleY = printTextureScale?.[1] ?? resolutionHeight;
+    const needsGlowMap = glowStrength > 0;
+    const glowMap = useMemo(() => (needsGlowMap ? new CampfireGlowMap() : null), [needsGlowMap]);
+
+    useEffect(() => () => { glowMap?.dispose(); }, [glowMap]);
+
+    const [glowInnerR, glowInnerG, glowInnerB] = glowInnerColor;
+    const [glowOuterR, glowOuterG, glowOuterB] = glowOuterColor;
+    const [bgDotR, bgDotG, bgDotB] = bgDotColor;
 
     const [uniforms] = useState<HoverNoiseShaderUniforms>(() => ({
         uImage: { value: configuredImageTex },
@@ -606,6 +679,30 @@ export function GlyphImageHoverNoiseMesh({
         uRevealDarkPalette: { value: revealDarkPalette ? 1.0 : 0.0 },
         uInkStroke: { value: uInkStroke },
         uRevealInk: { value: uRevealInk },
+        uGlowMap: { value: configuredImageTex },
+        uGlowStrength: { value: glowStrength },
+        uGlowInnerColor: {
+            value: new THREE.Vector3(
+                srgbToLinearChannel(glowInnerR),
+                srgbToLinearChannel(glowInnerG),
+                srgbToLinearChannel(glowInnerB),
+            ),
+        },
+        uGlowOuterColor: {
+            value: new THREE.Vector3(
+                srgbToLinearChannel(glowOuterR),
+                srgbToLinearChannel(glowOuterG),
+                srgbToLinearChannel(glowOuterB),
+            ),
+        },
+        uBgDotColor: {
+            value: new THREE.Vector3(
+                srgbToLinearChannel(bgDotR),
+                srgbToLinearChannel(bgDotG),
+                srgbToLinearChannel(bgDotB),
+            ),
+        },
+        uBgDotWeight: { value: bgDotWeight },
         uPrintTexture: { value: printTexture },
         uPrintTextureScale: { value: new THREE.Vector2(printScaleX, printScaleY) },
     }));
@@ -691,6 +788,17 @@ export function GlyphImageHoverNoiseMesh({
         revealDarkPalette,
         uInkStroke,
         uRevealInk,
+        glowStrength,
+        glowInnerR,
+        glowInnerG,
+        glowInnerB,
+        glowOuterR,
+        glowOuterG,
+        glowOuterB,
+        bgDotR,
+        bgDotG,
+        bgDotB,
+        bgDotWeight,
         printTexture,
         printScaleX,
         printScaleY,
@@ -738,6 +846,29 @@ export function GlyphImageHoverNoiseMesh({
         u.uRevealDarkPalette.value = revealDarkPalette ? 1.0 : 0.0;
         u.uInkStroke.value = uInkStroke;
         u.uRevealInk.value = uRevealInk;
+        if (glowMap && glowStrength > 0) {
+            glowMap.update(gl, activeTex, `${activeTex.uuid}|${activeTexVersion}`, now);
+            u.uGlowMap.value = glowMap.texture;
+        } else {
+            u.uGlowMap.value = configuredImageTex;
+        }
+        u.uGlowStrength.value = glowStrength;
+        u.uGlowInnerColor.value.set(
+            srgbToLinearChannel(glowInnerR),
+            srgbToLinearChannel(glowInnerG),
+            srgbToLinearChannel(glowInnerB),
+        );
+        u.uGlowOuterColor.value.set(
+            srgbToLinearChannel(glowOuterR),
+            srgbToLinearChannel(glowOuterG),
+            srgbToLinearChannel(glowOuterB),
+        );
+        u.uBgDotColor.value.set(
+            srgbToLinearChannel(bgDotR),
+            srgbToLinearChannel(bgDotG),
+            srgbToLinearChannel(bgDotB),
+        );
+        u.uBgDotWeight.value = bgDotWeight;
         u.uPrintTexture.value = printTexture;
         u.uPrintTextureScale.value.set(printScaleX, printScaleY);
 
@@ -767,7 +898,7 @@ export function GlyphImageHoverNoiseMesh({
         const hoverScale = showGlyphOnHover ? 1.8 : 2.4;
         u.uHoverProgress.value = hoverScale * (0.4 * progress + 0.6 * progress * progress * progress);
 
-        const signature = `${activeTex.uuid}|${activeTexVersion}|${activeRevealTex.uuid}|${activeRevealTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${uInkStroke}|${uRevealInk}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
+        const signature = `${activeTex.uuid}|${activeTexVersion}|${activeRevealTex.uuid}|${activeRevealTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${uInkStroke}|${uRevealInk}|${glowStrength}|${glowInnerR}|${glowInnerG}|${glowInnerB}|${glowOuterR}|${glowOuterG}|${glowOuterB}|${bgDotR}|${bgDotG}|${bgDotB}|${bgDotWeight}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
         if (signature !== lastSignatureRef.current) {
             lastSignatureRef.current = signature;
             onFrameDirty?.();

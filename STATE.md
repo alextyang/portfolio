@@ -142,8 +142,13 @@
   monochrome `"ink"` tone and `genre-print-poster.png`. In plain mode, `PosterGlyphCanvasHost` sets
   `uInkStroke` (`4.5 / 1200`) on `GlyphImageHoverNoiseMesh` so the Genre poster's glyph pass keeps
   its exact node colours and `#151514` linework without edge-filter blackening or outline gaps, sets
-  `uRevealInk` (`1`) on the Campfire poster so its glyph pass derives warm fire colours from
-  `uRevealImage`, and `main()` skips zero-weight glyph passes.
+  `uRevealInk` (`1`) and a low-resolution (`48×48`) GPU-blurred, temporally smoothed glow map
+  (`components/media/campfireGlow.ts`) on the Campfire poster so non-flame cells around the fire
+  body and base render warm amber/orange ramp glyphs (`.,:;i1t`) that fade to ordinary dots inside
+  the outer three rows/columns (both live and static, without altering `frameCanvas` or the dark
+  hover picture), tints the Reddit Party Game poster's resting background dots slightly heavier,
+  soft purple in plain glyph mode while leaving the asterisk and dark hover picture unchanged, and
+  `main()` skips zero-weight glyph passes.
   The Campfire poster plays the 16:9, 16 s bonfire loop (`campfire-loop.mp4`, black point `0.010`,
   `1.2×` width, centre `0.508` from top) with 510×510 stills at `0.5 s` and a prebaked print loop.
   The game poster is a 2D pixel asterisk in plain and print modes. Regenerate the experiment
