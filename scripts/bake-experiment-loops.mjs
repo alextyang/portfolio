@@ -1,4 +1,4 @@
-// Usage: node scripts/bake-experiment-loops.mjs (local hardware WebGL; uses ops browser).
+// Usage: node scripts/bake-experiment-loops.mjs [campfire|emotion] (local hardware WebGL; uses ops browser).
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -10,7 +10,12 @@ const exec = promisify(execFile);
 const root = new URL('../', import.meta.url);
 const output = new URL('out/experiments-print/', root);
 const tabs = `experiment-bake-${process.pid}`;
-const kinds = ['campfire', 'emotion'];
+const allKinds = ['campfire', 'emotion'];
+const requested = process.argv.slice(2);
+const kinds = requested.length ? requested : allKinds;
+for (const kind of kinds) {
+    if (!allKinds.includes(kind)) throw Error(`Unknown kind: ${kind}`);
+}
 const count = 24, size = 300, columns = 6;
 await mkdir(output, { recursive: true });
 const modules = new Map(await Promise.all(kinds.map(async kind => [kind, ts.transpileModule(
@@ -18,10 +23,9 @@ const modules = new Map(await Promise.all(kinds.map(async kind => [kind, ts.tran
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } },
 ).outputText])));
 const html = `<body><div id="anchor" style="width:300px;height:300px"></div><script type="module">
-import { createCampfireController } from '/campfire.js';
-import { createEmotionController } from '/emotion.js';
+${kinds.map(k => `import { create${k[0].toUpperCase()}${k.slice(1)}Controller } from '/${k}.js';`).join('\n')}
 HTMLMediaElement.prototype.play = function(){ return Promise.resolve(); };
-window.controllers = { campfire:createCampfireController(), emotion:createEmotionController() };
+window.controllers = { ${kinds.map(k => `${k}:create${k[0].toUpperCase()}${k.slice(1)}Controller()`).join(', ')} };
 for(const c of Object.values(controllers)) { if(!c) throw Error('Hardware WebGL required'); c.attachElement(document.querySelector('#anchor')); }
 window.capture = async function(kind, time) {
  const c=controllers[kind], v=document.querySelector('video[data-experiment-video="'+kind+'"]');

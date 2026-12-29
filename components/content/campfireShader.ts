@@ -9,8 +9,6 @@ const LOGICAL_SIZE = 300;
 const SOURCE_ASPECT = 1280 / 536;
 const SOURCE_BLACK_POINT = 0.018;
 const SOURCE_EDGE_FADE = 1.0;
-const SOURCE_OFFSET_Y = 25.5;
-const SOURCE_SCALE = 1.12;
 const TARGET_FPS = 16;
 const FRAME_INTERVAL_MS = 1000 / TARGET_FPS;
 const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|software|subzero/i;
@@ -68,6 +66,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uFireY;
   uniform vec2 uImageSize;
   uniform vec2 uContentSize;
+  uniform float uContentX;
   uniform float uContentY;
   uniform float uCellSize;
   uniform float uTime;
@@ -139,7 +138,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec2 p = screen - vec2(uResolution.x * .5, uResolution.y - uFireY);
     vec2 cell = floor(p / uCellSize);
     vec2 point = (cell + .5) * uCellSize;
-    vec2 uv = (point - vec2(0.0, uContentY)) / uContentSize + .5;
+    vec2 uv = (point - vec2(uContentX, uContentY)) / uContentSize + .5;
 
     vec3 ink = vec3(0.0);
     if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
@@ -209,14 +208,14 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
 }
 
 function createSquareLayout(size: number) {
-    const contentWidth = size * SOURCE_SCALE * 1.18;
+    const contentWidth = size * 1.1;
     const contentHeight = contentWidth / SOURCE_ASPECT;
     const imageHeight = size * (1 / (16 / 9));
-    const offsetScale = size / 255;
-    const contentY = -SOURCE_OFFSET_Y * offsetScale * 0.35 + contentHeight * (SOURCE_SCALE - 1) * 0.5;
     const fireY = size * 0.56;
+    const contentX = size * 0.0196;
+    const contentY = fireY - size * 0.555;
     const cellSize = size * (1.7 / LOGICAL_SIZE);
-    return { imageWidth: size, imageHeight, contentWidth, contentHeight, contentY, fireY, cellSize };
+    return { imageWidth: size, imageHeight, contentWidth, contentHeight, contentX, contentY, fireY, cellSize };
 }
 
 export type CampfireControllerOptions = {
@@ -314,6 +313,7 @@ export function createCampfireController(options?: CampfireControllerOptions): C
     const uFireY = gl.getUniformLocation(program, "uFireY");
     const uImageSize = gl.getUniformLocation(program, "uImageSize");
     const uContentSize = gl.getUniformLocation(program, "uContentSize");
+    const uContentX = gl.getUniformLocation(program, "uContentX");
     const uContentY = gl.getUniformLocation(program, "uContentY");
     const uCellSize = gl.getUniformLocation(program, "uCellSize");
     const uTime = gl.getUniformLocation(program, "uTime");
@@ -437,6 +437,7 @@ export function createCampfireController(options?: CampfireControllerOptions): C
         gl.uniform1f(uFireY, layout.fireY);
         gl.uniform2f(uImageSize, layout.imageWidth, layout.imageHeight);
         gl.uniform2f(uContentSize, layout.contentWidth, layout.contentHeight);
+        gl.uniform1f(uContentX, layout.contentX);
         gl.uniform1f(uContentY, layout.contentY);
         gl.uniform1f(uCellSize, layout.cellSize);
         gl.uniform1f(uTime, timeSec);
