@@ -287,6 +287,7 @@ const fragmentShader = /* glsl */ `
                 c.g = min(c.g, 0.42);
                 inkFinal = c * mix(0.5, 1.0, smoothstep(0.0, 0.45, v));
             } else {
+                idx = 0.0;
                 inkFinal = vec3(0.0);
             }
         } else {
