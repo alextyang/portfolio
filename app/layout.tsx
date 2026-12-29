@@ -114,9 +114,10 @@ async function inkAvailable() {
   return false;
 }
 
-// Apply URL override, saved choice, then the exact alex.garden host default before paint.
-// Keep this precedence in step with printModeKind(); server HTML stays host-independent.
-const PRINT_BOOT_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search).get("print");var on=p==="on"||p==="baked"||p==="cpu"||p==="no-gpu"||p==="software"||p==="gpu"||p==="gpu-main"||p==="proof";if(!on&&p!=="off"){var saved=null;try{saved=localStorage.getItem("print-mode")}catch(e){}on=saved==="on"||(saved!=="off"&&(location.hostname==="alex.garden"||location.hostname==="www.alex.garden"))}if(on){var r=document.documentElement;r.dataset.print="1";var baked=p==="baked"||p==="cpu"||p==="no-gpu"||p==="software";if(baked||p==="proof"){r.dataset.printGl="software";if(baked&&r.hasAttribute("data-atoms-available"))r.dataset.atoms=""}else{r.dataset.printGl="hardware"}}}catch(e){}})()`;
+// Apply ?p= panel state, URL print override, saved choice, then the exact alex.garden
+// host default before paint. Keep print precedence in step with printModeKind();
+// server HTML stays host-independent and static.
+const PRINT_BOOT_SCRIPT = `(function(){try{var q=new URLSearchParams(location.search);var r=document.documentElement;var sp=q.get("p");if((sp==="resume"||sp==="contact")&&location.pathname.indexOf("/case/")!==0)r.dataset.subpagePending=sp;var p=q.get("print");var on=p==="on"||p==="baked"||p==="cpu"||p==="no-gpu"||p==="software"||p==="gpu"||p==="gpu-main"||p==="proof";if(!on&&p!=="off"){var saved=null;try{saved=localStorage.getItem("print-mode")}catch(e){}on=saved==="on"||(saved!=="off"&&(location.hostname==="alex.garden"||location.hostname==="www.alex.garden"))}if(on){r.dataset.print="1";var baked=p==="baked"||p==="cpu"||p==="no-gpu"||p==="software";if(baked||p==="proof"){r.dataset.printGl="software";if(baked&&r.hasAttribute("data-atoms-available"))r.dataset.atoms=""}else{r.dataset.printGl="hardware"}}}catch(e){}})()`;
 
 export default async function RootLayout({
   children,

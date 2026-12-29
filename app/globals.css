@@ -106,6 +106,35 @@ html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-in
   opacity: 0.85;
 }
 
+/* Static home page: when ?p=resume or ?p=contact is present before hydration,
+   switch the header to the target panel from first paint so neither the wrong
+   header nor a layout shift ever occurs while scripts load. */
+html[data-subpage-pending] [data-home-page] [data-header-intro] {
+  max-height: 0;
+  opacity: 0;
+  margin-bottom: -1px;
+}
+
+html[data-subpage-pending] [data-home-page] [data-header-panels] {
+  margin-top: 1.25rem;
+  max-height: 90rem;
+  opacity: 1;
+}
+
+@media (width >= 40rem) {
+  html[data-subpage-pending] [data-home-page] [data-header-panels] {
+    max-height: 56rem;
+  }
+}
+
+html[data-subpage-pending="resume"] [data-home-page] [data-header-panel="resume"],
+html[data-subpage-pending="contact"] [data-home-page] [data-header-panel="contact"] {
+  position: static;
+  inset: auto;
+  opacity: 1;
+  pointer-events: auto;
+}
+
 @media (max-width: 768px) {
   :root {
     --page-x-margin: 48px;

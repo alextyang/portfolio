@@ -105,10 +105,10 @@ body:has([data-home-page]) [data-page-print-overlay] [data-print-live] { animati
    before hydration mounts MobileVideoEntry (28px video strip + 64px panel top
    padding = 92px; static translate reverts as soon as [data-video-entry] exists). */
 @media (max-width: 639.98px) {
-  html[data-print]:not([data-bake-ink]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) {
+  html[data-print]:not([data-bake-ink], [data-subpage-pending="resume"], [data-subpage-pending="contact"]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) {
     padding-top: calc(100svh - 56px);
   }
-  html[data-print]:not([data-bake-ink]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) > #page-content-container {
+  html[data-print]:not([data-bake-ink], [data-subpage-pending="resume"], [data-subpage-pending="contact"]) [data-home-page]:not(:has(> [data-video-entry])):not(:has([data-ink="resume"], [data-ink="contact"])) > #page-content-container {
     padding-top: 4rem;
     translate: 0 calc(84px - 100svh);
   }

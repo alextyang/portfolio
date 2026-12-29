@@ -36,7 +36,11 @@
   and updates itself from main within about 10 minutes. Edits are stored outside the
   repository and published only through `scripts/edit/apply.mjs`. All homepage aliases
   share the page name `/`, saved edits and undo history.
-- **Plain server HTML:** Every page renders host-independent, plain server HTML:
+- **Plain server HTML:** Every page — including `/` and `/portfolio` (along with the `/Portfolio`,
+  `/portfolio/X`, and `/Portfolio/X` rewrites) as well as `/case/emails` and `/case/cache` — is
+  prerendered as static, host-independent plain server HTML (`s-maxage=300, stale-while-revalidate=31535700`,
+  5 m revalidate / 1 y expire, cacheable at the CDN; `/case/[caseStudySlug]` remains dynamic only to
+  redirect unknown and WIP slugs to `/`):
   server HTML emits no `data-print` and no `data-atoms` on `<html>` (pages stay static), with no
   preconnect to the print asset host, no `printEngine` import, no atom image requests, and no print
   WebGL context. The only WebGL context in plain mode is the homepage poster glyph shader
@@ -57,8 +61,13 @@
   - `?print=proof` → DOM proof without atoms (`data-print="1"`, `data-print-gl="software"`).
   - A tiny inline `<head>` script applies the matching `data-print` attributes before first paint
     when a `?print=` opt-in param is present or when `localStorage["print-mode"] === "on"` with no
-    explicit `?print=` URL override, or on the exact garden hosts with no saved choice;
-    `print` and `stats` params carry across internal links.
+    explicit `?print=` URL override, or on the exact garden hosts with no saved choice; on the
+    homepage it also sets `data-subpage-pending="resume"|"contact"` before first paint so CSS shows
+    the matching `?p=resume` / `?p=contact` header panel immediately (and skips the pre-hydration
+    mobile print video spacer) without flashing the wrong header or shifting layout while scripts
+    load, before `HomePageClient` takes over via `useSyncExternalStore` and clears the attribute in
+    `useLayoutEffect` (without JavaScript the normal home page renders); `print` and `stats` params
+    carry across internal links.
 - **Universal footer & printer switch:** Every page renders `components/content/siteFooter.tsx`
   from `app/layout.tsx` after page content: centred in the page column with generous vertical
   padding (`py-20 sm:py-28`), no divider rule above, and no copyright line. The switch wraps the
