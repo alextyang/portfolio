@@ -88,13 +88,13 @@ export function VisitsNotice() {
         >
             {[false, true].map(value => (
                 <p key={String(value)} data-ink={value ? "visits-off-note" : "visits-notice"} className="sans small" style={{ visibility: effectiveDisabled === value ? "visible" : "hidden" }}>
-                    <span>{value ? "Your visits aren’t recorded." : "This site records visits, including scrolling and clicks, to improve its design."}</span>{" "}
+                    <span>{value ? "" : ""}</span>{" "}
                     <button type="button" data-ink-action="" className="cursor-pointer underline underline-offset-2" onClick={() => {
                         if (editing) return;
                         deviceChoice = !value;
                         write(OFF_KEY, deviceChoice ? "1" : null);
                         window.dispatchEvent(new Event(CHOICE_EVENT));
-                    }}><span>{value ? "Undo" : "Don’t record mine"}</span></button>
+                    }}><span>{value ? "" : ""}</span></button>
                 </p>
             ))}
         </div>

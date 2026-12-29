@@ -58,8 +58,8 @@ export default function LandingHeader({
                     <p>
                         <span className="block" data-ink="intro-prefix">Hi! I&apos;m a full-stack developer using TypeScript and Next.js to build{" "}</span>
                         <WritingText texts={[
-                            "humanist web applications.",
-                            "bespoke tools for artists and organizations.",
+                            "human-first web applications.",
+                            "bespoke tools for organizations and artists.",
                             "expressive digital experiences.",
                         ]} />
                     </p>

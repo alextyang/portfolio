@@ -53,7 +53,7 @@ export const caseStudies: readonly CaseStudy[] = [
 
         // For preview cards
         previewTitle: "Dynamic Data in Static Sites",
-        previewSubtitle: "A runtime Airtable proxy that provides live data on first paint, inside stateless static sites, saving 5–30s of friction.",
+        previewSubtitle: "A runtime proxy that provides live data on first paint, inside stateless static sites, saving 5–30s of friction.",
 
         primaryField: "Backend",
         fieldTags: ["Backend", "Frontend"],
