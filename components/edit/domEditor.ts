@@ -20,8 +20,13 @@ import {
   type FieldBreakMode,
   type RevealState,
 } from "./markdown";
-import { shouldIgnorePageUndoTarget } from "./stateHelpers";
-import type { EditStore, HistoryEntry } from "./store";
+import {
+  isCaseBodyPublishedInSource,
+  resolveFieldEdit,
+  shouldIgnorePageUndoTarget,
+  shouldReconcilePage,
+} from "./stateHelpers";
+import { BUILD_COMMIT, type EditStore, type HistoryEntry } from "./store";
 
 const BLOCK_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "BLOCKQUOTE", "PRE", "HR"]);
 const ISLAND_SELECTOR =
@@ -48,6 +53,23 @@ interface ProseSlot {
   activeKeys: Set<string>;
 }
 
+interface FieldRegisterOpts {
+  baseId: string;
+  kind?: "caption" | "text";
+  breakMode?: FieldBreakMode;
+  source: string;
+  srcAttr?: string | null;
+  captionSlot?: "desktop" | "mobile";
+  syncKey?: string;
+  carouselTab?: FieldInfo["carouselTab"];
+  skipContentEditable?: boolean;
+}
+
+interface EmptyFieldEntry {
+  el: HTMLElement;
+  opts: FieldRegisterOpts;
+}
+
 interface FieldInfo {
   label: string;
   id: string;
@@ -65,6 +87,7 @@ interface FieldInfo {
   syncKey?: string;
   trailingNbsp?: string;
   carouselTab?: { carousel: HTMLElement; slideIndex: number; part: "title" | "sub" };
+  emptyRestoreOpts?: FieldRegisterOpts;
 }
 
 function stableHash(input: string): string {
@@ -778,6 +801,9 @@ export class DomEditorController {
   private docContainers = new Map<HTMLElement, { islands: HTMLElement[]; columns: boolean }>();
   private slots = new Map<string, ProseSlot>();
   private fields = new Map<string, FieldInfo>();
+  private emptyFields = new Map<string, EmptyFieldEntry>();
+  private attachedEditIdByField = new Map<string, string>();
+  private attachedFieldByEditKey = new Map<string, string>();
   private fieldByEl = new Map<HTMLElement, FieldInfo>();
   private appliedFieldIds = new Set<string>();
   private syncGroups = new Map<string, Set<FieldInfo>>();
@@ -845,6 +871,9 @@ export class DomEditorController {
     this.docContainers.clear();
     this.slots.clear();
     this.fields.clear();
+    this.emptyFields.clear();
+    this.attachedEditIdByField.clear();
+    this.attachedFieldByEditKey.clear();
     this.fieldByEl.clear();
     this.appliedFieldIds.clear();
     this.syncGroups.clear();
@@ -1164,6 +1193,11 @@ export class DomEditorController {
     const id = key.slice(prefix.length);
     const directField = this.fields.get(id);
     if (directField?.el.isConnected) return directField.el;
+    const attachedFieldId = this.attachedFieldByEditKey.get(key);
+    if (attachedFieldId) {
+      const attachedField = this.fields.get(attachedFieldId);
+      if (attachedField?.el.isConnected) return attachedField.el;
+    }
     try {
       const bySrc = document.querySelector<HTMLElement>(`[data-edit-src="${CSS.escape(id)}"]`);
       if (bySrc) return bySrc;
@@ -1291,6 +1325,103 @@ export class DomEditorController {
     }
   }
 
+  private mountFieldInfo(el: HTMLElement, id: string, original: string, opts: FieldRegisterOpts, trailingNbsp = "", emptyRestoreOpts?: FieldRegisterOpts): FieldInfo {
+    const breakMode: FieldBreakMode = opts.breakMode ?? "single";
+    const parsed = parseEditSrc(opts.srcAttr);
+    const label = fieldLabel(el, id);
+    let host: HTMLElement | undefined;
+    let wrappedHost: HTMLElement | undefined;
+
+    if (breakMode === "blocks") {
+      el.setAttribute("data-edit-field-owner", id);
+      if (el.tagName === "LI" && el.parentElement && (el.parentElement.tagName === "UL" || el.parentElement.tagName === "OL")) {
+        host = el.parentElement;
+        host.setAttribute("data-edit-list-host", "");
+        host.setAttribute("contenteditable", "true");
+        host.setAttribute("spellcheck", "true");
+      } else if (el.parentElement) {
+        const wrapper = document.createElement("div");
+        wrapper.setAttribute("data-edit-block-host", "");
+        wrapper.setAttribute("data-edit-field-host", id);
+        wrapper.setAttribute("contenteditable", "true");
+        wrapper.setAttribute("spellcheck", "true");
+        el.parentElement.insertBefore(wrapper, el);
+        wrapper.appendChild(el);
+        host = wrapper;
+        wrappedHost = wrapper;
+      }
+    }
+
+    const info: FieldInfo = {
+      label,
+      id,
+      el,
+      kind: opts.kind ?? "text",
+      breakMode,
+      host,
+      wrappedHost,
+      original,
+      source: opts.srcAttr || opts.source,
+      slug: parsed?.slug,
+      start: parsed?.start,
+      end: parsed?.end,
+      captionSlot: opts.captionSlot,
+      syncKey: opts.syncKey,
+      trailingNbsp: trailingNbsp || undefined,
+      carouselTab: opts.carouselTab,
+      emptyRestoreOpts,
+    };
+
+    this.fields.set(id, info);
+    this.fieldByEl.set(el, info);
+    el.setAttribute("data-edit-field", id);
+    if (breakMode !== "blocks") {
+      el.setAttribute("spellcheck", "true");
+      if (!opts.skipContentEditable) el.setAttribute("contenteditable", "true");
+    }
+    el.closest("a")?.setAttribute("draggable", "false");
+
+    if (opts.syncKey) {
+      const group = this.syncGroups.get(opts.syncKey) ?? new Set<FieldInfo>();
+      group.add(info);
+      this.syncGroups.set(opts.syncKey, group);
+    }
+    return info;
+  }
+
+  private activateEmptyField(id: string): FieldInfo | null {
+    const existing = this.fields.get(id);
+    if (existing) return existing;
+    const entry = this.emptyFields.get(id);
+    if (!entry || !entry.el.isConnected) return null;
+    this.emptyFields.delete(id);
+    return this.mountFieldInfo(entry.el, id, "", entry.opts, "", entry.opts);
+  }
+
+  private deactivateEmptyField(field: FieldInfo) {
+    if (!field.emptyRestoreOpts) return;
+    if (field.breakMode === "blocks") {
+      const blocks = this.getFieldBlocks(field);
+      for (let i = 1; i < blocks.length; i++) blocks[i].remove();
+      field.el.removeAttribute("data-edit-field-owner");
+      if (field.wrappedHost && field.wrappedHost.parentNode && field.el.parentNode === field.wrappedHost) {
+        field.wrappedHost.parentNode.insertBefore(field.el, field.wrappedHost);
+        field.wrappedHost.remove();
+      }
+    }
+    field.el.textContent = "";
+    field.el.removeAttribute("data-edit-field");
+    field.el.removeAttribute("contenteditable");
+    field.el.removeAttribute("spellcheck");
+    if (field.syncKey) {
+      this.syncGroups.get(field.syncKey)?.delete(field);
+    }
+    this.fields.delete(field.id);
+    this.fieldByEl.delete(field.el);
+    this.appliedFieldIds.delete(field.id);
+    this.emptyFields.set(field.id, { el: field.el, opts: field.emptyRestoreOpts });
+  }
+
   private discoverFields() {
     const usedIds = new Set<string>(this.fields.keys());
     const uniqueId = (base: string) => {
@@ -1305,94 +1436,39 @@ export class DomEditorController {
       return id;
     };
 
-    const register = (
-      el: HTMLElement | null,
-      opts: {
-        baseId: string;
-        kind?: "caption" | "text";
-        breakMode?: FieldBreakMode;
-        source: string;
-        srcAttr?: string | null;
-        captionSlot?: "desktop" | "mobile";
-        syncKey?: string;
-        carouselTab?: FieldInfo["carouselTab"];
-        skipContentEditable?: boolean;
-      },
-    ) => {
+    const register = (el: HTMLElement | null, opts: FieldRegisterOpts) => {
       if (shouldSkipFieldRegistration(el, el ? this.fieldByEl.has(el) : false) || !el) return;
 
       const breakMode: FieldBreakMode = opts.breakMode ?? "single";
       const rawText = el.textContent ?? "";
+      const initialClean =
+        breakMode === "single"
+          ? normalizeSingleLine(rawText)
+          : fieldDomToText(el, breakMode);
+      if (!initialClean) {
+        const parsedEmpty = parseEditSrc(opts.srcAttr);
+        this.emptyFields.set(parsedEmpty ? opts.srcAttr! : opts.baseId, { el, opts });
+        return;
+      }
+
       const trailingNbsp = /(\u00a0+)$/.exec(rawText)?.[1] ?? "";
       normalizeInlineWhitespace(el, Boolean(trailingNbsp), breakMode !== "single");
       const cleanOriginal =
         breakMode === "single"
           ? normalizeSingleLine(rawText)
           : fieldDomToText(el, breakMode);
-      if (!cleanOriginal) return;
+      if (!cleanOriginal) {
+        const parsedEmpty = parseEditSrc(opts.srcAttr);
+        this.emptyFields.set(parsedEmpty ? opts.srcAttr! : opts.baseId, { el, opts });
+        return;
+      }
 
       const parsed = parseEditSrc(opts.srcAttr);
       const rawSource = parsed ? this.rawSources.get(parsed.slug) : undefined;
       const original = parsed && rawSource ? rawSource.slice(parsed.start, parsed.end) : cleanOriginal;
       const id = parsed ? opts.srcAttr! : uniqueId(opts.baseId);
-
-      const label = fieldLabel(el, id);
-      let host: HTMLElement | undefined;
-      let wrappedHost: HTMLElement | undefined;
-
-      if (breakMode === "blocks") {
-        el.setAttribute("data-edit-field-owner", id);
-        if (el.tagName === "LI" && el.parentElement && (el.parentElement.tagName === "UL" || el.parentElement.tagName === "OL")) {
-          host = el.parentElement;
-          host.setAttribute("data-edit-list-host", "");
-          host.setAttribute("contenteditable", "true");
-          host.setAttribute("spellcheck", "true");
-        } else if (el.parentElement) {
-          const wrapper = document.createElement("div");
-          wrapper.setAttribute("data-edit-block-host", "");
-          wrapper.setAttribute("data-edit-field-host", id);
-          wrapper.setAttribute("contenteditable", "true");
-          wrapper.setAttribute("spellcheck", "true");
-          el.parentElement.insertBefore(wrapper, el);
-          wrapper.appendChild(el);
-          host = wrapper;
-          wrappedHost = wrapper;
-        }
-      }
-
-      const info: FieldInfo = {
-        label,
-        id,
-        el,
-        kind: opts.kind ?? "text",
-        breakMode,
-        host,
-        wrappedHost,
-        original,
-        source: opts.srcAttr || opts.source,
-        slug: parsed?.slug,
-        start: parsed?.start,
-        end: parsed?.end,
-        captionSlot: opts.captionSlot,
-        syncKey: opts.syncKey,
-        trailingNbsp: trailingNbsp || undefined,
-        carouselTab: opts.carouselTab,
-      };
-
-      this.fields.set(id, info);
-      this.fieldByEl.set(el, info);
-      el.setAttribute("data-edit-field", id);
-      if (breakMode !== "blocks") {
-        el.setAttribute("spellcheck", "true");
-        if (!opts.skipContentEditable) el.setAttribute("contenteditable", "true");
-      }
-      el.closest("a")?.setAttribute("draggable", "false");
-
-      if (opts.syncKey) {
-        const group = this.syncGroups.get(opts.syncKey) ?? new Set<FieldInfo>();
-        group.add(info);
-        this.syncGroups.set(opts.syncKey, group);
-      }
+      this.emptyFields.delete(id);
+      this.mountFieldInfo(el, id, original, opts, trailingNbsp);
     };
 
     const registerWrappedRuns = (
@@ -1593,9 +1669,13 @@ export class DomEditorController {
   }
 
   private applySavedEdits(reconcile: boolean) {
+    const buildMatchesServer = shouldReconcilePage(BUILD_COMMIT, this.store.getCommit());
+    const effectiveReconcile = reconcile && buildMatchesServer;
     const pageEdits = this.store.getEditsForPage(this.page);
     const published: { key: string; updatedAt: number }[] = [];
     const unfitted: EditRecord[] = [];
+    this.attachedEditIdByField.clear();
+    this.attachedFieldByEditKey.clear();
 
     // 1. Resolve case-body edits (exact offset -> unique original relocation -> unfitted; never guess).
     const caseBodyEdits = pageEdits.filter((e) => e.kind === "case-body");
@@ -1605,32 +1685,39 @@ export class DomEditorController {
       const key = editStorageKey(this.page, edit.id);
       const rawSource = edit.slug ? this.rawSources.get(edit.slug) : undefined;
       if (!rawSource || typeof edit.start !== "number" || typeof edit.end !== "number") {
-        if (reconcile) unfitted.push(edit);
+        if (effectiveReconcile) unfitted.push(edit);
+        continue;
+      }
+
+      if (isCaseBodyPublishedInSource(rawSource, edit)) {
+        if (effectiveReconcile) published.push({ key, updatedAt: edit.updatedAt });
+        continue;
+      }
+
+      if (edit.original === "" && edit.restoration) {
         continue;
       }
 
       const sliceAtOwn = rawSource.slice(edit.start, edit.end);
-      if (
-        sliceAtOwn === edit.value ||
-        (edit.value.length > 0 && rawSource.startsWith(edit.value, edit.start)) ||
-        (edit.value.length > 0 &&
-          findAllOccurrences(rawSource, edit.original).length === 0 &&
-          findAllOccurrences(rawSource, edit.value).length === 1)
-      ) {
-        if (reconcile) published.push({ key, updatedAt: edit.updatedAt });
-        continue;
-      }
-
+      const deployingSources = this.store.getDeployingSources(key);
       let resolvedStart = edit.start;
       let resolvedEnd = edit.end;
-      if (sliceAtOwn !== edit.original) {
+      if (sliceAtOwn !== edit.original && !deployingSources.includes(sliceAtOwn)) {
         const hits = findAllOccurrences(rawSource, edit.original);
         if (hits.length === 1) {
           resolvedStart = hits[0];
           resolvedEnd = resolvedStart + edit.original.length;
         } else {
-          if (reconcile) unfitted.push(edit);
-          continue;
+          const depHit = deployingSources
+            .map((src) => ({ src, hits: findAllOccurrences(rawSource, src) }))
+            .filter((item) => item.hits.length === 1);
+          if (depHit.length === 1) {
+            resolvedStart = depHit[0].hits[0];
+            resolvedEnd = resolvedStart + depHit[0].src.length;
+          } else {
+            if (effectiveReconcile) unfitted.push(edit);
+            continue;
+          }
         }
       }
 
@@ -1643,7 +1730,7 @@ export class DomEditorController {
         }
       }
       if (!matchedSlot) {
-        if (reconcile) unfitted.push(edit);
+        if (effectiveReconcile) unfitted.push(edit);
         continue;
       }
 
@@ -1685,49 +1772,96 @@ export class DomEditorController {
 
     // 2. Resolve field edits and restore any previously-applied field whose edit was deleted remotely.
     const nextAppliedFields = new Set<string>();
-    for (const edit of pageEdits) {
-      if (edit.kind === "case-body") continue;
+    const fieldEdits = pageEdits.filter((e) => e.kind !== "case-body");
+    const exactClaimed = new Set<string>();
+    const findBlockSequence = (value: string, preferred?: { id: string }) => {
+      const prefField = preferred ? this.fields.get(preferred.id) : undefined;
+      if (prefField) {
+        return this.matchesPublishedBlockSequence(value, prefField) ? prefField : null;
+      }
+      const parts = value.split("\n\n");
+      if (parts.length < 2) return null;
+      const matches = Array.from(this.fields.values()).filter(
+        (f) => f.breakMode === "blocks" && f.original === parts[0] && this.matchesPublishedBlockSequence(value, f),
+      );
+      if (matches.length === 1) return matches[0];
+      if (matches.length > 1) return "ambiguous" as const;
+      return null;
+    };
+
+    for (const edit of fieldEdits) {
+      const direct = this.fields.get(edit.id);
+      if (!direct) continue;
       const key = editStorageKey(this.page, edit.id);
-      let field = this.fields.get(edit.id);
+      if (
+        direct.original === edit.original ||
+        (edit.original.includes("\n\n") && this.matchesPublishedBlockSequence(edit.original, direct)) ||
+        this.store.getDeployingSources(key).includes(direct.original)
+      ) {
+        exactClaimed.add(direct.id);
+      }
+    }
 
-      if (field && field.original === edit.value) {
-        if (reconcile) published.push({ key, updatedAt: edit.updatedAt });
+    const emptyFieldIds = new Set(this.emptyFields.keys());
+    const fallbackTargets = new Map<string, EditRecord[]>();
+    const resolvedFields: { edit: EditRecord; key: string; res: ReturnType<typeof resolveFieldEdit> }[] = [];
+    for (const edit of fieldEdits) {
+      const key = editStorageKey(this.page, edit.id);
+      const res = resolveFieldEdit({
+        edit,
+        fields: this.fields,
+        emptyFieldIds,
+        claimedFieldIds: exactClaimed,
+        deployingSources: this.store.getDeployingSources(key),
+        rawSource: edit.slug ? this.rawSources.get(edit.slug) : undefined,
+        findBlockSequence,
+      });
+      resolvedFields.push({ edit, key, res });
+      if ((res.status === "attach" || res.status === "attach-sequence") && res.fieldId !== edit.id) {
+        const list = fallbackTargets.get(res.fieldId) ?? [];
+        list.push(edit);
+        fallbackTargets.set(res.fieldId, list);
+      }
+    }
+
+    for (const { edit, key, res } of resolvedFields) {
+      if (res.status === "published") {
+        if (effectiveReconcile) published.push({ key, updatedAt: edit.updatedAt });
         continue;
       }
-      if (field && edit.value.includes("\n\n") && this.matchesPublishedBlockSequence(edit.value, field)) {
-        if (reconcile) published.push({ key, updatedAt: edit.updatedAt });
+      if (res.status === "deferred" || res.status === "restoration-pending") continue;
+      if (res.status === "unfitted") {
+        if (effectiveReconcile) unfitted.push(edit);
         continue;
       }
-      if (field && edit.original.includes("\n\n")) this.adoptPublishedBlockSequence(edit.original, field);
-      if (!field || field.original !== edit.original) {
-        const matches = Array.from(this.fields.values()).filter((f) => f.original === edit.original);
-        if (matches.length === 1) {
-          field = matches[0];
-        } else {
-          if (matches.length === 0) {
-            const valMatches = Array.from(this.fields.values()).filter((f) => f.original === edit.value);
-            if (
-              valMatches.length === 1 ||
-              (edit.value.includes("\n\n") && this.matchesPublishedBlockSequence(edit.value))
-            ) {
-              if (reconcile) published.push({ key, updatedAt: edit.updatedAt });
-              continue;
-            }
-          }
-          field = undefined;
+      if (res.status === "attach-empty") {
+        const activated = this.activateEmptyField(res.fieldId);
+        if (!activated) {
+          if (effectiveReconcile) unfitted.push(edit);
+          continue;
         }
-      }
-
-      if (!field) {
-        const deferred =
-          edit.id.startsWith("caption:") ||
-          edit.id.startsWith("footer:printer-note:") ||
-          edit.source.startsWith("figure:caption:") ||
-          edit.source.startsWith("segmented:");
-        if (reconcile && !deferred) unfitted.push(edit);
+        nextAppliedFields.add(activated.id);
+        if (!this.isFieldFocused(activated)) {
+          this.setFieldDomValue(activated, edit.value);
+        }
         continue;
       }
-
+      if (res.fieldId !== edit.id && (fallbackTargets.get(res.fieldId)?.length ?? 0) > 1) {
+        if (effectiveReconcile) unfitted.push(edit);
+        continue;
+      }
+      const field = this.fields.get(res.fieldId);
+      if (!field) {
+        if (effectiveReconcile) unfitted.push(edit);
+        continue;
+      }
+      if (res.status === "attach-sequence") {
+        this.adoptPublishedBlockSequence(edit.original, field);
+      }
+      if (field.id !== edit.id) {
+        this.attachedEditIdByField.set(field.id, edit.id);
+        this.attachedFieldByEditKey.set(key, field.id);
+      }
       nextAppliedFields.add(field.id);
       if (!this.isFieldFocused(field)) {
         this.setFieldDomValue(field, edit.value);
@@ -1737,14 +1871,25 @@ export class DomEditorController {
     // Restore original text for any field whose edit disappeared or became deleted!
     for (const prevId of this.appliedFieldIds) {
       if (nextAppliedFields.has(prevId)) continue;
+      if (!buildMatchesServer) {
+        const raw = this.store.getRawEdit(this.page, prevId);
+        if (raw?.deleted && raw.reason === "applied-upstream") {
+          nextAppliedFields.add(prevId);
+          continue;
+        }
+      }
       const field = this.fields.get(prevId);
       if (field && !this.isFieldFocused(field)) {
-        this.setFieldDomValue(field, field.original);
+        if (field.original === "" && field.emptyRestoreOpts) {
+          this.deactivateEmptyField(field);
+        } else {
+          this.setFieldDomValue(field, field.original);
+        }
       }
     }
     this.appliedFieldIds = nextAppliedFields;
 
-    if (reconcile) {
+    if (effectiveReconcile) {
       this.store.setUnfittedForPage(this.page, unfitted);
       if (published.length > 0) this.store.reportPublished(published);
     }
@@ -2150,7 +2295,7 @@ export class DomEditorController {
     const caret = dir === "undo" ? entry.beforeCaret : entry.afterCaret;
     const id = entry.editKey.slice(`${this.page}::`.length);
 
-    await this.ensureRevealed(entry.reveal, this.fields.get(id)?.el ?? null);
+    await this.ensureRevealed(entry.reveal, this.fields.get(id)?.el ?? this.emptyFields.get(id)?.el ?? null);
 
     let focusTarget: HTMLElement | null = null;
     let fieldTarget: FieldInfo | null = null;
@@ -2189,14 +2334,32 @@ export class DomEditorController {
         }
       }
 
-      const field = this.fields.get(id);
+      const targetValue = record ? record.value : (entry.after?.original ?? "");
+      let field = this.fields.get(id);
+      if (!field && targetValue.length > 0 && this.emptyFields.has(id)) {
+        field = this.activateEmptyField(id) ?? undefined;
+      }
       if (field) {
         this.adoptPublishedBlockSequence(entry.after?.value ?? "", field);
-        this.setFieldDomValue(field, record ? record.value : (entry.after?.original ?? field.original));
-        if (record) this.appliedFieldIds.add(field.id);
-        else this.appliedFieldIds.delete(field.id);
-        focusTarget = field.host ?? field.el;
-        fieldTarget = field;
+        const restoredSuperseded = dir === "undo" && !record && entry.superseded?.length === 1 ? entry.superseded[0] : null;
+        if (restoredSuperseded) {
+          this.setFieldDomValue(field, restoredSuperseded.value);
+          this.appliedFieldIds.add(field.id);
+          if (restoredSuperseded.id !== field.id) {
+            this.attachedEditIdByField.set(field.id, restoredSuperseded.id);
+            this.attachedFieldByEditKey.set(editStorageKey(this.page, restoredSuperseded.id), field.id);
+          }
+          focusTarget = field.host ?? field.el;
+          fieldTarget = field;
+        } else if (field.original === "" && field.emptyRestoreOpts && targetValue === "") {
+          this.deactivateEmptyField(field);
+        } else {
+          this.setFieldDomValue(field, record ? record.value : (entry.after?.original ?? field.original));
+          if (record || (field.original === "" && targetValue.length > 0)) this.appliedFieldIds.add(field.id);
+          else this.appliedFieldIds.delete(field.id);
+          focusTarget = field.host ?? field.el;
+          fieldTarget = field;
+        }
       }
     });
 
@@ -2485,10 +2648,21 @@ export class DomEditorController {
     if (rec) this.appliedFieldIds.add(field.id);
     else this.appliedFieldIds.delete(field.id);
 
+    const attachedEditId = this.attachedEditIdByField.get(field.id);
+    const supersededKeys =
+      attachedEditId && attachedEditId !== field.id
+        ? [editStorageKey(this.page, attachedEditId)]
+        : undefined;
+    if (supersededKeys) {
+      this.attachedEditIdByField.delete(field.id);
+      this.attachedFieldByEditKey.delete(supersededKeys[0]);
+    }
+
     this.store.recordEdit({
       page: this.page,
       id: field.id,
       record: rec,
+      supersededKeys,
       beforeCaret,
       afterCaret,
       reveal: this.captureRevealState(field.el),
@@ -3172,6 +3346,9 @@ export class DomEditorController {
           if (field.trailingNbsp) {
             const val = fieldDomToText(field.el, field.breakMode, field.original.includes("\u00a0"));
             textToFieldDom(field.el, val, { trailingNbsp: field.trailingNbsp });
+          }
+          if (field.original === "" && field.emptyRestoreOpts && this.serializeFieldValue(field) === "" && !this.store.getEdit(this.page, field.id)) {
+            this.withApplying(() => this.deactivateEmptyField(field));
           }
           void this.store.flushNow();
           return;

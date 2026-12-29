@@ -1,4 +1,5 @@
 export function ownerReason(detail = '') {
+  if (/Ask Claude to put this text back|surroundings changed/i.test(detail)) return 'Ask Claude to put this text back.';
   if (/multiple|ambiguous|Matched [2-9]|[2-9] exact matches/i.test(detail)) return "This sentence appears twice on the site, so I can't tell which one to change.";
   if (/syntactic|template literal|syntax error/i.test(detail)) return 'This text is put together by code. Leave a comment on it and Claude can change it.';
   if (/overlap/i.test(detail)) return 'These changes cover some of the same text. Leave a comment so Claude can combine them.';

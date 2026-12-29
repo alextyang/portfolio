@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { executable, managedExecutable, waitForManaged } from './runtime.mjs';
-import { git, ancestor, cleanDraft, syncDraft, designList, recoverMerge, commitSelected } from './draft.mjs';
+import { git, ancestor, ancestorState, cleanDraft, syncDraft, designList, recoverMerge, commitSelected } from './draft.mjs';
 import { editorPageName } from '../../components/edit/pageName.mjs';
 export function recordLabel(e) {
   const phrase = /^home:phrase:(\d+)$/.exec(e.id || '');
@@ -175,7 +175,7 @@ function pageTitles(root, sourceCache, snapshot) {
   visit(source); return titles;
 }
 
-export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, requestUpdate, env = process.env, wakeOptions = {}, typecheck, onParse, publishTimeoutMs = 600000, deployPollMs = 10000 }) {
+export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, reconcileEdits, requestUpdate, env = process.env, wakeOptions = {}, typecheck, onParse, checkAncestor = ancestorState, publishTimeoutMs = 600000, deployPollMs = 10000 }) {
   const commentsPath = path.join(dataDir, 'comments.json'), historyPath = path.join(dataDir, 'comments-history.jsonl');
   const publishPath = path.join(dataDir, 'publish.json');
   const wake = new WakeQueue({ file: path.join(dataDir, 'wake.json'), command: env.EDIT_WAKE_CMD, ...wakeOptions });
@@ -187,10 +187,55 @@ export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, r
   const needsRecovery = busy;
   const sourceCache = new SourceCache({ onParse });
   const editChecks = new Map();
+  const ancestorCache = new Map();
+  let reconcilePromise = null;
   let pendingMemo;
   let recoveryTimer;
   let waitingForFetch = false;
   function persist() { atomic(publishPath, pub); }
+  async function servedContains(sha, servedCommit) {
+    if (!sha || !servedCommit || servedCommit === 'building' || servedCommit === 'local') return false;
+    if (servedCommit === sha) return true;
+    const cacheKey = `${servedCommit}::${sha}`;
+    if (ancestorCache.has(cacheKey)) return ancestorCache.get(cacheKey);
+    const state = await checkAncestor(draftDir || appDir, sha, servedCommit);
+    if (state === null) return false;
+    ancestorCache.set(cacheKey, state);
+    return state;
+  }
+  async function reconcilePublished(servedCommit = getMeta().commit) {
+    if (!reconcileEdits || !servedCommit || servedCommit === 'building' || servedCommit === 'local') return [];
+    const run = async () => {
+      let edits;
+      try { edits = readEdits(); } catch { return []; }
+      const dropped = [];
+      for (const [key, published] of Object.entries(pub.published || {})) {
+        const existing = edits[key];
+        if (!existing || existing.deleted || existing.updatedAt !== published?.updatedAt) continue;
+        if (await servedContains(published.sha, servedCommit)) {
+          dropped.push({ key, updatedAt: existing.updatedAt });
+        }
+      }
+      return dropped.length ? reconcileEdits(dropped, servedCommit) : [];
+    };
+    const next = (reconcilePromise || Promise.resolve()).then(run, run);
+    reconcilePromise = next.catch(() => []);
+    return next;
+  }
+  async function deployingSources(servedCommit = getMeta().commit) {
+    let edits;
+    try { edits = readEdits(); } catch { return {}; }
+    const out = {};
+    for (const [key, published] of Object.entries(pub.published || {})) {
+      const existing = edits[key];
+      if (!existing || existing.deleted || !published?.sources?.length) continue;
+      if (existing.updatedAt <= published.updatedAt) continue;
+      if (!(await servedContains(published.sha, servedCommit))) {
+        out[key] = published.sources;
+      }
+    }
+    return out;
+  }
   function normalizeEdits(body) {
     const edits = [...(Array.isArray(body?.edits) ? body.edits : [])];
     for (const deletion of body?.deletes || []) {
@@ -203,10 +248,13 @@ export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, r
       delete e.restoration;
       if (!e.deleted) delete e.reason;
       const published = pub.published[`${e.page}::${e.id}`];
-      if (published?.value === '' && published.restoration) e.restoration = published.restoration;
-      if (published && e.updatedAt > published.updatedAt && published.sources?.includes(e.original)) {
-        if (e.deleted && e.reason !== 'applied-upstream') return { ...e, original: published.value, value: e.original, deleted: undefined };
-        if (!e.deleted) return { ...e, original: published.value };
+      if (published?.value === '' && published.restoration && e.reason !== 'dismissed') e.restoration = published.restoration;
+      if (published && e.updatedAt > published.updatedAt && e.original !== published.value && published.sources?.includes(e.original)) {
+        if (e.deleted && e.reason !== 'applied-upstream' && e.reason !== 'dismissed') return { ...e, original: published.value, value: e.original, deleted: undefined };
+        if (!e.deleted) {
+          if (e.value === published.value) return { ...e, original: published.value, value: published.value, deleted: true, reason: 'applied-upstream' };
+          return { ...e, original: published.value };
+        }
       }
       return e;
     }) };
@@ -228,6 +276,13 @@ export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, r
     atomic(commentsPath, next);
     comments = next;
   }
+  function withTrustedRestoration(key, edit) {
+    const published = pub.published[key];
+    const clean = { ...edit };
+    delete clean.restoration;
+    if (published?.value === '' && published.restoration) clean.restoration = published.restoration;
+    return clean;
+  }
   function readEdits() { return getEdits(); }
   async function pending({ cache = false } = {}) {
     const edits = readEdits(), root = draftDir || appDir;
@@ -238,7 +293,8 @@ export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, r
     if (cache && pendingMemo?.signature === signature) return pendingMemo.value;
     const titles = pageTitles(root, sourceCache, snapshot);
     const entries = Object.entries(edits).filter(([k, e]) => !e.deleted && e.value !== e.original && pub.published[k]?.updatedAt !== e.updatedAt);
-    const text = entries.map(([key, e]) => {
+    const text = entries.map(([key, rawEdit]) => {
+      const e = withTrustedRestoration(key, rawEdit);
       const checkKey = JSON.stringify([snapshot.fingerprint, { ...e, updatedAt: undefined }]);
       let checked = editChecks.get(key);
       if (checked?.key !== checkKey) {
@@ -294,7 +350,8 @@ export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, r
       pub.published[key] = { updatedAt: edit.updatedAt, sha: pub.state.sha, sources: [...new Set([...(pub.published[key]?.sources || []), edit.original])], value: edit.value, restoration: pub.restorations?.[key] };
       const current = readEdits()[key];
       if (current && current.updatedAt > edit.updatedAt && current.original === edit.original) {
-        setEdits({ edits: [current.deleted && current.reason !== 'applied-upstream'
+        if (current.deleted && (current.reason === 'applied-upstream' || current.reason === 'dismissed')) continue;
+        setEdits({ edits: [current.deleted
           ? { ...current, original: edit.value, value: current.original, deleted: undefined }
           : { ...current, original: edit.value }] });
       }
@@ -337,7 +394,10 @@ export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, r
       }
       if (await git(draftDir, 'rev-parse', 'HEAD') !== target) fail('changed', 409);
       pub.beforeSha = target; persist();
-      const file = path.join(dataDir, 'publish-edits.json'); atomic(file, { version: 1, edits: pub.selected });
+      const trustedSelected = Object.fromEntries(
+        Object.entries(pub.selected).map(([key, edit]) => [key, withTrustedRestoration(key, edit)]),
+      );
+      const file = path.join(dataDir, 'publish-edits.json'); atomic(file, { version: 1, edits: trustedSelected });
       const preview = applyEdits({ editsPath: file, rootDir: draftDir, keys: Object.keys(pub.selected), check: true });
       pub.changes = preview.changes;
       pub.restorations = Object.fromEntries(preview.applied.filter(item => item.restoration).map(item => [`${item.edit.page}::${item.edit.id}`, item.restoration])); persist();
@@ -406,14 +466,15 @@ export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, r
     } catch (e) { if (!fetched && draftDir && draftBranch) awaitFetch(e); else await failed(e); } finally { busy = waitingForFetch; }
   }
   // Start recovery only after the caller has installed the update callback.
-  const recovery = new Promise(r => setTimeout(r, 0)).then(async () => { if (draftDir && draftBranch) { try { await recoverMerge({ dir: draftDir, branch: draftBranch, wake, journalPath: path.join(dataDir, 'draft-merge.json') }); } catch { /* Only the recorded merge may be recovered. Normal update paths keep refusing other merges. */ } } if (needsRecovery) await recover(); });
+  const recovery = new Promise(r => setTimeout(r, 0)).then(async () => { if (draftDir && draftBranch) { try { await recoverMerge({ dir: draftDir, branch: draftBranch, wake, journalPath: path.join(dataDir, 'draft-merge.json') }); } catch { /* Only the recorded merge may be recovered. Normal update paths keep refusing other merges. */ } } if (needsRecovery) await recover(); await reconcilePublished(); });
   async function route(req, url, body) {
     const p = url.pathname, method = req.method;
     if (p === '/__edit/state' && method === 'GET') {
+      await reconcilePublished();
       const edits = readEdits(), list = await pending({ cache: true });
       return { commit: getMeta().commit, updating: getMeta().updating, editsRev: Number.parseInt(crypto.createHash('sha256').update(JSON.stringify(edits)).digest('hex').slice(0, 12), 16), commentsRev: comments?.rev || 0, pendingCount: list.text.length + list.design.length, openComments: Object.values(comments?.comments || {}).filter(c => c.status !== 'resolved').length, publish: pub.state, updateError: getMeta().updateError || null, updateDetail: getMeta().updateDetail || undefined };
     }
-    if (p === '/__edit/pending' && method === 'GET') return pending();
+    if (p === '/__edit/pending' && method === 'GET') { await reconcilePublished(); return pending(); }
     if (p === '/__edit/update' && method === 'POST') { if (busy && pub.state.phase !== 'deploying') fail('Publishing is running; wait before checking for an update', 409); void requestUpdate(); return { ok: true }; }
     if (p === '/__edit/discard' && method === 'POST') {
       const e = readEdits()[body.key];
@@ -491,5 +552,5 @@ export function createWorkflow({ dataDir, appDir, getMeta, getEdits, setEdits, r
     if (action === 'messages') wake.add('comment', [c.id], 'An owner replied to a comment');
     return { ok: true, comment: c };
   }
-  return { route, pending, normalizeEdits, wake, recovery, busy: () => busy, publishPhase: () => pub.state.phase, health: () => ({ commentsOk: Boolean(comments), commentsError: commentsError || null, wakeError: wake.s.error || null }), close: () => { clearTimeout(recoveryTimer); wake.close(); } };
+  return { route, pending, normalizeEdits, reconcilePublished, deployingSources, wake, recovery, busy: () => busy, publishPhase: () => pub.state.phase, health: () => ({ commentsOk: Boolean(comments), commentsError: commentsError || null, wakeError: wake.s.error || null }), close: () => { clearTimeout(recoveryTimer); wake.close(); } };
 }

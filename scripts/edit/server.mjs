@@ -250,6 +250,7 @@ export function mergeStoreEdits(currentEdits, body, { activeCommit, now = Date.n
         ...existing,
         value: existing.original ?? existing.value,
         deleted: true,
+        ...(typeof item === "object" && item?.reason !== undefined ? { reason: item.reason } : {}),
         commit: activeCommit,
         updatedAt: delTs,
       };
@@ -373,6 +374,24 @@ export function createEditApiHandler({
     return false;
   }
 
+  function reconcileEdits(dropped, activeCommit = getMeta().commit) {
+    if (!Array.isArray(dropped) || dropped.length === 0 || !ensureStoreReady()) return [];
+    const { nextEdits, historyLines, droppedKeys } = applyReportToStore(
+      storeState.store.edits,
+      { dropped },
+      { activeCommit },
+    );
+    if (historyLines.length > 0) {
+      saveFn(editsPath, { version: 1, edits: nextEdits });
+      appendHistoryFn(historyPath, historyLines);
+      storeState.store = { version: 1, edits: nextEdits };
+      for (const key of droppedKeys) {
+        console.log(`[edit-server] Tombstoned upstream-applied edit: ${key}`);
+      }
+    }
+    return droppedKeys;
+  }
+
   const workflow = createWorkflow({
     dataDir: path.dirname(editsPath), editsPath, appDir: process.cwd(), getMeta,
     getEdits: () => { if (!ensureStoreReady()) throw Object.assign(new Error(`edits.json unreadable: ${storeState.error}`), { statusCode: 503 }); return storeState.store.edits; },
@@ -381,6 +400,7 @@ export function createEditApiHandler({
       const { nextEdits, historyLines } = mergeStoreEdits(storeState.store.edits, workflow.normalizeEdits(body), { activeCommit: getMeta().commit });
       if (historyLines.length) { saveFn(editsPath, { version: 1, edits: nextEdits }); appendHistoryFn(historyPath, historyLines); storeState.store = { version: 1, edits: nextEdits }; }
     },
+    reconcileEdits,
     requestUpdate: async () => {}, env: {}, ...workflowOptions,
   });
   const handler = async function handleEditApi(req, res, reqUrl) {
@@ -407,11 +427,20 @@ export function createEditApiHandler({
         sendJson(res, 503, { ok: false, error: `edits.json unreadable or invalid: ${storeState.error}` });
         return;
       }
+      await workflow.reconcilePublished(meta.commit);
       const pageFilter = reqUrl.searchParams.get("page");
       const edits = pageFilter
         ? Object.fromEntries(Object.entries(storeState.store.edits).filter(([k]) => k.startsWith(`${pageFilter}::`)))
         : storeState.store.edits;
-      sendJson(res, 200, { commit: meta.commit, edits });
+      const deployingSources = await workflow.deployingSources(meta.commit);
+      const filteredSources = pageFilter
+        ? Object.fromEntries(Object.entries(deployingSources).filter(([k]) => k.startsWith(`${pageFilter}::`)))
+        : deployingSources;
+      sendJson(res, 200, {
+        commit: meta.commit,
+        edits,
+        ...(Object.keys(filteredSources).length > 0 ? { deployingSources: filteredSources } : {}),
+      });
       return;
     }
 
@@ -425,6 +454,7 @@ export function createEditApiHandler({
         return;
       }
       try {
+        await workflow.reconcilePublished(meta.commit);
         const body = await readJsonBody(req);
         const { nextEdits, historyLines } = mergeStoreEdits(storeState.store.edits, workflow.normalizeEdits(body), {
           activeCommit: meta.commit,
@@ -434,7 +464,13 @@ export function createEditApiHandler({
           appendHistoryFn(historyPath, historyLines);
           storeState.store = { version: 1, edits: nextEdits };
         }
-        sendJson(res, 200, { ok: true, commit: meta.commit, edits: storeState.store.edits });
+        const deployingSources = await workflow.deployingSources(meta.commit);
+        sendJson(res, 200, {
+          ok: true,
+          commit: meta.commit,
+          edits: storeState.store.edits,
+          ...(Object.keys(deployingSources).length > 0 ? { deployingSources } : {}),
+        });
       } catch (err) {
         const fields = ownerError(err); sendJson(res, err.statusCode || 500, { ok: false, error: fields.message, ...fields });
       }
@@ -664,6 +700,7 @@ async function main() {
       stopChild(nextChild);
       throw err;
     }
+    await workflow?.reconcilePublished(commit);
     const prevChild = activeChild;
     activeChild = nextChild;
     activePort = nextPort;
@@ -792,6 +829,9 @@ async function main() {
     workflowOptions: { appDir: opts.appDir, env: process.env, requestUpdate: () => { if (updating) { updateRequested = true; return; } return maybeAutoUpdate({ force: true }); } },
   });
   workflow = handleEditApi.workflow;
+  if (activeCommit) {
+    await workflow.reconcilePublished(activeCommit);
+  }
 
   const server = http.createServer(async (req, res) => {
     lastActivityAt = Date.now();

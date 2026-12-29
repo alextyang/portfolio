@@ -96,10 +96,10 @@ Agent-only HTTP additions (same Origin checks as all other writes):
 - `state` includes optional `updateError` so the CLI can distinguish an unchanged
   successful build from an update refusal or build failure.
 
-Paragraphs emptied to `value: ""` remain ordinary pending changes. Publishing may
-remove a whole JSX paragraph; a trusted restoration record in `publish.json`
+Paragraphs and fields emptied to `value: ""` remain ordinary pending changes. Publishing may
+remove a whole JSX paragraph or blank a string/JSX field in place; a trusted restoration record in `publish.json`
 preserves its source and surroundings for a later undo. A changed surrounding
-context refuses the restoration rather than guessing. Published paragraph splits
+context or missing restoration record refuses the restoration rather than guessing. Published paragraph splits
 and line breaks remain one block for agent replies and subsequent edits.
 Reconciliation reports carry `reason: "applied-upstream"`; owner undo and fresh
 typing clear it, so a reversal remains a new pending change.
@@ -158,9 +158,11 @@ Update failures expose `updateError` and optional `updateDetail` in `state`.
 published key/revision/SHA markers. Restart recovery checks Git to resume deployment
 following a push, or restores an interrupted pre-push text transaction. Published
 revisions leave the pending list immediately while remaining in the edits overlay
-until normal `applied-upstream` reconciliation sees the new build. Later typing is
+until the served build contains the published commit, at which point the server
+clears matching revisions as `applied-upstream` (including blank values and hashed
+ids) before pages read them. Later typing is
 its own pending revision and is rebased on the published text, including typing
-from a browser still showing the previous build. An owner undo from that old build becomes a pending reversal of the published text rather than disappearing as a tombstone. Automatic reconciliation remains a deletion: `/__edit/report` tags it on the server; any automatic deletion sent through `/__edit/edits` must carry `reason: "applied-upstream"`. Owner undo/delete writes must omit or clear that reason. Pending text is ordered by page
+from a browser still showing the previous build. An owner undo from that old build becomes a pending reversal of the published text rather than disappearing as a tombstone, while dismissing an unplaced edit carries `reason: "dismissed"` so it stays deleted and never creates a reversal. Automatic reconciliation remains a deletion: `/__edit/report` tags it on the server; any automatic deletion sent through `/__edit/edits` must carry `reason: "applied-upstream"`. Owner undo/delete writes must omit or clear that reason. Pending text is ordered by page
 and position, labelled by its nearest case-study heading or text kind, and checked
 by a dry run; records whose value already equals source are omitted. Source parsing is shared by checkout contents; a saved edit only recomputes its own dry run. The last successfully installed lockfile hash is stored per checkout in the data folder, and changes only after a successful `npm ci`. Owners may resolve a comment from any state, including a stalled `working` state; deleting still requires an unclaimed open comment.
 

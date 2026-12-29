@@ -2,6 +2,7 @@
 // Zero React or browser-global dependencies so every rule is unit-tested directly in Node.
 
 import type { Comment, EditorState, Message, PendingText, PublishPhase, PublishState } from "./api";
+import type { EditRecord } from "./markdown";
 
 export const OUTBOX_ITEM_PREFIX = "portfolio-edit-comment-outbox:v2:";
 export const LEGACY_OUTBOX_KEY = "portfolio-edit-comment-outbox:v1";
@@ -303,4 +304,184 @@ export const LIVE_NOTICE_MS = 10 * 60 * 1000;
 export function shouldShowLiveNotice(publish: PublishState, pendingCount: number, now: number): boolean {
   return publish.phase === "live" && pendingCount === 0 &&
     typeof publish.finishedAt === "number" && now < publish.finishedAt + LIVE_NOTICE_MS;
+}
+
+// ---------- Page-side reconciliation & unfitted display helpers ----------
+
+function findAllOccurrencesSimple(haystack: string, needle: string): number[] {
+  if (!needle) return [];
+  const out: number[] = [];
+  let from = 0;
+  while (true) {
+    const idx = haystack.indexOf(needle, from);
+    if (idx < 0) break;
+    out.push(idx);
+    from = idx + needle.length;
+  }
+  return out;
+}
+
+// Suppress reconciliation when an open page is still running an older build than the server.
+export function shouldReconcilePage(buildCommit: string, serverCommit: string): boolean {
+  if (!buildCommit || !serverCommit) return true;
+  if (buildCommit === "local" || serverCommit === "local" || serverCommit === "building") return true;
+  return buildCommit === serverCommit;
+}
+
+export function isCaseBodyPublishedInSource(
+  rawSource: string,
+  edit: Pick<EditRecord, "start" | "end" | "original" | "value">,
+): boolean {
+  if (typeof edit.start !== "number" || typeof edit.end !== "number") return false;
+  const sliceAtOwn = rawSource.slice(edit.start, edit.end);
+  if (edit.value.length === 0) {
+    if (sliceAtOwn === "") return true;
+    if (findAllOccurrencesSimple(rawSource, edit.original).length > 0) return false;
+    const beforeOk = edit.start === 0 || rawSource[edit.start - 1] === "\n";
+    const afterOk = edit.start >= rawSource.length || rawSource[edit.start] === "\n";
+    return beforeOk && afterOk;
+  }
+  return (
+    sliceAtOwn === edit.value ||
+    rawSource.startsWith(edit.value, edit.start) ||
+    (findAllOccurrencesSimple(rawSource, edit.original).length === 0 &&
+      findAllOccurrencesSimple(rawSource, edit.value).length === 1)
+  );
+}
+
+export interface FieldCandidate {
+  id: string;
+  original: string;
+  kind: "caption" | "text";
+  source: string;
+  captionSlot?: "desktop" | "mobile";
+}
+
+export type FieldEditResolution =
+  | { status: "published" }
+  | { status: "attach"; fieldId: string }
+  | { status: "attach-sequence"; fieldId: string }
+  | { status: "attach-empty"; fieldId: string }
+  | { status: "restoration-pending" }
+  | { status: "deferred" }
+  | { status: "unfitted" };
+
+export function resolveFieldEdit(params: {
+  edit: EditRecord;
+  fields: ReadonlyMap<string, FieldCandidate>;
+  emptyFieldIds: ReadonlySet<string>;
+  claimedFieldIds?: ReadonlySet<string>;
+  deployingSources?: readonly string[];
+  rawSource?: string;
+  findBlockSequence?: (value: string, preferred?: FieldCandidate) => FieldCandidate | null | "ambiguous";
+}): FieldEditResolution {
+  const { edit, fields, emptyFieldIds, claimedFieldIds, deployingSources, rawSource, findBlockSequence } = params;
+  const direct = fields.get(edit.id);
+
+  if (direct && direct.original === edit.value) return { status: "published" };
+  if (direct && edit.value.includes("\n\n") && findBlockSequence?.(edit.value, direct)) return { status: "published" };
+  if (direct && direct.original === edit.original) return { status: "attach", fieldId: direct.id };
+  if (direct && edit.original.includes("\n\n")) {
+    const seq = findBlockSequence?.(edit.original, direct);
+    if (seq && seq !== "ambiguous") return { status: "attach-sequence", fieldId: seq.id };
+  }
+  if (direct && deployingSources?.includes(direct.original)) return { status: "attach", fieldId: direct.id };
+
+  if (edit.value === "" && !direct) {
+    if (emptyFieldIds.has(edit.id)) return { status: "published" };
+    if (
+      edit.kind === "caption" &&
+      rawSource &&
+      typeof edit.start === "number" &&
+      findAllOccurrencesSimple(rawSource, edit.original).length === 0 &&
+      /^[ \t]*[|)]/.test(rawSource.slice(edit.start))
+    ) {
+      return { status: "published" };
+    }
+  }
+
+  if (edit.original === "" && edit.value.length > 0 && !direct) {
+    if (emptyFieldIds.has(edit.id)) return { status: "attach-empty", fieldId: edit.id };
+    if (edit.restoration) return { status: "restoration-pending" };
+  }
+
+  const candidates = Array.from(fields.values()).filter(
+    (f) =>
+      (!claimedFieldIds || !claimedFieldIds.has(f.id)) &&
+      f.kind === edit.kind &&
+      (!edit.captionSlot || !f.captionSlot || f.captionSlot === edit.captionSlot),
+  );
+
+  const origMatches = candidates.filter((f) => f.original === edit.original);
+  if (origMatches.length === 1) return { status: "attach", fieldId: origMatches[0].id };
+  if (origMatches.length > 1) return { status: "unfitted" };
+
+  if (edit.original.includes("\n\n") && findBlockSequence) {
+    const seq = findBlockSequence(edit.original);
+    if (seq && seq !== "ambiguous" && (!claimedFieldIds || !claimedFieldIds.has(seq.id))) {
+      return { status: "attach-sequence", fieldId: seq.id };
+    }
+    if (seq === "ambiguous") return { status: "unfitted" };
+  }
+
+  if (deployingSources && deployingSources.length > 0) {
+    const depMatches = candidates.filter((f) => deployingSources.includes(f.original));
+    if (depMatches.length === 1) return { status: "attach", fieldId: depMatches[0].id };
+  }
+
+  if (edit.value.length > 0) {
+    const valMatches = Array.from(fields.values()).filter((f) => f.original === edit.value);
+    if (valMatches.length === 1 || (edit.value.includes("\n\n") && findBlockSequence?.(edit.value))) {
+      return { status: "published" };
+    }
+  }
+
+  const deferred =
+    edit.id.startsWith("caption:") ||
+    edit.id.startsWith("footer:printer-note:") ||
+    edit.source.startsWith("figure:caption:") ||
+    edit.source.startsWith("segmented:");
+  return deferred ? { status: "deferred" } : { status: "unfitted" };
+}
+
+export function formatUnfittedPage(page: string): string {
+  if (page === "/" || page === "/portfolio") return "Home";
+  if (page.startsWith("/case/")) {
+    const slug = page.slice("/case/".length);
+    return slug.charAt(0).toUpperCase() + slug.slice(1);
+  }
+  return page;
+}
+
+export function formatUnfittedLabel(rec: Pick<EditRecord, "id" | "label" | "kind" | "source">): string {
+  if (rec.label && rec.label.trim()) return rec.label.trim().slice(0, 120);
+  const phrase = /^home:phrase:(\d+)$/.exec(rec.id || "");
+  if (phrase) return `Intro line ${Number(phrase[1]) + 1}`;
+  const poster = /^poster:.*-caption:(sub|title)$/.exec(rec.id || "");
+  if (poster) return `Poster ${poster[1] === "sub" ? "subtitle" : "title"}`;
+  if (rec.kind === "caption") return "Caption";
+  if (rec.kind === "case-body") return "Body text";
+  if (rec.kind === "abbr-title") return "Abbreviation title";
+  if (/:h[1-6]$/.test(rec.source || "")) return "Heading";
+  return "Text";
+}
+
+export function formatUnfittedEdit(
+  rec: Pick<EditRecord, "page" | "id" | "label" | "kind" | "source" | "original" | "value">,
+): {
+  page: string;
+  label: string;
+  before: string;
+  after: string;
+  beforeEmpty: boolean;
+  afterEmpty: boolean;
+} {
+  return {
+    page: formatUnfittedPage(rec.page),
+    label: formatUnfittedLabel(rec),
+    before: rec.original.length > 0 ? rec.original : "(empty)",
+    after: rec.value.length > 0 ? rec.value : "(empty)",
+    beforeEmpty: rec.original.length === 0,
+    afterEmpty: rec.value.length === 0,
+  };
 }

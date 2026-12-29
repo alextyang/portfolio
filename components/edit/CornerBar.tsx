@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Comment, CommentStatus, PublishState } from "./api";
 import type { EditRecord } from "./markdown";
 import type { SaveStatus } from "./store";
-import { LIVE_NOTICE_MS, shouldShowLiveNotice } from "./stateHelpers";
+import { formatUnfittedEdit, LIVE_NOTICE_MS, shouldShowLiveNotice } from "./stateHelpers";
 
 function UndoIcon() {
   return (
@@ -138,13 +138,25 @@ export function CornerBar({
     <>
       {showUnfitted ? (
         <div ref={popoverRef} className="edit-unfitted-popover" data-edit-ui="unfitted-popover" role="dialog" aria-label="Edits that no longer fit">
+          <div className="edit-unfitted-header">
+            {unfitted.length === 1
+              ? "This saved edit could not be placed after the page changed."
+              : "These saved edits could not be placed after the page changed."}
+          </div>
           {unfitted.map((rec) => {
             const key = `${rec.page}::${rec.id}`;
+            const info = formatUnfittedEdit(rec);
             return (
               <div key={key} className="edit-unfitted-item">
-                <div className="edit-unfitted-meta">{rec.page}</div>
-                <div className="edit-unfitted-text edit-unfitted-orig">{rec.original}</div>
-                <div className="edit-unfitted-text">{rec.value}</div>
+                <div className="edit-unfitted-meta">{info.page} · {info.label}</div>
+                <div className="edit-unfitted-row">
+                  <span className="edit-unfitted-k">Before</span>
+                  <span className={`edit-unfitted-text edit-unfitted-orig${info.beforeEmpty ? " is-empty" : ""}`}>{info.before}</span>
+                </div>
+                <div className="edit-unfitted-row">
+                  <span className="edit-unfitted-k">After</span>
+                  <span className={`edit-unfitted-text${info.afterEmpty ? " is-empty" : ""}`}>{info.after}</span>
+                </div>
                 <div className="edit-unfitted-actions">
                   <button
                     type="button"

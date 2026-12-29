@@ -696,17 +696,32 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
     const planned = [];
     for (const edit of slugEdits) {
       const slice = tpl.runtime.slice(edit.start, edit.end);
-      if (slice === edit.value || (edit.value.length > 0 && tpl.runtime.startsWith(edit.value, edit.start))) {
+      const blankAlreadyApplied =
+        edit.value === "" &&
+        edit.kind === "case-body" &&
+        findAllOccurrences(tpl.runtime, edit.original).length === 0 &&
+        (edit.start === 0 || tpl.runtime[edit.start - 1] === "\n") &&
+        (edit.start >= tpl.runtime.length || tpl.runtime[edit.start] === "\n");
+      if (slice === edit.value || blankAlreadyApplied || (edit.value.length > 0 && tpl.runtime.startsWith(edit.value, edit.start))) {
         alreadyApplied.push({ edit, file: relFile });
         continue;
       }
       let start = edit.start;
       let end = edit.end;
-      if (edit.original === "" && edit.restoration?.runtimePrefix !== undefined && edit.value === edit.restoration.originalValue) {
+      if (edit.original === "") {
+        if (edit.restoration?.runtimePrefix === undefined || edit.value !== edit.restoration.originalValue) {
+          unsure.push({ edit, reason: "Ask Claude to put this text back." });
+          continue;
+        }
         const r = edit.restoration, needle = r.runtimePrefix + r.runtimeSuffix;
         const at = needle ? tpl.runtime.indexOf(needle) : -1;
         if (at < 0 || tpl.runtime.indexOf(needle, at + 1) >= 0) {
-          unsure.push({ edit, reason: "The paragraph's surroundings changed. Ask Claude to restore it." });
+          const alreadyNeedle = r.runtimePrefix + r.originalValue + r.runtimeSuffix;
+          if (alreadyNeedle && tpl.runtime.includes(alreadyNeedle)) {
+            alreadyApplied.push({ edit, file: relFile });
+            continue;
+          }
+          unsure.push({ edit, reason: "The paragraph's surroundings changed. Ask Claude to put this text back." });
           continue;
         }
         start = at + r.runtimePrefix.length;
@@ -777,15 +792,23 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
     }
 
     changes.push({ file: relFile, before: fileSource, after: nextSource });
+    let nextRuntime = tpl.runtime;
+    for (let i = nonOverlapping.length - 1; i >= 0; i--) {
+      const item = nonOverlapping[i];
+      nextRuntime = nextRuntime.slice(0, item.start) + item.edit.value + nextRuntime.slice(item.end);
+    }
+    let runtimeShift = 0;
     for (const item of nonOverlapping) {
+      const finalStart = item.start + runtimeShift;
       applied.push({
         edit: item.edit,
         file: relFile,
         detail: `case-study markdown ${item.start}:${item.end}`,
         ...(item.edit.value === "" ? { restoration: { originalValue: item.edit.original,
-          runtimePrefix: tpl.runtime.slice(Math.max(0, item.start - 100), item.start),
-          runtimeSuffix: tpl.runtime.slice(item.end, item.end + 100) } } : {}),
+          runtimePrefix: nextRuntime.slice(Math.max(0, finalStart - 100), finalStart),
+          runtimeSuffix: nextRuntime.slice(finalStart, finalStart + 100) } } : {}),
       });
+      runtimeShift += item.edit.value.length - (item.end - item.start);
     }
   }
 
@@ -798,25 +821,76 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
     const fileSlots = new Map(candidateFiles.map((f) => [f, slotsFor(f, originalContents.get(f))]));
     const appliedByFile = new Map();
 
+    const encodeForRestoredContext = (value, r) => {
+      if (r.context === "double-string") return escapeJsString(value, '"');
+      if (r.context === "single-string") return escapeJsString(value, "'");
+      if (r.context === "template-string") return escapeForTemplateLiteral(value);
+      if (r.context === "jsx-attr") return encodeJsxAttr(value, r.quote || '"');
+      if (r.context === "jsx-text") return encodeJsxTextWithBreaks(value, r.removed || "");
+      return null;
+    };
+
+    const restorationPlanByFile = new Map();
+    const regularGenericEdits = [];
     for (const edit of genericEdits) {
-      if (edit.original === "" && edit.restoration && edit.value === edit.restoration.originalValue) {
-        const r = edit.restoration;
-        const filePath = path.resolve(rootDir, r.file);
-        const current = fileContents.get(filePath);
-        const needle = r.prefix + r.suffix;
-        const at = current === undefined ? -1 : current.indexOf(needle);
-        if (!needle || at < 0 || current.indexOf(needle, at + 1) >= 0) {
-          unsure.push({ edit, reason: "The paragraph's surroundings changed. Ask Claude to restore it." });
-          continue;
-        }
-        const pos = at + r.prefix.length;
-        fileContents.set(filePath, current.slice(0, pos) + r.removed + current.slice(pos));
-        fileSlots.set(filePath, slotsFor(filePath, fileContents.get(filePath)));
-        const entries = appliedByFile.get(filePath) || [];
-        entries.push({ edit, file: r.file, detail: "jsx-restore", position: pos });
-        appliedByFile.set(filePath, entries);
+      if (edit.original !== "") {
+        regularGenericEdits.push(edit);
         continue;
       }
+      if (!edit.restoration) {
+        unsure.push({ edit, reason: "Ask Claude to put this text back." });
+        continue;
+      }
+      const r = edit.restoration;
+      const restoredContent =
+        edit.value === r.originalValue
+          ? r.removed
+          : r.context
+            ? encodeForRestoredContext(edit.value, r)
+            : null;
+      if (typeof restoredContent !== "string") {
+        unsure.push({ edit, reason: "Ask Claude to put this text back." });
+        continue;
+      }
+      const filePath = path.resolve(rootDir, r.file);
+      const origText = originalContents.get(filePath);
+      const needle = r.prefix + r.suffix;
+      const at = origText === undefined ? -1 : origText.indexOf(needle);
+      if (!needle || at < 0 || origText.indexOf(needle, at + 1) >= 0) {
+        const alreadyNeedle = r.prefix + restoredContent + r.suffix;
+        if (origText !== undefined && alreadyNeedle && origText.includes(alreadyNeedle)) {
+          alreadyApplied.push({ edit, file: r.file });
+          continue;
+        }
+        unsure.push({ edit, reason: "The text's surroundings changed. Ask Claude to put this text back." });
+        continue;
+      }
+      const pos = at + r.prefix.length;
+      const list = restorationPlanByFile.get(filePath) || [];
+      list.push({ edit, r, restoredContent, pos });
+      restorationPlanByFile.set(filePath, list);
+    }
+
+    for (const [filePath, items] of restorationPlanByFile.entries()) {
+      items.sort((a, b) => b.pos - a.pos);
+      let current = fileContents.get(filePath);
+      const entries = appliedByFile.get(filePath) || [];
+      let prevPos = -1;
+      for (const item of items) {
+        if (item.pos === prevPos) {
+          unsure.push({ edit: item.edit, reason: "Overlaps with another restoration in the same file" });
+          continue;
+        }
+        prevPos = item.pos;
+        current = current.slice(0, item.pos) + item.restoredContent + current.slice(item.pos);
+        entries.push({ edit: item.edit, file: item.r.file, detail: item.r.context ? `${item.r.context}-restore` : "jsx-restore", position: item.pos });
+      }
+      fileContents.set(filePath, current);
+      fileSlots.set(filePath, slotsFor(filePath, current));
+      if (entries.length) appliedByFile.set(filePath, entries);
+    }
+
+    for (const edit of regularGenericEdits) {
       let exactHits = [];
       if (edit.original.includes("\n\n")) {
         for (const [filePath, src] of fileContents) {
@@ -835,9 +909,16 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
       }
 
       const propertyCandidates = [...exactHits];
-      for (const [filePath, slots] of fileSlots) {
-        for (const slot of slots) {
-          if (slot.decoded === edit.value) propertyCandidates.push({ filePath, slot, mode: "exact" });
+      const exactAllInCases = exactHits.every((h) => h.filePath.endsWith(`${path.sep}content${path.sep}cases.tsx`));
+      if (exactAllInCases) {
+        for (const [filePath, slots] of fileSlots) {
+          for (const slot of slots) {
+            if (slot.decoded !== edit.value) continue;
+            if (edit.value === "" && (!filePath.endsWith(`${path.sep}content${path.sep}cases.tsx`) || !["title", "subtitle", "previewTitle", "previewSubtitle"].includes(slot.property))) {
+              continue;
+            }
+            propertyCandidates.push({ filePath, slot, mode: "exact" });
+          }
         }
       }
       const propertyHit = chooseCaseProperty(propertyCandidates, edit);
@@ -953,33 +1034,72 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
 
       let updated;
       let restoration;
+      let replaceStart;
+      let replaceEnd;
+      let replacementLen;
+      let restorationPos;
       let detail = slot.context;
       if (shouldRepeat || (slot.sequence && nextDecoded !== "")) {
         const rep = formatRepeatedJsxElement(slot, nextDecoded, currentSrc);
+        replaceStart = rep.replaceStart;
+        replaceEnd = rep.replaceEnd;
+        replacementLen = rep.replacement.length;
         updated = currentSrc.slice(0, rep.replaceStart) + rep.replacement + currentSrc.slice(rep.replaceEnd);
         detail = "jsx-repeat";
       } else if (shouldRemove) {
         const rep = formatRemovedJsxElement(slot, currentSrc);
+        replaceStart = rep.replaceStart;
+        replaceEnd = rep.replaceEnd;
+        replacementLen = rep.replacement.length;
+        restorationPos = rep.replaceStart;
         updated = currentSrc.slice(0, rep.replaceStart) + rep.replacement + currentSrc.slice(rep.replaceEnd);
         detail = "jsx-remove";
         restoration = { file: path.relative(rootDir, filePath), originalValue: edit.original,
           removed: currentSrc.slice(rep.replaceStart, rep.replaceEnd),
-          prefix: currentSrc.slice(Math.max(0, rep.replaceStart - 100), rep.replaceStart),
-          suffix: currentSrc.slice(rep.replaceEnd, rep.replaceEnd + 100) };
+          prefix: "",
+          suffix: "" };
       } else {
         const encoded = slot.encode(nextDecoded);
+        replaceStart = slot.contentStart;
+        replaceEnd = slot.contentEnd;
+        replacementLen = encoded.length;
         updated =
           currentSrc.slice(0, slot.contentStart) +
           encoded +
           currentSrc.slice(slot.contentEnd);
+        if (mode === "exact" && nextDecoded === "") {
+          restorationPos = slot.contentStart;
+          restoration = {
+            file: path.relative(rootDir, filePath),
+            originalValue: edit.original,
+            removed: currentSrc.slice(slot.contentStart, slot.contentEnd),
+            prefix: "",
+            suffix: "",
+            context: slot.context,
+            quote: slot.quote,
+          };
+        }
       }
 
       fileContents.set(filePath, updated);
       fileSlots.set(filePath, slotsFor(filePath, updated));
 
-      const rel = path.relative(rootDir, filePath);
-      const entry = { edit, file: rel, detail, position: slot.contentStart, ...(restoration ? { restoration } : {}) };
+      const delta = replacementLen - (replaceEnd - replaceStart);
       const list = appliedByFile.get(filePath) ?? [];
+      for (const prev of list) {
+        if (typeof prev._restorationPos === "number" && replaceStart < prev._restorationPos) {
+          prev._restorationPos += delta;
+        }
+      }
+
+      const rel = path.relative(rootDir, filePath);
+      const entry = {
+        edit,
+        file: rel,
+        detail,
+        position: slot.contentStart,
+        ...(restoration ? { restoration, _restorationPos: restorationPos } : {}),
+      };
       list.push(entry);
       appliedByFile.set(filePath, list);
     }
@@ -987,6 +1107,13 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
     for (const [filePath, entries] of appliedByFile.entries()) {
       const orig = originalContents.get(filePath);
       const next = fileContents.get(filePath);
+      for (const entry of entries) {
+        if (entry.restoration && typeof entry._restorationPos === "number") {
+          entry.restoration.prefix = next.slice(Math.max(0, entry._restorationPos - 100), entry._restorationPos);
+          entry.restoration.suffix = next.slice(entry._restorationPos, entry._restorationPos + 100);
+          delete entry._restorationPos;
+        }
+      }
       const validation = writeAndValidateTs(filePath, orig, next, check, sourceCache);
       if (!validation.ok) {
         const rel = path.relative(rootDir, filePath);

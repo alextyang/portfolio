@@ -4,7 +4,11 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const exec = promisify(execFile);
 export async function git(dir, ...args) { return (await exec('git', args, { cwd: dir, timeout: 30000, maxBuffer: 4 * 1024 * 1024 })).stdout.trim(); }
-export async function ancestor(dir, a, b) { try { await git(dir, 'merge-base', '--is-ancestor', a, b); return true; } catch { return false; } }
+export async function ancestorState(dir, a, b) {
+  try { await git(dir, 'merge-base', '--is-ancestor', a, b); return true; }
+  catch (err) { return err && err.code === 1 && !err.killed && !err.signal ? false : null; }
+}
+export async function ancestor(dir, a, b) { return (await ancestorState(dir, a, b)) === true; }
 function refuse(message, detail, code = 409) { throw Object.assign(new Error(message), { detail, statusCode: code }); }
 function save(file, value) { fs.writeFileSync(file + '.tmp', JSON.stringify(value)); fs.renameSync(file + '.tmp', file); }
 async function mergeHead(dir) {

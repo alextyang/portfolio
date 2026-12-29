@@ -38,7 +38,12 @@ const RETRY_DELAYS_MS = [1000, 2000, 3000, 5000];
 
 declare global {
   interface Window {
-    __EDIT_PREFETCH__?: Promise<{ commit?: string; edits?: Record<string, EditRecord>; ok?: boolean } | null>;
+    __EDIT_PREFETCH__?: Promise<{
+      commit?: string;
+      edits?: Record<string, EditRecord>;
+      deployingSources?: Record<string, string[]>;
+      ok?: boolean;
+    } | null>;
   }
 }
 
@@ -147,6 +152,7 @@ export class EditStore {
   private listeners = new Set<Listener>();
   private remoteListeners = new Set<RemoteUpdateListener>();
   private serverCommit = BUILD_COMMIT;
+  private deployingSources: Record<string, string[]> = {};
   private initialized = false;
 
   constructor(opts?: { storage?: Storage; tabId?: string }) {
@@ -205,6 +211,14 @@ export class EditStore {
     return rec && !rec.deleted ? rec : null;
   }
 
+  getRawEdit(page: string, id: string): EditRecord | null {
+    return this.edits[editStorageKey(page, id)] ?? null;
+  }
+
+  getDeployingSources(key: string): string[] {
+    return this.deployingSources[key] ?? [];
+  }
+
   getUnfittedForPage(page: string): EditRecord[] {
     page = editorPageName(page);
     return this.unfittedByPage.get(page) ?? [];
@@ -224,7 +238,7 @@ export class EditStore {
     record = { ...record, page: editorPageName(record.page) };
     const now = Date.now();
     const key = editStorageKey(record.page, record.id);
-    const tombstone: EditRecord = { ...record, deleted: true, reason: undefined, updatedAt: Math.max(now, record.updatedAt + 1) };
+    const tombstone: EditRecord = { ...record, deleted: true, reason: "dismissed", updatedAt: Math.max(now, record.updatedAt + 1) };
     this.edits[key] = tombstone;
     this.pending[key] = tombstone;
     this.persistOwnPending();
@@ -312,7 +326,12 @@ export class EditStore {
     this.initialized = true;
     this.adoptAllPendingBackups();
 
-    let serverData: { commit?: string; edits?: Record<string, EditRecord>; ok?: boolean } | null = null;
+    let serverData: {
+      commit?: string;
+      edits?: Record<string, EditRecord>;
+      deployingSources?: Record<string, string[]>;
+      ok?: boolean;
+    } | null = null;
     let loadFailed = false;
     try {
       if (typeof window !== "undefined" && window.__EDIT_PREFETCH__) {
@@ -329,6 +348,7 @@ export class EditStore {
     }
 
     if (serverData?.commit) this.serverCommit = serverData.commit;
+    this.deployingSources = serverData?.deployingSources && typeof serverData.deployingSources === "object" ? serverData.deployingSources : {};
     if (serverData?.edits && typeof serverData.edits === "object") {
       this.edits = { ...serverData.edits };
     }
@@ -401,7 +421,7 @@ export class EditStore {
         const cur = this.edits[sKey];
         if (cur && !cur.deleted) {
           superseded.push(cur);
-          const tomb: EditRecord = { ...cur, deleted: true, reason: undefined, updatedAt: Math.max(now, cur.updatedAt + 1) };
+          const tomb: EditRecord = { ...cur, deleted: true, reason: "dismissed", updatedAt: Math.max(now, cur.updatedAt + 1) };
           this.edits[sKey] = tomb;
           this.pending[sKey] = tomb;
         }
@@ -470,7 +490,7 @@ export class EditStore {
     for (const key of keysToDelete) {
       const cur = this.edits[key];
       if (cur && !cur.deleted) {
-        const tomb: EditRecord = { ...cur, deleted: true, reason: undefined, updatedAt: Math.max(now, cur.updatedAt + 1) };
+        const tomb: EditRecord = { ...cur, deleted: true, reason: "dismissed", updatedAt: Math.max(now, cur.updatedAt + 1) };
         this.edits[key] = tomb;
         this.pending[key] = tomb;
         changed = true;
@@ -483,7 +503,13 @@ export class EditStore {
     }
   }
 
-  private applyHistoryRecord(key: string, target: EditRecord | null, fallbackFrom: EditRecord | null, now: number) {
+  private applyHistoryRecord(
+    key: string,
+    target: EditRecord | null,
+    fallbackFrom: EditRecord | null,
+    now: number,
+    deleteReason?: EditRecord["reason"],
+  ) {
     const cur = this.edits[key];
     const ts = Math.max(now, (cur?.updatedAt ?? 0) + 1);
     if (target) {
@@ -491,7 +517,7 @@ export class EditStore {
       this.edits[key] = restored;
       this.pending[key] = restored;
     } else if (cur || fallbackFrom) {
-      const tomb: EditRecord = { ...(cur ?? fallbackFrom!), deleted: true, reason: undefined, updatedAt: ts };
+      const tomb: EditRecord = { ...(cur ?? fallbackFrom!), deleted: true, reason: deleteReason, updatedAt: ts };
       this.edits[key] = tomb;
       this.pending[key] = tomb;
     }
@@ -527,7 +553,7 @@ export class EditStore {
     const now = Date.now();
     if (entry.superseded) {
       for (const rec of entry.superseded) {
-        this.applyHistoryRecord(editStorageKey(rec.page, rec.id), null, rec, now);
+        this.applyHistoryRecord(editStorageKey(rec.page, rec.id), null, rec, now, "dismissed");
       }
     }
     this.applyHistoryRecord(entry.editKey, entry.after, entry.before, now);
@@ -586,10 +612,16 @@ export class EditStore {
         body: JSON.stringify({ edits: Object.values(sent) }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { ok?: boolean; commit?: string; edits?: Record<string, EditRecord> };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        commit?: string;
+        edits?: Record<string, EditRecord>;
+        deployingSources?: Record<string, string[]>;
+      };
       if (!data?.ok) throw new Error("Save rejected");
 
       if (data.commit) this.serverCommit = data.commit;
+      this.deployingSources = data.deployingSources && typeof data.deployingSources === "object" ? data.deployingSources : {};
 
       // Clear only records whose exact timestamp was confirmed by the server.
       for (const [key, rec] of Object.entries(sent)) {
@@ -674,8 +706,13 @@ export class EditStore {
         this.scheduleRetry();
         return;
       }
-      const data = (await res.json()) as { commit?: string; edits?: Record<string, EditRecord> };
+      const data = (await res.json()) as {
+        commit?: string;
+        edits?: Record<string, EditRecord>;
+        deployingSources?: Record<string, string[]>;
+      };
       if (data.commit) this.serverCommit = data.commit;
+      this.deployingSources = data.deployingSources && typeof data.deployingSources === "object" ? data.deployingSources : {};
       if (data.edits) {
         const changed = this.applyServerSnapshot(data.edits);
         if (!this.hasPending() && this.status === "retrying") this.status = "saved";
@@ -697,6 +734,21 @@ export class EditStore {
       if (!(k in this.pending)) filtered[k] = rec;
     }
     const { merged, changedKeys } = mergeEditRecords(this.edits, filtered);
+    // Accept server-normalized records (e.g. Undo turned into a reversal or rebased original) on matching updatedAt.
+    for (const [k, rec] of Object.entries(filtered)) {
+      const cur = merged[k];
+      if (
+        cur &&
+        rec.updatedAt === cur.updatedAt &&
+        (Boolean(cur.deleted) !== Boolean(rec.deleted) ||
+          cur.value !== rec.value ||
+          cur.original !== rec.original ||
+          Boolean(cur.restoration) !== Boolean(rec.restoration))
+      ) {
+        merged[k] = rec;
+        if (!changedKeys.includes(k)) changedKeys.push(k);
+      }
+    }
     // Also detect records that disappeared entirely from an authoritative server snapshot.
     for (const [k, cur] of Object.entries(this.edits)) {
       if (k in this.pending || cur.deleted) continue;
