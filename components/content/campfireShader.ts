@@ -160,7 +160,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec2 haloCell = floor((point + warp) / uCellSize);
     float peakFalloff = wide * wide * wide * wide;
     float haloIdx = 1.0 + step(0.55, glowLevel) * step(ordered(haloCell + vec2(5.0, 9.0)), clamp((glowLevel - 0.35) * 1.2, 0.0, 1.0));
-    float haloOpacity = .76 + .20 * (vGlowOpacity - .50) * peakFalloff;
+    float haloOpacity = .342 + .09 * (vGlowOpacity - .50) * peakFalloff;
     vec3 glow = paint(step(ordered(haloCell), glowLevel) * haloIdx) * haloOpacity;
     gl_FragColor = vec4(max(ink, glow), 1.0);
   }
