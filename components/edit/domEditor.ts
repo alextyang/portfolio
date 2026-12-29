@@ -4,13 +4,19 @@ import type { BlockRef } from "./api";
 import {
   blocksToMarkdown,
   editStorageKey,
+  fieldDomToText,
+  findAdjacentRealBrAtCaret,
+  isImeComposingKeyEvent,
   markdownToBlocks,
+  normalizeMultiLine,
   normalizePlainText,
   normalizeSingleLine,
   parseEditSrc,
   parseStageHeading,
+  shouldSkipFieldRegistration,
   type BlockCaret,
   type EditRecord,
+  type FieldBreakMode,
   type RevealState,
 } from "./markdown";
 import { shouldIgnorePageUndoTarget } from "./stateHelpers";
@@ -45,6 +51,9 @@ interface FieldInfo {
   id: string;
   el: HTMLElement;
   kind: "caption" | "text";
+  breakMode: FieldBreakMode;
+  host?: HTMLElement;
+  wrappedHost?: HTMLElement;
   original: string;
   source: string;
   slug?: string;
@@ -97,7 +106,7 @@ function configureExecCommands() {
 
 // One-time whitespace normalization on mount so `white-space: pre-wrap` renders
 // pixel-identically to normal HTML whitespace collapsing while preserving spaces during typing.
-function normalizeInlineWhitespace(el: HTMLElement, keepTrailingNbsp = false) {
+function normalizeInlineWhitespace(el: HTMLElement, keepTrailingNbsp = false, preserveNewlines = false) {
   if (el.tagName === "PRE") return;
   const textNodes: Text[] = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -107,13 +116,52 @@ function normalizeInlineWhitespace(el: HTMLElement, keepTrailingNbsp = false) {
     tn = walker.nextNode() as Text | null;
   }
   for (let i = 0; i < textNodes.length; i++) {
-    let val = (textNodes[i].nodeValue ?? "").replace(/[ \t\r\n]+/g, " ");
+    const node = textNodes[i];
+    if (preserveNewlines && /[\r\n]/.test(node.nodeValue ?? "")) {
+      const lines = (node.nodeValue ?? "").replace(/\r\n?/g, "\n").split("\n");
+      const frag = document.createDocumentFragment();
+      for (let l = 0; l < lines.length; l++) {
+        if (l > 0) frag.appendChild(document.createElement("br"));
+        let seg = lines[l].replace(/[ \t]+/g, " ");
+        if (l > 0 || i === 0) seg = seg.replace(/^ +/, "");
+        if (l < lines.length - 1 || (i === textNodes.length - 1 && !keepTrailingNbsp)) {
+          seg = seg.replace(/ +$/, "");
+        }
+        if (seg) frag.appendChild(document.createTextNode(seg));
+      }
+      node.parentNode?.replaceChild(frag, node);
+      continue;
+    }
+    let val = (node.nodeValue ?? "").replace(/[ \t\r\n]+/g, " ");
     if (i === 0) val = val.replace(/^ +/, "");
     if (i === textNodes.length - 1) {
       val = keepTrailingNbsp ? val.replace(/ +$/, "") : val.replace(/ +$/, "");
     }
-    if (textNodes[i].nodeValue !== val) textNodes[i].nodeValue = val;
+    if (node.nodeValue !== val) node.nodeValue = val;
   }
+  if (preserveNewlines) syncTrailingSentinel(el);
+}
+
+export function syncDocBlockSentinels(block: HTMLElement) {
+  if (block.tagName === "PRE" || block.tagName === "HR") return;
+  if (block.tagName === "UL" || block.tagName === "OL") {
+    for (const li of Array.from(block.children) as HTMLElement[]) {
+      if (li.tagName === "LI") syncTrailingSentinel(li);
+    }
+    return;
+  }
+  if (block.tagName === "BLOCKQUOTE") {
+    for (const child of Array.from(block.children) as HTMLElement[]) {
+      syncDocBlockSentinels(child);
+    }
+    return;
+  }
+  if (block.classList.contains("split-heading")) {
+    const detail = block.querySelector<HTMLElement>(".split-heading-detail");
+    if (detail) syncTrailingSentinel(detail);
+    return;
+  }
+  syncTrailingSentinel(block);
 }
 
 function normalizeDocContainerWhitespace(container: HTMLElement) {
@@ -127,52 +175,343 @@ function normalizeDocContainerWhitespace(container: HTMLElement) {
     if (child.matches(ISLAND_SELECTOR) || child.tagName === "PRE") continue;
     if (child.tagName === "UL" || child.tagName === "OL") {
       for (const li of Array.from(child.children) as HTMLElement[]) {
-        if (li.tagName === "LI") normalizeInlineWhitespace(li);
+        if (li.tagName === "LI") {
+          normalizeInlineWhitespace(li);
+          syncTrailingSentinel(li);
+        }
       }
       for (const n of Array.from(child.childNodes)) {
         if (n.nodeType === 3 && !(n.nodeValue ?? "").trim()) n.remove();
       }
     } else if (BLOCK_TAGS.has(child.tagName)) {
       normalizeInlineWhitespace(child);
+      syncDocBlockSentinels(child);
     }
   }
 }
 
-// Block-aware caret helpers (used ONLY for undo/redo across reloads, never during live typing).
+function isSentinelBr(node: Node | null): node is HTMLBRElement {
+  return node !== null && node.nodeType === 1 && (node as Element).tagName === "BR" && (node as Element).hasAttribute("data-edit-sentinel");
+}
+
+function isRealBr(node: Node | null): node is HTMLBRElement {
+  return node !== null && node.nodeType === 1 && (node as Element).tagName === "BR" && !(node as Element).hasAttribute("data-edit-sentinel");
+}
+
+function measureBrAwareNode(node: Node): number {
+  if (node.nodeType === 3) return node.nodeValue?.length ?? 0;
+  if (node.nodeType !== 1) return 0;
+  const el = node as HTMLElement;
+  if (el.tagName === "BR") return el.hasAttribute("data-edit-sentinel") ? 0 : 1;
+  let total = 0;
+  for (const child of Array.from(el.childNodes)) total += measureBrAwareNode(child);
+  return total;
+}
+
+function getLastMeaningfulNode(root: Node): Node | null {
+  for (let i = root.childNodes.length - 1; i >= 0; i--) {
+    const child = root.childNodes[i];
+    if (isSentinelBr(child)) continue;
+    if (child.nodeType === 3) {
+      if ((child.nodeValue?.length ?? 0) > 0) return child;
+      continue;
+    }
+    if (child.nodeType === 1) {
+      const el = child as HTMLElement;
+      if (el.tagName === "BR") return el;
+      const inner = getLastMeaningfulNode(el);
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+function syncTrailingSentinel(block: HTMLElement, requireEmptySentinel = false) {
+  const sentinels = Array.from(block.querySelectorAll<HTMLBRElement>("br[data-edit-sentinel]"));
+  const lastMeaningful = getLastMeaningfulNode(block);
+  const needsSentinel =
+    (lastMeaningful === null && requireEmptySentinel) ||
+    (lastMeaningful !== null && isRealBr(lastMeaningful));
+
+  if (!needsSentinel) {
+    for (const s of sentinels) s.remove();
+    return;
+  }
+
+  let kept: HTMLBRElement | null = null;
+  for (const s of sentinels) {
+    if (!kept && s === block.lastChild) {
+      kept = s;
+    } else {
+      s.remove();
+    }
+  }
+  if (!kept) {
+    const br = document.createElement("br");
+    br.setAttribute("data-edit-sentinel", "");
+    block.appendChild(br);
+  }
+}
+
+function appendTextWithBreaks(target: Node, text: string) {
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0) target.appendChild(document.createElement("br"));
+    if (lines[i]) target.appendChild(document.createTextNode(lines[i]));
+  }
+}
+
+function textToFieldDom(
+  el: HTMLElement,
+  text: string,
+  opts?: { trailingNbsp?: string; requireEmptySentinel?: boolean },
+) {
+  const frag = document.createDocumentFragment();
+  appendTextWithBreaks(frag, text);
+  if (opts?.trailingNbsp) {
+    frag.appendChild(document.createTextNode(opts.trailingNbsp));
+  }
+  el.replaceChildren(frag);
+  syncTrailingSentinel(el, Boolean(opts?.requireEmptySentinel));
+}
+
+function createContinuationBlock(templateEl: HTMLElement, ownerId: string): HTMLElement {
+  const next = document.createElement(templateEl.tagName.toLowerCase());
+  for (const attr of Array.from(templateEl.attributes)) {
+    if (
+      attr.name === "id" ||
+      attr.name === "contenteditable" ||
+      attr.name === "spellcheck" ||
+      attr.name === "data-edit-field" ||
+      attr.name === "data-edit-field-owner"
+    ) {
+      continue;
+    }
+    if (attr.name === "class") {
+      const cleaned = attr.value
+        .split(/\s+/)
+        .filter((cls) => cls && cls !== "mt-0!" && cls !== "mt-0")
+        .join(" ");
+      if (cleaned) next.setAttribute("class", cleaned);
+      continue;
+    }
+    next.setAttribute(attr.name, attr.value);
+  }
+  next.setAttribute("data-edit-field-owner", ownerId);
+  return next;
+}
+
+function trimEdgeSpacesAtFragment(beforeEl: HTMLElement, afterFrag: DocumentFragment) {
+  // Trim a single ASCII space immediately before the split or immediately after it
+  // so split lines/paragraphs start flush-left, matching public HTML / pre-line.
+  const firstText = (() => {
+    const w = document.createTreeWalker(afterFrag, NodeFilter.SHOW_TEXT);
+    let n = w.nextNode() as Text | null;
+    while (n && !(n.nodeValue?.length)) n = w.nextNode() as Text | null;
+    return n;
+  })();
+  if (firstText && firstText.nodeValue?.startsWith(" ")) {
+    firstText.nodeValue = firstText.nodeValue.slice(1);
+    return;
+  }
+  const lastText = (() => {
+    let last: Text | null = null;
+    const w = document.createTreeWalker(beforeEl, NodeFilter.SHOW_TEXT);
+    let n = w.nextNode() as Text | null;
+    while (n) {
+      if (n.nodeValue?.length) last = n;
+      n = w.nextNode() as Text | null;
+    }
+    return last;
+  })();
+  if (lastText && lastText.nodeValue?.endsWith(" ")) {
+    lastText.nodeValue = lastText.nodeValue.slice(0, -1);
+  }
+}
+
+function findInlineBreakBoundary(root: HTMLElement, node: Node): HTMLElement | null {
+  let cur: Node | null = node;
+  let found: HTMLElement | null = null;
+  while (cur && cur !== root) {
+    if (cur instanceof HTMLElement) {
+      const tag = cur.tagName;
+      if (
+        tag === "A" ||
+        tag === "CODE" ||
+        tag === "STRONG" ||
+        tag === "B" ||
+        tag === "EM" ||
+        tag === "I" ||
+        cur.hasAttribute("data-edit-abbr-title")
+      ) {
+        found = cur;
+      }
+    }
+    cur = cur.parentNode;
+  }
+  return found;
+}
+
+function insertBreaksInElement(
+  root: HTMLElement,
+  count: 1 | 2,
+  opts?: { escapeInlineBoundary?: boolean; requireEmptySentinel?: boolean },
+): boolean {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return false;
+  const range = sel.getRangeAt(0).cloneRange();
+  if (!root.contains(range.startContainer)) return false;
+
+  if (!range.collapsed) {
+    range.deleteContents();
+  }
+
+  if (opts?.escapeInlineBoundary) {
+    const inlineEl = findInlineBreakBoundary(root, range.startContainer);
+    if (inlineEl) {
+      const pos = getOffsetWithin(inlineEl, range.startContainer, range.startOffset);
+      const len = measureBrAwareNode(inlineEl);
+      if (pos !== undefined && pos === len) {
+        range.setStartAfter(inlineEl);
+        range.collapse(true);
+      } else if (pos === 0) {
+        range.setStartBefore(inlineEl);
+        range.collapse(true);
+      }
+    }
+  }
+
+  // Consume one adjacent ASCII space right at a mid-sentence split so the next line
+  // starts flush-left (matching public HTML / white-space: pre-line).
+  if (range.startContainer.nodeType === 3) {
+    const tn = range.startContainer as Text;
+    const val = tn.nodeValue ?? "";
+    const off = range.startOffset;
+    if (off < val.length && val[off] === " ") {
+      tn.deleteData(off, 1);
+    } else if (off > 0 && val[off - 1] === " " && off < val.length) {
+      tn.deleteData(off - 1, 1);
+      range.setStart(tn, off - 1);
+      range.collapse(true);
+    }
+  } else if (range.startContainer instanceof HTMLElement) {
+    const nextNode = range.startContainer.childNodes[range.startOffset];
+    if (nextNode && nextNode.nodeType === 3 && nextNode.nodeValue?.startsWith(" ")) {
+      (nextNode as Text).deleteData(0, 1);
+    }
+  }
+
+  let lastBr: HTMLBRElement | null = null;
+  for (let i = 0; i < count; i++) {
+    const br = document.createElement("br");
+    range.insertNode(br);
+    range.setStartAfter(br);
+    range.collapse(true);
+    lastBr = br;
+  }
+
+  syncTrailingSentinel(root, Boolean(opts?.requireEmptySentinel));
+
+  if (lastBr) {
+    const after = document.createRange();
+    after.setStartAfter(lastBr);
+    after.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(after);
+  }
+  return true;
+}
+
+// Block-aware caret helpers (used for undo/redo and block splits, accounting for <br>).
 function getOffsetWithin(node: Node, targetNode: Node, targetOffset: number): number | undefined {
   if (!node.contains(targetNode)) return undefined;
-  try {
-    const pre = document.createRange();
-    pre.selectNodeContents(node);
-    pre.setEnd(targetNode, targetOffset);
-    return pre.toString().length;
-  } catch {
-    return undefined;
-  }
+  let count = 0;
+  const walk = (cur: Node): number | null => {
+    if (cur === targetNode) {
+      if (cur.nodeType === 3) return count + targetOffset;
+      const limit = Math.min(targetOffset, cur.childNodes.length);
+      for (let i = 0; i < limit; i++) count += measureBrAwareNode(cur.childNodes[i]);
+      return count;
+    }
+    if (cur.nodeType === 3) {
+      count += cur.nodeValue?.length ?? 0;
+      return null;
+    }
+    if (cur.nodeType === 1) {
+      const el = cur as HTMLElement;
+      if (el.tagName === "BR") {
+        if (!el.hasAttribute("data-edit-sentinel")) count += 1;
+        return null;
+      }
+      for (const child of Array.from(el.childNodes)) {
+        const hit = walk(child);
+        if (hit !== null) return hit;
+      }
+    }
+    return null;
+  };
+  const res = walk(node);
+  return res === null ? undefined : res;
 }
 
 function setOffsetWithin(root: HTMLElement, offset: number) {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let remaining = Math.max(0, offset);
   let lastText: Text | null = null;
-  let node = walker.nextNode() as Text | null;
-  while (node) {
-    lastText = node;
-    const len = node.nodeValue?.length ?? 0;
-    if (remaining <= len) {
-      const range = document.createRange();
-      range.setStart(node, remaining);
-      range.collapse(true);
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-      return;
+  const place = (node: Node): boolean => {
+    if (node.nodeType === 3) {
+      const tn = node as Text;
+      lastText = tn;
+      const len = tn.nodeValue?.length ?? 0;
+      if (remaining <= len) {
+        const range = document.createRange();
+        range.setStart(tn, remaining);
+        range.collapse(true);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        return true;
+      }
+      remaining -= len;
+      return false;
     }
-    remaining -= len;
-    node = walker.nextNode() as Text | null;
-  }
+    if (node.nodeType === 1) {
+      const el = node as HTMLElement;
+      if (el.tagName === "BR") {
+        if (el.hasAttribute("data-edit-sentinel")) return false;
+        if (remaining === 0) {
+          const range = document.createRange();
+          range.setStartBefore(el);
+          range.collapse(true);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+          return true;
+        }
+        remaining -= 1;
+        if (remaining === 0) {
+          const range = document.createRange();
+          range.setStartAfter(el);
+          range.collapse(true);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+          return true;
+        }
+        return false;
+      }
+      for (const child of Array.from(el.childNodes)) {
+        if (place(child)) return true;
+      }
+    }
+    return false;
+  };
+
+  if (place(root)) return;
+
   const range = document.createRange();
-  if (lastText) range.setStart(lastText, lastText.nodeValue?.length ?? 0);
+  const sentinel = root.lastChild && isSentinelBr(root.lastChild) ? root.lastChild : null;
+  if (sentinel) range.setStartBefore(sentinel);
+  else if (lastText) range.setStart(lastText, (lastText as Text).nodeValue?.length ?? 0);
   else range.selectNodeContents(root);
   range.collapse(true);
   const sel = window.getSelection();
@@ -391,6 +730,42 @@ function tidySingleLineField(el: HTMLElement) {
   }
 }
 
+function demoteBrowserEmptyPlaceholderBr(el: HTMLElement) {
+  if (el.querySelector("br[data-edit-sentinel]")) return;
+  const brs = el.querySelectorAll("br");
+  if (brs.length === 1 && !(el.textContent ?? "").length) {
+    brs[0].setAttribute("data-edit-sentinel", "");
+  }
+}
+
+function tidyMultiLineField(el: HTMLElement, requireEmptySentinel = false) {
+  demoteBrowserEmptyPlaceholderBr(el);
+  let needsClean = el.hasAttribute("style");
+  if (!needsClean) {
+    for (const child of Array.from(el.querySelectorAll("*"))) {
+      if (child.tagName !== "BR" || child.hasAttribute("style")) {
+        needsClean = true;
+        break;
+      }
+    }
+  }
+  if (!needsClean) {
+    syncTrailingSentinel(el, requireEmptySentinel);
+    return;
+  }
+  const sel = window.getSelection();
+  const hadFocus = !!(sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).startContainer));
+  const offset = hadFocus
+    ? getOffsetWithin(el, sel!.getRangeAt(0).startContainer, sel!.getRangeAt(0).startOffset)
+    : undefined;
+  if (el.hasAttribute("style")) el.removeAttribute("style");
+  const raw = fieldDomToText(el, "gap", true);
+  textToFieldDom(el, raw, { requireEmptySentinel });
+  if (hadFocus && offset !== undefined) {
+    setOffsetWithin(el, offset);
+  }
+}
+
 export class DomEditorController {
   private page = "/";
   private store: EditStore;
@@ -449,6 +824,22 @@ export class DomEditorController {
     this.observer = null;
     for (const fn of this.cleanups) fn();
     this.cleanups = [];
+    for (const field of this.fields.values()) {
+      if (field.breakMode === "blocks") {
+        const blocks = this.getFieldBlocks(field);
+        for (let i = 1; i < blocks.length; i++) blocks[i].remove();
+        field.el.removeAttribute("data-edit-field-owner");
+        if (field.wrappedHost && field.wrappedHost.parentNode && field.el.parentNode === field.wrappedHost) {
+          field.wrappedHost.parentNode.insertBefore(field.el, field.wrappedHost);
+          field.wrappedHost.remove();
+        }
+        if (field.host?.hasAttribute("data-edit-list-host")) {
+          field.host.removeAttribute("data-edit-list-host");
+          field.host.removeAttribute("contenteditable");
+          field.host.removeAttribute("spellcheck");
+        }
+      }
+    }
     this.docContainers.clear();
     this.slots.clear();
     this.fields.clear();
@@ -484,9 +875,17 @@ export class DomEditorController {
           continue;
         }
         if (m.type === "childList" && m.addedNodes.length > 0) {
-          const insideEditable = m.target instanceof Element && !!m.target.closest("[data-edit-doc], [data-edit-field]");
+          const insideEditable =
+            m.target instanceof Element &&
+            !!m.target.closest("[data-edit-doc], [data-edit-field], [data-edit-block-host], [data-edit-list-host]");
           for (const added of Array.from(m.addedNodes)) {
-            if (!(added instanceof Element) || added.closest("[data-edit-ui]") || added.hasAttribute("data-edit-inline-wrap")) {
+            if (
+              !(added instanceof Element) ||
+              added.closest("[data-edit-ui]") ||
+              added.hasAttribute("data-edit-inline-wrap") ||
+              added.hasAttribute("data-edit-block-host") ||
+              added.hasAttribute("data-edit-field-owner")
+            ) {
               continue;
             }
             if (insideEditable && !added.matches(".case-gallery, .case-pair, .figure-container, .case-caption, .case-disclosure-inner > *")) {
@@ -538,18 +937,85 @@ export class DomEditorController {
     this.onLayoutChange();
   }
 
-  updateAbbrTitle(abbrEl: HTMLElement, newTitle: string) {
+  updateAbbrTitle(abbrEl: HTMLElement, newTitle: string, opts?: { forceNewGroup?: boolean }) {
     if ((abbrEl.getAttribute("data-edit-abbr-title") ?? "") === newTitle) return;
     abbrEl.setAttribute("data-edit-abbr-title", newTitle);
     const doc = abbrEl.closest<HTMLElement>("[data-edit-doc]");
     if (doc) {
-      this.commitDocChanges(doc, { forceNewGroup: false, groupKey: `abbr:${abbrEl.textContent ?? ""}` });
+      this.commitDocChanges(doc, {
+        forceNewGroup: opts?.forceNewGroup ?? false,
+        groupKey: `abbr:${abbrEl.textContent ?? ""}`,
+      });
     }
   }
 
-  registerExternalField(el: HTMLElement, id: string, original: string, source: string) {
+  bindAbbrEditor(el: HTMLElement, anchor: HTMLElement): () => void {
+    const initial = anchor.getAttribute("data-edit-abbr-title") ?? "";
+    textToFieldDom(el, initial, { requireEmptySentinel: true });
+
+    const commit = (forceNewGroup = false) => {
+      if (!this.composing) tidyMultiLineField(el, true);
+      const next = fieldDomToText(el, "gap");
+      this.updateAbbrTitle(anchor, next, { forceNewGroup });
+    };
+
+    const onInput = () => {
+      if (this.applying || this.composing) return;
+      commit(false);
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposingKeyEvent(event, this.composing)) return;
+      const mod = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (mod && (key === "b" || key === "i")) {
+        event.preventDefault();
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (insertBreaksInElement(el, event.shiftKey ? 1 : 2, { requireEmptySentinel: true })) {
+          commit(true);
+        }
+      }
+    };
+
+    const onCompositionEnd = () => {
+      this.composing = false;
+      commit(false);
+    };
+
+    const onPaste = (event: ClipboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const raw = normalizePlainText(event.clipboardData?.getData("text/plain") ?? "");
+      if (!raw) return;
+      this.insertPlainTextWithBreaks(el, raw, "gap", true);
+      commit(true);
+    };
+
+    el.addEventListener("input", onInput);
+    el.addEventListener("keydown", onKeyDown);
+    el.addEventListener("compositionend", onCompositionEnd);
+    el.addEventListener("paste", onPaste);
+    return () => {
+      el.removeEventListener("input", onInput);
+      el.removeEventListener("keydown", onKeyDown);
+      el.removeEventListener("compositionend", onCompositionEnd);
+      el.removeEventListener("paste", onPaste);
+    };
+  }
+
+  registerExternalField(
+    el: HTMLElement,
+    id: string,
+    original: string,
+    source: string,
+    breakMode: FieldBreakMode = "single",
+  ) {
     this.withApplying(() => {
-      const info: FieldInfo = { id, el, kind: "text", original, source };
+      const info: FieldInfo = { id, el, kind: "text", breakMode, original, source };
       this.fields.set(id, info);
       this.fieldByEl.set(el, info);
       el.setAttribute("contenteditable", "true");
@@ -557,7 +1023,7 @@ export class DomEditorController {
       el.setAttribute("spellcheck", "true");
       const saved = this.store.getEdit(this.page, id);
       if (saved) this.appliedFieldIds.add(id);
-      el.textContent = saved ? saved.value : original;
+      this.setFieldDomValue(info, saved ? saved.value : original);
     });
   }
 
@@ -569,16 +1035,32 @@ export class DomEditorController {
     this.appliedFieldIds.delete(info.id);
   }
 
+  private serializeFieldValue(field: FieldInfo): string {
+    const keepNbsp = field.original.includes("\u00a0");
+    if (field.breakMode === "blocks" && field.host) {
+      return this.getFieldBlocks(field)
+        .map((blk) => fieldDomToText(blk, "gap", keepNbsp))
+        .join("\n\n");
+    }
+    if (field.breakMode === "single") {
+      return normalizeSingleLine(field.el.textContent ?? "", keepNbsp);
+    }
+    return fieldDomToText(field.el, field.breakMode, keepNbsp);
+  }
+
   // Return the contract BlockRef that the editor itself would write for a DOM block or field.
   getBlockRefForElement(el: HTMLElement): BlockRef | undefined {
     const commit = this.store.getCommit();
-    const fieldEl =
-      el.closest<HTMLElement>("[data-edit-field]") ??
-      el.querySelector<HTMLElement>(":scope > [data-edit-field], :scope > [data-edit-caption-slot] > [data-edit-field]");
-    const field = fieldEl ? this.fieldByEl.get(fieldEl) : undefined;
+    const field =
+      this.findField(el) ??
+      (() => {
+        const nested = el.querySelector<HTMLElement>(
+          ":scope > [data-edit-field], :scope > [data-edit-caption-slot] > [data-edit-field]",
+        );
+        return nested ? this.fieldByEl.get(nested) ?? null : null;
+      })();
     if (field) {
-      const keepNbsp = field.original.includes("\u00a0");
-      const value = normalizeSingleLine(field.el.textContent ?? "", keepNbsp);
+      const value = this.serializeFieldValue(field);
       return {
         id: field.id,
         page: this.page,
@@ -598,7 +1080,7 @@ export class DomEditorController {
     if (abbrEditor) {
       const abbrKey = abbrEditor.getAttribute("data-edit-abbr-key") || "abbr-0";
       const abbrText = abbrEditor.getAttribute("data-edit-abbr-text") || "";
-      const value = normalizeSingleLine(abbrEditor.textContent ?? "");
+      const value = fieldDomToText(abbrEditor, "gap");
       return {
         id: `abbr:${abbrKey}`,
         page: this.page,
@@ -831,6 +1313,7 @@ export class DomEditorController {
       opts: {
         baseId: string;
         kind?: "caption" | "text";
+        breakMode?: FieldBreakMode;
         source: string;
         srcAttr?: string | null;
         captionSlot?: "desktop" | "mobile";
@@ -839,13 +1322,16 @@ export class DomEditorController {
         skipContentEditable?: boolean;
       },
     ) => {
-      if (!el || this.fieldByEl.has(el) || el.closest("[data-edit-ui]")) return;
-      if (el.closest(".rf-flip-card, .rf-flip-colon, .case-video-time, .case-video-controls")) return;
+      if (shouldSkipFieldRegistration(el, el ? this.fieldByEl.has(el) : false) || !el) return;
 
+      const breakMode: FieldBreakMode = opts.breakMode ?? "single";
       const rawText = el.textContent ?? "";
       const trailingNbsp = /(\u00a0+)$/.exec(rawText)?.[1] ?? "";
-      normalizeInlineWhitespace(el, Boolean(trailingNbsp));
-      const cleanOriginal = normalizeSingleLine(rawText);
+      normalizeInlineWhitespace(el, Boolean(trailingNbsp), breakMode !== "single");
+      const cleanOriginal =
+        breakMode === "single"
+          ? normalizeSingleLine(rawText)
+          : fieldDomToText(el, breakMode);
       if (!cleanOriginal) return;
 
       const parsed = parseEditSrc(opts.srcAttr);
@@ -853,10 +1339,36 @@ export class DomEditorController {
       const original = parsed && rawSource ? rawSource.slice(parsed.start, parsed.end) : cleanOriginal;
       const id = parsed ? opts.srcAttr! : uniqueId(opts.baseId);
 
+      let host: HTMLElement | undefined;
+      let wrappedHost: HTMLElement | undefined;
+
+      if (breakMode === "blocks") {
+        el.setAttribute("data-edit-field-owner", id);
+        if (el.tagName === "LI" && el.parentElement && (el.parentElement.tagName === "UL" || el.parentElement.tagName === "OL")) {
+          host = el.parentElement;
+          host.setAttribute("data-edit-list-host", "");
+          host.setAttribute("contenteditable", "true");
+          host.setAttribute("spellcheck", "true");
+        } else if (el.parentElement) {
+          const wrapper = document.createElement("div");
+          wrapper.setAttribute("data-edit-block-host", "");
+          wrapper.setAttribute("data-edit-field-host", id);
+          wrapper.setAttribute("contenteditable", "true");
+          wrapper.setAttribute("spellcheck", "true");
+          el.parentElement.insertBefore(wrapper, el);
+          wrapper.appendChild(el);
+          host = wrapper;
+          wrappedHost = wrapper;
+        }
+      }
+
       const info: FieldInfo = {
         id,
         el,
         kind: opts.kind ?? "text",
+        breakMode,
+        host,
+        wrappedHost,
         original,
         source: opts.srcAttr || opts.source,
         slug: parsed?.slug,
@@ -871,8 +1383,10 @@ export class DomEditorController {
       this.fields.set(id, info);
       this.fieldByEl.set(el, info);
       el.setAttribute("data-edit-field", id);
-      el.setAttribute("spellcheck", "true");
-      if (!opts.skipContentEditable) el.setAttribute("contenteditable", "true");
+      if (breakMode !== "blocks") {
+        el.setAttribute("spellcheck", "true");
+        if (!opts.skipContentEditable) el.setAttribute("contenteditable", "true");
+      }
       el.closest("a")?.setAttribute("draggable", "false");
 
       if (opts.syncKey) {
@@ -882,37 +1396,54 @@ export class DomEditorController {
       }
     };
 
-    const registerWrappedRuns = (el: HTMLElement, basePrefix: string, source: string) => {
+    const registerWrappedRuns = (
+      el: HTMLElement,
+      basePrefix: string,
+      source: string,
+      breakMode: FieldBreakMode = "single",
+    ) => {
       wrapDirectTextRuns(el).forEach((span, rIdx) => {
         const id = rIdx === 0 ? basePrefix : `${basePrefix}:${rIdx}`;
-        register(span, { baseId: id, source });
+        register(span, { baseId: id, source, breakMode });
       });
     };
 
     // 1. Homepage header, intro, Resume & Contact panels
-    register(document.querySelector<HTMLElement>('h2[data-ink="name"]'), { baseId: "home:name", source: "landingHeader:name" });
-    register(document.querySelector<HTMLElement>('span[data-ink="intro-prefix"]'), { baseId: "home:intro-prefix", source: "landingHeader:intro-prefix" });
+    register(document.querySelector<HTMLElement>('h2[data-ink="name"]'), { baseId: "home:name", source: "landingHeader:name", breakMode: "soft" });
+    register(document.querySelector<HTMLElement>('span[data-ink="intro-prefix"]'), { baseId: "home:intro-prefix", source: "landingHeader:intro-prefix", breakMode: "soft" });
     document.querySelectorAll<HTMLElement>("[data-edit-phrase]").forEach((el) => {
       const idx = el.dataset.editPhrase ?? "0";
-      register(el, { baseId: `home:phrase:${idx}`, source: `landingHeader:phrase:${idx}` });
+      register(el, { baseId: `home:phrase:${idx}`, source: `landingHeader:phrase:${idx}`, breakMode: "soft" });
     });
 
     document.querySelectorAll<HTMLElement>("[data-edit-subpage] :is(p, li, a)").forEach((el) => {
       if (el.closest(".hidden, [data-slot='writing-text']")) return;
       if (el.querySelector("span[data-ink='intro-prefix'], [data-slot='writing-text']")) return;
       if (el.tagName === "P" && el.children.length === 1 && el.children[0].tagName === "A") return;
+      const isLink = el.tagName === "A";
+      const isLabel = el.tagName === "P" && el.classList.contains("uppercase");
+      const breakMode: FieldBreakMode = isLink ? "single" : isLabel ? "soft" : "blocks";
       const text = normalizeSingleLine(el.textContent ?? "");
-      if (text) register(el, { baseId: `header:${stableHash(text)}`, source: `landingHeader:${el.tagName.toLowerCase()}` });
+      if (text) register(el, { baseId: `header:${stableHash(text)}`, source: `landingHeader:${el.tagName.toLowerCase()}`, breakMode });
     });
 
     // 2. Homepage sections & poster captions
-    register(document.querySelector<HTMLElement>('[data-ink="centre"] > span:first-child'), { baseId: "home:section:centre", source: "homePageClient:centre" });
-    register(document.querySelector<HTMLElement>('p[data-ink="work"]'), { baseId: "home:work", source: "homePageClient:work" });
-    register(document.querySelector<HTMLElement>('[data-ink="experiments"] > span:first-child'), { baseId: "home:section:experiments", source: "experimentsSection:heading" });
+    register(document.querySelector<HTMLElement>('[data-ink="centre"] > span:first-child'), { baseId: "home:section:centre", source: "homePageClient:centre", breakMode: "soft" });
+    const homeIntroPs = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-home-page] main p:not([data-ink="centre"]):not([data-ink="experiments"])'),
+    ).filter((p) => !p.closest('a, [data-ink$="-caption"], [data-edit-block-host]'));
+    homeIntroPs.forEach((p, idx) => {
+      const baseId =
+        idx === 0 && p.getAttribute("data-ink") === "work"
+          ? "home:work"
+          : `home:work:${idx}:${stableHash(normalizeSingleLine(p.textContent ?? ""))}`;
+      register(p, { baseId, source: idx === 0 ? "homePageClient:work" : `homePageClient:work:${idx}`, breakMode: "blocks" });
+    });
+    register(document.querySelector<HTMLElement>('[data-ink="experiments"] > span:first-child'), { baseId: "home:section:experiments", source: "experimentsSection:heading", breakMode: "soft" });
     document.querySelectorAll<HTMLElement>('[data-ink$="-caption"]').forEach((box) => {
       const key = box.getAttribute("data-ink") ?? "caption";
-      register(box.querySelector<HTMLElement>("h3"), { baseId: `poster:${key}:title`, source: `${key}:title` });
-      register(box.querySelector<HTMLElement>("p"), { baseId: `poster:${key}:sub`, source: `${key}:subtitle` });
+      register(box.querySelector<HTMLElement>("h3"), { baseId: `poster:${key}:title`, source: `${key}:title`, breakMode: "soft" });
+      register(box.querySelector<HTMLElement>("p"), { baseId: `poster:${key}:sub`, source: `${key}:subtitle`, breakMode: "gap" });
     });
 
     // 3. Case study header & footer links
@@ -920,11 +1451,16 @@ export class DomEditorController {
       'h2[data-ink$="-author"], h1[data-ink$="-title"], h2[data-ink$="-subtitle"], h2[data-ink$="-return"], h2[data-ink$="-footer"]',
     ).forEach((el) => {
       const ink = el.getAttribute("data-ink") ?? "case-el";
-      register(el, { baseId: `case:${ink}`, source: `casePage:${ink}` });
+      const breakMode: FieldBreakMode = ink.endsWith("-subtitle")
+        ? "gap"
+        : ink.endsWith("-title")
+          ? "soft"
+          : "single";
+      register(el, { baseId: `case:${ink}`, source: `casePage:${ink}`, breakMode });
     });
     document.querySelectorAll<HTMLElement>('[data-ink$="-details"] > p').forEach((p, idx) => {
       const ink = p.parentElement?.getAttribute("data-ink") ?? "details";
-      register(p, { baseId: `case:${ink}:${idx}`, source: `casePage:${ink}:${idx}` });
+      register(p, { baseId: `case:${ink}:${idx}`, source: `casePage:${ink}:${idx}`, breakMode: "soft" });
     });
 
     // 4. Figure captions (desktop & mobile separate where dual)
@@ -935,13 +1471,14 @@ export class DomEditorController {
       if (cap.hasAttribute("data-edit-dual-caption")) {
         const d = cap.querySelector<HTMLElement>('[data-edit-caption-slot="desktop"]');
         const m = cap.querySelector<HTMLElement>('[data-edit-caption-slot="mobile"]');
-        register(d, { baseId: `caption:${stableHash(d?.textContent ?? "d")}:desktop`, kind: capSrc ? "caption" : "text", source: capSrc || "figure:caption:desktop", srcAttr: capSrc, captionSlot: "desktop" });
-        register(m, { baseId: `caption:${stableHash(m?.textContent ?? "m")}:mobile`, kind: mobSrc ? "caption" : "text", source: mobSrc || "figure:caption:mobile", srcAttr: mobSrc, captionSlot: "mobile" });
+        register(d, { baseId: `caption:${stableHash(d?.textContent ?? "d")}:desktop`, kind: capSrc ? "caption" : "text", breakMode: "gap", source: capSrc || "figure:caption:desktop", srcAttr: capSrc, captionSlot: "desktop" });
+        register(m, { baseId: `caption:${stableHash(m?.textContent ?? "m")}:mobile`, kind: mobSrc ? "caption" : "text", breakMode: "gap", source: mobSrc || "figure:caption:mobile", srcAttr: mobSrc, captionSlot: "mobile" });
       } else {
         const effectiveSrc = cap.parentElement === figure ? capSrc : null;
         register(cap, {
           baseId: `caption:${cap.getAttribute("data-ink") || stableHash(cap.textContent ?? "")}`,
           kind: effectiveSrc ? "caption" : "text",
+          breakMode: "gap",
           source: effectiveSrc || `figure:caption:${cap.getAttribute("data-ink") ?? ""}`,
           srcAttr: effectiveSrc,
         });
@@ -985,7 +1522,8 @@ export class DomEditorController {
       const text = normalizeSingleLine(el.textContent ?? "");
       if (!text) return;
       const key = el.closest("[data-ink]")?.getAttribute("data-ink") ?? "rf";
-      register(el, { baseId: `chart:${key}:${el.className || el.tagName}:${stableHash(text)}`, source: `chart:${key}` });
+      const soft = el.matches(".rf-chart-title, .rf-note, .rf-ledger-label, .rf-ledger-foot");
+      register(el, { baseId: `chart:${key}:${el.className || el.tagName}:${stableHash(text)}`, source: `chart:${key}`, breakMode: soft ? "soft" : "single" });
     });
 
     document.querySelectorAll<HTMLElement>(".rf-process-total, .rf-period").forEach((el, idx) => {
@@ -1003,43 +1541,44 @@ export class DomEditorController {
       const text = normalizeSingleLine(el.textContent ?? "");
       if (!text) return;
       const key = el.closest(".cf-flow")?.getAttribute("data-ink") ?? "cf";
-      register(el, { baseId: `flow:${key}:${el.className}:${idx}:${stableHash(text)}`, source: `flowFigures:${key}` });
+      const soft = el.classList.contains("cf-note");
+      register(el, { baseId: `flow:${key}:${el.className}:${idx}:${stableHash(text)}`, source: `flowFigures:${key}`, breakMode: soft ? "soft" : "single" });
     });
 
     document.querySelectorAll<HTMLElement>(".cf-part").forEach((el, idx) => {
       const key = el.closest(".cf-flow")?.getAttribute("data-ink") ?? "cf";
       const small = el.querySelector<HTMLElement>("small");
       if (small) {
-        registerWrappedRuns(el, `flow:${key}:part:${idx}:label`, `flowFigures:${key}`);
-        register(small, { baseId: `flow:${key}:part:${idx}:note`, source: `flowFigures:${key}` });
+        registerWrappedRuns(el, `flow:${key}:part:${idx}:label`, `flowFigures:${key}`, "soft");
+        register(small, { baseId: `flow:${key}:part:${idx}:note`, source: `flowFigures:${key}`, breakMode: "soft" });
       } else {
-        register(el, { baseId: `flow:${key}:part:${idx}`, source: `flowFigures:${key}` });
+        register(el, { baseId: `flow:${key}:part:${idx}`, source: `flowFigures:${key}`, breakMode: "soft" });
       }
     });
 
     document.querySelectorAll<HTMLElement>("[data-edit-sync]").forEach((el, idx) => {
       const syncKey = el.getAttribute("data-edit-sync") ?? undefined;
-      register(el, { baseId: syncKey ? `sync:${stableHash(syncKey)}` : `flow:step:${idx}`, source: `flowFigures:${syncKey ?? idx}`, syncKey });
+      register(el, { baseId: syncKey ? `sync:${stableHash(syncKey)}` : `flow:step:${idx}`, source: `flowFigures:${syncKey ?? idx}`, syncKey, breakMode: "soft" });
     });
 
     document.querySelectorAll<HTMLElement>(".figure-container table").forEach((table, tIdx) => {
       table.querySelectorAll<HTMLElement>("thead th").forEach((th, cIdx) => {
-        register(th, { baseId: `table:${tIdx}:th:${cIdx}`, source: `table:${tIdx}:head:${cIdx}` });
+        register(th, { baseId: `table:${tIdx}:th:${cIdx}`, source: `table:${tIdx}:head:${cIdx}`, breakMode: "soft" });
       });
       table.querySelectorAll<HTMLElement>("tbody tr").forEach((tr, rIdx) => {
         const cells = Array.from(tr.children) as HTMLElement[];
-        register(cells[0] ?? null, { baseId: `table:${tIdx}:r${rIdx}:label`, source: `table:${tIdx}:row:${rIdx}` });
+        register(cells[0] ?? null, { baseId: `table:${tIdx}:r${rIdx}:label`, source: `table:${tIdx}:row:${rIdx}`, breakMode: "soft" });
         for (let c = 1; c < cells.length; c++) {
           const tagSpan = cells[c].querySelector<HTMLElement>(":scope > span");
-          if (tagSpan) registerWrappedRuns(tagSpan, `table:${tIdx}:r${rIdx}:c${c}`, `table:${tIdx}:cell:${rIdx}:${c}`);
-          else register(cells[c], { baseId: `table:${tIdx}:r${rIdx}:c${c}`, source: `table:${tIdx}:cell:${rIdx}:${c}` });
+          if (tagSpan) registerWrappedRuns(tagSpan, `table:${tIdx}:r${rIdx}:c${c}`, `table:${tIdx}:cell:${rIdx}:${c}`, "soft");
+          else register(cells[c], { baseId: `table:${tIdx}:r${rIdx}:c${c}`, source: `table:${tIdx}:cell:${rIdx}:${c}`, breakMode: "soft" });
         }
       });
     });
 
     document.querySelectorAll<HTMLElement>(".visits-notice > p").forEach((p, idx) => {
-      register(p.querySelector<HTMLElement>(":scope > span"), { baseId: `footer:visits:${idx}:text`, source: `VisitsNotice:${idx}:text` });
-      register(p.querySelector<HTMLElement>(":scope > button > span"), { baseId: `footer:visits:${idx}:btn`, source: `VisitsNotice:${idx}:button` });
+      register(p.querySelector<HTMLElement>(":scope > span"), { baseId: `footer:visits:${idx}:text`, source: `VisitsNotice:${idx}:text`, breakMode: "soft" });
+      register(p.querySelector<HTMLElement>(":scope > button > span"), { baseId: `footer:visits:${idx}:btn`, source: `VisitsNotice:${idx}:button`, breakMode: "single" });
     });
   }
 
@@ -1077,7 +1616,13 @@ export class DomEditorController {
       }
 
       const sliceAtOwn = rawSource.slice(edit.start, edit.end);
-      if (sliceAtOwn === edit.value) {
+      if (
+        sliceAtOwn === edit.value ||
+        (edit.value.length > 0 && rawSource.startsWith(edit.value, edit.start)) ||
+        (edit.value.length > 0 &&
+          findAllOccurrences(rawSource, edit.original).length === 0 &&
+          findAllOccurrences(rawSource, edit.value).length === 1)
+      ) {
         if (reconcile) published.push({ key, updatedAt: edit.updatedAt });
         continue;
       }
@@ -1155,10 +1700,27 @@ export class DomEditorController {
         if (reconcile) published.push({ key, updatedAt: edit.updatedAt });
         continue;
       }
+      if (field && edit.value.includes("\n\n") && this.matchesPublishedBlockSequence(edit.value, field)) {
+        if (reconcile) published.push({ key, updatedAt: edit.updatedAt });
+        continue;
+      }
       if (!field || field.original !== edit.original) {
         const matches = Array.from(this.fields.values()).filter((f) => f.original === edit.original);
-        if (matches.length === 1) field = matches[0];
-        else field = undefined;
+        if (matches.length === 1) {
+          field = matches[0];
+        } else {
+          if (matches.length === 0) {
+            const valMatches = Array.from(this.fields.values()).filter((f) => f.original === edit.value);
+            if (
+              valMatches.length === 1 ||
+              (edit.value.includes("\n\n") && this.matchesPublishedBlockSequence(edit.value))
+            ) {
+              if (reconcile) published.push({ key, updatedAt: edit.updatedAt });
+              continue;
+            }
+          }
+          field = undefined;
+        }
       }
 
       if (!field) {
@@ -1172,7 +1734,7 @@ export class DomEditorController {
       }
 
       nextAppliedFields.add(field.id);
-      if (document.activeElement !== field.el) {
+      if (!this.isFieldFocused(field)) {
         this.setFieldDomValue(field, edit.value);
       }
     }
@@ -1181,7 +1743,7 @@ export class DomEditorController {
     for (const prevId of this.appliedFieldIds) {
       if (nextAppliedFields.has(prevId)) continue;
       const field = this.fields.get(prevId);
-      if (field && document.activeElement !== field.el) {
+      if (field && !this.isFieldFocused(field)) {
         this.setFieldDomValue(field, field.original);
       }
     }
@@ -1193,13 +1755,130 @@ export class DomEditorController {
     }
   }
 
+  private getFieldBlocks(field: FieldInfo): HTMLElement[] {
+    if (field.breakMode !== "blocks" || !field.host) return [field.el];
+    const owned = Array.from(field.host.children).filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && c.getAttribute("data-edit-field-owner") === field.id,
+    );
+    return owned.length > 0 ? owned : [field.el];
+  }
+
+  private isFieldFocused(field: FieldInfo): boolean {
+    const active = document.activeElement;
+    if (!active) return false;
+    if (active === field.el) return true;
+    if (field.breakMode === "blocks" && field.host && active === field.host) {
+      const activeField = this.findField(field.host);
+      return activeField?.id === field.id;
+    }
+    return false;
+  }
+
+  private getNextBlocksFieldSibling(field: FieldInfo): FieldInfo | null {
+    if (field.breakMode !== "blocks") return null;
+    if (field.wrappedHost) {
+      const nextHost = field.wrappedHost.nextElementSibling;
+      if (nextHost instanceof HTMLElement && nextHost.hasAttribute("data-edit-field-host")) {
+        const nextId = nextHost.getAttribute("data-edit-field-host");
+        const nextField = nextId ? this.fields.get(nextId) ?? null : null;
+        return nextField && nextField.el.tagName === field.el.tagName ? nextField : null;
+      }
+      return null;
+    }
+    if (field.host?.hasAttribute("data-edit-list-host")) {
+      const blocks = this.getFieldBlocks(field);
+      const nextEl = blocks[blocks.length - 1]?.nextElementSibling;
+      if (nextEl instanceof HTMLElement) {
+        const nextOwner = nextEl.getAttribute("data-edit-field-owner");
+        const nextField = nextOwner ? this.fields.get(nextOwner) ?? null : null;
+        return nextField && nextField.id !== field.id && nextField.el.tagName === field.el.tagName ? nextField : null;
+      }
+    }
+    return null;
+  }
+
+  private matchesPublishedBlockSequence(value: string, preferred?: FieldInfo): boolean {
+    const parts = value.split("\n\n");
+    if (parts.length < 2) return false;
+    const candidates = preferred && preferred.breakMode === "blocks"
+      ? [preferred]
+      : Array.from(this.fields.values()).filter((f) => f.breakMode === "blocks" && f.original === parts[0]);
+    for (const startField of candidates) {
+      let cur: FieldInfo | null = startField;
+      let ok = true;
+      for (let i = 0; i < parts.length; i++) {
+        if (!cur || cur.original !== parts[i]) {
+          ok = false;
+          break;
+        }
+        cur = i + 1 < parts.length ? this.getNextBlocksFieldSibling(cur) : null;
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  private captureFieldCaret(field: FieldInfo): BlockCaret | undefined {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return undefined;
+    const range = sel.getRangeAt(0);
+    const blocks = this.getFieldBlocks(field);
+    for (let i = 0; i < blocks.length; i++) {
+      if (blocks[i].contains(range.startContainer)) {
+        const offset = getOffsetWithin(blocks[i], range.startContainer, range.startOffset);
+        if (offset !== undefined) return { blockIndex: i, offset };
+      }
+    }
+    return undefined;
+  }
+
+  private restoreFieldCaret(field: FieldInfo, caret: BlockCaret) {
+    const blocks = this.getFieldBlocks(field);
+    const target = blocks[Math.min(Math.max(0, caret.blockIndex), Math.max(0, blocks.length - 1))] ?? field.el;
+    setOffsetWithin(target, caret.offset);
+  }
+
   private setFieldDomValue(field: FieldInfo, value: string) {
-    const suffix = field.trailingNbsp && document.activeElement !== field.el ? field.trailingNbsp : "";
-    const desired = value + suffix;
-    if (field.el.textContent !== desired) field.el.textContent = desired;
+    if (field.breakMode === "blocks" && field.host) {
+      const parts = value.split("\n\n");
+      const currentBlocks = this.getFieldBlocks(field);
+      const first = currentBlocks[0] ?? field.el;
+      field.el = first;
+      this.fieldByEl.set(first, field);
+      textToFieldDom(first, parts[0] ?? "", { requireEmptySentinel: parts.length > 1 || !(parts[0]?.length) });
+
+      let prev: HTMLElement = first;
+      for (let i = 1; i < parts.length; i++) {
+        let blk = currentBlocks[i];
+        if (!blk) {
+          blk = createContinuationBlock(first, field.id);
+          prev.insertAdjacentElement("afterend", blk);
+        }
+        textToFieldDom(blk, parts[i] ?? "", { requireEmptySentinel: true });
+        prev = blk;
+      }
+      for (let i = parts.length; i < currentBlocks.length; i++) {
+        currentBlocks[i].remove();
+      }
+      return;
+    }
+
+    const suffix = field.trailingNbsp && !this.isFieldFocused(field) ? field.trailingNbsp : "";
+    if (field.breakMode === "single") {
+      const desired = value + suffix;
+      if (field.el.textContent !== desired) field.el.textContent = desired;
+      if (field.syncKey) {
+        for (const peer of this.syncGroups.get(field.syncKey) ?? []) {
+          if (peer.el !== field.el && peer.el.textContent !== desired) peer.el.textContent = desired;
+        }
+      }
+      return;
+    }
+
+    textToFieldDom(field.el, value, { trailingNbsp: suffix || undefined });
     if (field.syncKey) {
       for (const peer of this.syncGroups.get(field.syncKey) ?? []) {
-        if (peer.el !== field.el && peer.el.textContent !== desired) peer.el.textContent = desired;
+        if (peer.el !== field.el) textToFieldDom(peer.el, value);
       }
     }
   }
@@ -1216,6 +1895,7 @@ export class DomEditorController {
       el.setAttribute("data-edit-src", src);
       el.setAttribute("data-edit-slot", slot.slotId);
       if (blk.html) el.innerHTML = blk.html;
+      syncDocBlockSentinels(el);
       return el;
     };
 
@@ -1275,6 +1955,7 @@ export class DomEditorController {
         el.setAttribute("data-edit-src", ob.src);
         el.setAttribute("data-edit-slot", slot.slotId);
         if (blk.html) el.innerHTML = blk.html;
+        syncDocBlockSentinels(el);
         frag.appendChild(el);
       }
       slot.container.insertBefore(frag, existing[0]);
@@ -1466,6 +2147,7 @@ export class DomEditorController {
     await this.ensureRevealed(entry.reveal, this.fields.get(id)?.el ?? null);
 
     let focusTarget: HTMLElement | null = null;
+    let fieldTarget: FieldInfo | null = null;
     let isDocTarget = false;
 
     this.withApplying(() => {
@@ -1486,6 +2168,14 @@ export class DomEditorController {
               );
             this.renderSlotWithEdits(slot, activeInSlot);
             this.syncAllCarouselHeaders();
+            // If an abbreviation popup was open while undoing/redoing its doc block, re-sync it to the rebuilt anchor.
+            const openAbbrEditor = document.querySelector<HTMLElement>("[data-edit-abbr-editor]");
+            if (openAbbrEditor) {
+              const abbrKey = openAbbrEditor.getAttribute("data-edit-abbr-key") || "";
+              const m = /^abbr-(\d+)$/.exec(abbrKey);
+              const freshAnchor = m ? document.querySelectorAll<HTMLElement>("[data-edit-abbr-title]")[Number(m[1])] ?? null : null;
+              if (freshAnchor) this.onOpenPopup("abbr", freshAnchor);
+            }
             focusTarget = slot.container;
             isDocTarget = true;
             return;
@@ -1498,20 +2188,31 @@ export class DomEditorController {
         this.setFieldDomValue(field, record ? record.value : field.original);
         if (record) this.appliedFieldIds.add(field.id);
         else this.appliedFieldIds.delete(field.id);
-        focusTarget = field.el;
+        focusTarget = field.host ?? field.el;
+        fieldTarget = field;
       }
     });
 
     if (focusTarget) {
       const el = focusTarget as HTMLElement;
-      const scrollEl = isDocTarget && caret ? (docBlocksOf(el)[caret.blockIndex] ?? el) : el;
+      const scrollEl = isDocTarget && caret
+        ? (docBlocksOf(el)[caret.blockIndex] ?? el)
+        : fieldTarget && caret
+          ? (this.getFieldBlocks(fieldTarget)[caret.blockIndex] ?? el)
+          : el;
       const rect = scrollEl.getBoundingClientRect();
       if (rect.top < 0 || rect.bottom > window.innerHeight) {
         scrollEl.scrollIntoView({ block: "center", behavior: "instant" });
       }
       const editableHost = el.closest<HTMLElement>('[contenteditable="true"]') ?? el;
       editableHost.focus({ preventScroll: true });
-      if (caret) restoreBlockCaret(editableHost, caret, isDocTarget);
+      if (caret) {
+        if (fieldTarget && (fieldTarget as FieldInfo).breakMode === "blocks") {
+          this.restoreFieldCaret(fieldTarget, caret);
+        } else {
+          restoreBlockCaret(editableHost, caret, isDocTarget);
+        }
+      }
     }
 
     this.onLayoutChange();
@@ -1694,9 +2395,29 @@ export class DomEditorController {
   }
 
   private commitFieldChange(field: FieldInfo, opts?: { forceNewGroup?: boolean }) {
-    if (!this.composing) tidySingleLineField(field.el);
     const keepNbsp = field.original.includes("\u00a0");
-    const value = normalizeSingleLine(field.el.textContent ?? "", keepNbsp);
+    let value: string;
+
+    if (field.breakMode === "blocks" && field.host) {
+      // Re-anchor if a browser deletion removed the original first block element.
+      const blocks = this.getFieldBlocks(field);
+      if (blocks[0] && blocks[0] !== field.el) {
+        this.fieldByEl.delete(field.el);
+        field.el = blocks[0];
+        field.el.setAttribute("data-edit-field", field.id);
+        this.fieldByEl.set(field.el, field);
+      }
+      if (!this.composing) {
+        for (const blk of blocks) tidyMultiLineField(blk, true);
+      }
+      value = blocks.map((blk) => fieldDomToText(blk, "gap", keepNbsp)).join("\n\n");
+    } else if (field.breakMode === "single") {
+      if (!this.composing) tidySingleLineField(field.el);
+      value = normalizeSingleLine(field.el.textContent ?? "", keepNbsp);
+    } else {
+      if (!this.composing) tidyMultiLineField(field.el);
+      value = fieldDomToText(field.el, field.breakMode, keepNbsp);
+    }
 
     if (field.carouselTab) {
       const { carousel, slideIndex, part } = field.carouselTab;
@@ -1718,13 +2439,20 @@ export class DomEditorController {
 
     if (field.syncKey) {
       for (const peer of this.syncGroups.get(field.syncKey) ?? []) {
-        if (peer.el !== field.el && peer.el.textContent !== value) peer.el.textContent = value;
+        if (peer.el !== field.el) {
+          if (peer.breakMode === "single") {
+            if (peer.el.textContent !== value) peer.el.textContent = value;
+          } else {
+            textToFieldDom(peer.el, value);
+          }
+        }
       }
     }
 
-    const beforeCaret = this.activeBeforeCaret.get(field.el);
-    const afterCaret = captureBlockCaret(field.el, false);
-    if (afterCaret) this.activeBeforeCaret.set(field.el, afterCaret);
+    const caretHost = field.host ?? field.el;
+    const beforeCaret = this.activeBeforeCaret.get(caretHost);
+    const afterCaret = this.captureFieldCaret(field);
+    if (afterCaret) this.activeBeforeCaret.set(caretHost, afterCaret);
 
     const rec: EditRecord | null =
       value === field.original
@@ -1832,16 +2560,14 @@ export class DomEditorController {
     while (block && block.parentNode !== container) block = block.parentNode;
     if (!(block instanceof HTMLElement)) return false;
 
-    const testRange = document.createRange();
-    testRange.selectNodeContents(block);
+    const offset = getOffsetWithin(block, range.startContainer, range.startOffset);
+    if (offset === undefined) return false;
     if (direction === "backward") {
-      testRange.setEnd(range.startContainer, range.startOffset);
-      if (testRange.toString().length > 0) return false;
+      if (offset > 0) return false;
       const prev = block.previousElementSibling;
       return !prev || prev.matches(ISLAND_SELECTOR);
     }
-    testRange.setStart(range.startContainer, range.startOffset);
-    if (testRange.toString().length > 0) return false;
+    if (offset < measureBrAwareNode(block)) return false;
     const next = block.nextElementSibling;
     return !next || next.matches(ISLAND_SELECTOR);
   }
@@ -1867,9 +2593,318 @@ export class DomEditorController {
     return false;
   }
 
+  private insertPlainTextWithBreaks(
+    container: HTMLElement,
+    raw: string,
+    mode: "soft" | "gap",
+    requireEmptySentinel = false,
+  ) {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0).cloneRange();
+    if (!container.contains(range.startContainer)) return;
+    range.deleteContents();
+
+    const normalized =
+      mode === "soft"
+        ? normalizeMultiLine(raw.replace(/\n[ \t]*\n+/g, "\n"), "soft")
+        : normalizeMultiLine(raw, "gap");
+
+    const lines = normalized.split("\n");
+    let lastNode: Node | null = null;
+    for (let i = 0; i < lines.length; i++) {
+      if (i > 0) {
+        const br = document.createElement("br");
+        range.insertNode(br);
+        range.setStartAfter(br);
+        range.collapse(true);
+        lastNode = br;
+      }
+      if (lines[i]) {
+        const tn = document.createTextNode(lines[i]);
+        range.insertNode(tn);
+        range.setStartAfter(tn);
+        range.collapse(true);
+        lastNode = tn;
+      }
+    }
+
+    syncTrailingSentinel(container, requireEmptySentinel);
+    if (lastNode) {
+      const after = document.createRange();
+      after.setStartAfter(lastNode);
+      after.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(after);
+    }
+  }
+
+  private getCurrentFieldBlock(field: FieldInfo): HTMLElement {
+    if (field.breakMode !== "blocks") return field.el;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      const start = sel.getRangeAt(0).startContainer;
+      const el = start.nodeType === 1 ? (start as HTMLElement) : start.parentElement;
+      const ownerEl = el?.closest<HTMLElement>("[data-edit-field-owner]");
+      if (ownerEl && ownerEl.getAttribute("data-edit-field-owner") === field.id) return ownerEl;
+    }
+    return this.getFieldBlocks(field)[0] ?? field.el;
+  }
+
+  private collapseMultiBlockSelectionInField(field: FieldInfo, range: Range): boolean {
+    if (field.breakMode !== "blocks" || !field.host || range.collapsed) return false;
+    const startNode = range.startContainer.nodeType === 1 ? (range.startContainer as HTMLElement) : range.startContainer.parentElement;
+    const endNode = range.endContainer.nodeType === 1 ? (range.endContainer as HTMLElement) : range.endContainer.parentElement;
+    const startBlock = startNode?.closest<HTMLElement>("[data-edit-field-owner]") ?? null;
+    const endBlock = endNode?.closest<HTMLElement>("[data-edit-field-owner]") ?? null;
+    if (
+      !startBlock ||
+      !endBlock ||
+      startBlock === endBlock ||
+      startBlock.getAttribute("data-edit-field-owner") !== field.id ||
+      endBlock.getAttribute("data-edit-field-owner") !== field.id
+    ) {
+      return false;
+    }
+
+    const blocks = this.getFieldBlocks(field);
+    const startIdx = blocks.indexOf(startBlock);
+    const endIdx = blocks.indexOf(endBlock);
+    if (startIdx < 0 || endIdx <= startIdx) return false;
+
+    const tailRange = document.createRange();
+    tailRange.setStart(range.endContainer, range.endOffset);
+    tailRange.setEnd(endBlock, endBlock.childNodes.length);
+    const tailFrag = tailRange.extractContents();
+    for (const s of Array.from(tailFrag.querySelectorAll("br[data-edit-sentinel]"))) s.remove();
+
+    const headCut = document.createRange();
+    headCut.setStart(range.startContainer, range.startOffset);
+    headCut.setEnd(startBlock, startBlock.childNodes.length);
+    headCut.deleteContents();
+    for (const s of Array.from(startBlock.querySelectorAll("br[data-edit-sentinel]"))) s.remove();
+
+    const joinOffset = measureBrAwareNode(startBlock);
+
+    for (let i = startIdx + 1; i <= endIdx; i++) {
+      blocks[i].remove();
+    }
+
+    if (tailFrag.childNodes.length > 0) startBlock.appendChild(tailFrag);
+    const remaining = this.getFieldBlocks(field);
+    if (remaining[0] && remaining[0] !== field.el) {
+      this.fieldByEl.delete(field.el);
+      field.el = remaining[0];
+      field.el.setAttribute("data-edit-field", field.id);
+      this.fieldByEl.set(field.el, field);
+    }
+    syncTrailingSentinel(startBlock, remaining.length > 1);
+    setOffsetWithin(startBlock, joinOffset);
+    return true;
+  }
+
+  private splitBlocksFieldAtCaret(field: FieldInfo) {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    let range = sel.getRangeAt(0).cloneRange();
+    if (this.guardCrossOwnerSelection(field.host, range)) return;
+    let didCollapseMulti = false;
+    if (!range.collapsed) {
+      if (this.collapseMultiBlockSelectionInField(field, range)) {
+        didCollapseMulti = true;
+        const refreshed = window.getSelection();
+        if (!refreshed || refreshed.rangeCount === 0) return;
+        range = refreshed.getRangeAt(0).cloneRange();
+      } else {
+        range.deleteContents();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    }
+
+    const currentBlock = this.getCurrentFieldBlock(field);
+    const blocks = this.getFieldBlocks(field);
+    const idx = blocks.indexOf(currentBlock);
+    const keepNbsp = field.original.includes("\u00a0");
+
+    // Return in an emptied block removes it when there are other blocks in this field.
+    if (fieldDomToText(currentBlock, "gap", keepNbsp).length === 0) {
+      if (blocks.length > 1) {
+        const prevBlk = idx > 0 ? blocks[idx - 1] : null;
+        const nextBlk = idx + 1 < blocks.length ? blocks[idx + 1] : null;
+        currentBlock.remove();
+        const remaining = this.getFieldBlocks(field);
+        if (remaining[0] && remaining[0] !== field.el) {
+          this.fieldByEl.delete(field.el);
+          field.el = remaining[0];
+          field.el.setAttribute("data-edit-field", field.id);
+          this.fieldByEl.set(field.el, field);
+        }
+        if (prevBlk) setOffsetWithin(prevBlk, measureBrAwareNode(prevBlk));
+        else if (nextBlk) setOffsetWithin(nextBlk, 0);
+        this.commitFieldChange(field, { forceNewGroup: true });
+      } else if (didCollapseMulti) {
+        this.commitFieldChange(field, { forceNewGroup: true });
+      }
+      return;
+    }
+
+    const tailRange = document.createRange();
+    tailRange.setStart(range.startContainer, range.startOffset);
+    tailRange.setEnd(currentBlock, currentBlock.childNodes.length);
+    const tailFrag = tailRange.extractContents();
+    // Drop any extracted sentinel <br> from the tail.
+    for (const s of Array.from(tailFrag.querySelectorAll("br[data-edit-sentinel]"))) s.remove();
+
+    // Avoid a trailing <br> right before a paragraph break ("\n" + "\n\n" -> "\n\n\n" desync).
+    const lastBeforeSplit = getLastMeaningfulNode(currentBlock);
+    if (lastBeforeSplit && isRealBr(lastBeforeSplit)) {
+      lastBeforeSplit.remove();
+    }
+
+    trimEdgeSpacesAtFragment(currentBlock, tailFrag);
+
+    const newBlock = createContinuationBlock(field.el, field.id);
+    newBlock.appendChild(tailFrag);
+    syncTrailingSentinel(currentBlock, true);
+    syncTrailingSentinel(newBlock, true);
+    currentBlock.insertAdjacentElement("afterend", newBlock);
+    setOffsetWithin(newBlock, 0);
+    this.commitFieldChange(field, { forceNewGroup: true });
+  }
+
+  private joinBlocksInField(field: FieldInfo, first: HTMLElement, second: HTMLElement) {
+    for (const s of Array.from(first.querySelectorAll("br[data-edit-sentinel]"))) s.remove();
+    const joinOffset = measureBrAwareNode(first);
+    while (second.firstChild) {
+      const child = second.firstChild;
+      if (isSentinelBr(child)) {
+        child.remove();
+      } else {
+        first.appendChild(child);
+      }
+    }
+    second.remove();
+    syncTrailingSentinel(first, this.getFieldBlocks(field).length > 1);
+    setOffsetWithin(first, joinOffset);
+    this.commitFieldChange(field, { forceNewGroup: true });
+  }
+
+  private guardCrossOwnerSelection(host: HTMLElement | undefined, range: Range): boolean {
+    if (!host || !host.hasAttribute("data-edit-list-host") || range.collapsed) return false;
+    const startEl = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement) as HTMLElement | null;
+    const endEl = (range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement) as HTMLElement | null;
+    const startOwner = startEl?.closest<HTMLElement>("[data-edit-field-owner]")?.getAttribute("data-edit-field-owner");
+    const endOwner = endEl?.closest<HTMLElement>("[data-edit-field-owner]")?.getAttribute("data-edit-field-owner");
+    if (!startOwner || !endOwner || startOwner === endOwner) return false;
+
+    // Delete within each owner separately without merging separate source <li> elements.
+    const touchedOwners = new Set<string>();
+    const items = Array.from(host.children).filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && c.hasAttribute("data-edit-field-owner") && range.intersectsNode(c),
+    );
+    const byOwner = new Map<string, HTMLElement[]>();
+    for (const item of items) {
+      const owner = item.getAttribute("data-edit-field-owner")!;
+      const list = byOwner.get(owner) ?? [];
+      list.push(item);
+      byOwner.set(owner, list);
+    }
+
+    let firstSurviving: HTMLElement | null = null;
+    for (const [owner, ownerItems] of byOwner.entries()) {
+      touchedOwners.add(owner);
+      const first = ownerItems[0];
+      const last = ownerItems[ownerItems.length - 1];
+      const subRange = document.createRange();
+      const firstR = document.createRange();
+      firstR.selectNodeContents(first);
+      if (range.compareBoundaryPoints(Range.START_TO_START, firstR) > 0) {
+        subRange.setStart(range.startContainer, range.startOffset);
+      } else {
+        subRange.setStart(first, 0);
+      }
+      const lastR = document.createRange();
+      lastR.selectNodeContents(last);
+      const endsInside = range.compareBoundaryPoints(Range.END_TO_END, lastR) < 0;
+      if (endsInside) subRange.setEnd(range.endContainer, range.endOffset);
+      else subRange.setEnd(last, last.childNodes.length);
+      subRange.deleteContents();
+      for (let k = 1; k < ownerItems.length; k++) {
+        const blk = ownerItems[k];
+        if (blk === last && endsInside) {
+          while (blk.firstChild) first.appendChild(blk.firstChild);
+        }
+        blk.remove();
+      }
+      syncTrailingSentinel(first, true);
+      if (!firstSurviving) firstSurviving = first;
+    }
+
+    if (firstSurviving) setOffsetWithin(firstSurviving, measureBrAwareNode(firstSurviving));
+    for (const owner of touchedOwners) {
+      const f = this.fields.get(owner);
+      if (f) this.commitFieldChange(f, { forceNewGroup: true });
+    }
+    return true;
+  }
+
+  private handleBlocksFieldBoundaryKey(field: FieldInfo, direction: "backward" | "forward", event: Event): boolean {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return false;
+    const range = sel.getRangeAt(0);
+    if (!range.collapsed) {
+      if (this.guardCrossOwnerSelection(field.host, range)) {
+        event.preventDefault();
+        return true;
+      }
+      if (this.collapseMultiBlockSelectionInField(field, range)) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.commitFieldChange(field, { forceNewGroup: true });
+        return true;
+      }
+      return false;
+    }
+
+    const currentBlock = this.getCurrentFieldBlock(field);
+    const offset = getOffsetWithin(currentBlock, range.startContainer, range.startOffset);
+    if (offset === undefined) return false;
+
+    if (direction === "backward" && offset === 0) {
+      const prev = currentBlock.previousElementSibling;
+      if (prev instanceof HTMLElement && prev.getAttribute("data-edit-field-owner") === field.id) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.joinBlocksInField(field, prev, currentBlock);
+        return true;
+      }
+      // At start of first block (or adjacent to a different source <li>): block cross-owner merge.
+      event.preventDefault();
+      return true;
+    }
+
+    if (direction === "forward" && offset === measureBrAwareNode(currentBlock)) {
+      const next = currentBlock.nextElementSibling;
+      if (next instanceof HTMLElement && next.getAttribute("data-edit-field-owner") === field.id) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.joinBlocksInField(field, currentBlock, next);
+        return true;
+      }
+      if (next instanceof HTMLElement && next.hasAttribute("data-edit-field-owner")) {
+        event.preventDefault();
+        return true;
+      }
+    }
+    return false;
+  }
+
   private handlePaste(event: ClipboardEvent) {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (!target) return;
+    if (target.closest("input, textarea, select") || target.closest("[data-edit-abbr-editor]")) return;
+    if (target.closest("[data-edit-ui]") && !target.closest("[data-edit-field]")) return;
     const field = this.findField(target);
     const doc = !field ? target.closest<HTMLElement>("[data-edit-doc]") : null;
     if (!field && !doc) return;
@@ -1879,7 +2914,59 @@ export class DomEditorController {
     if (!raw) return;
 
     if (field) {
-      document.execCommand("insertText", false, normalizeSingleLine(raw));
+      if (field.breakMode === "single") {
+        document.execCommand("insertText", false, normalizeSingleLine(raw));
+        this.commitFieldChange(field, { forceNewGroup: true });
+        return;
+      }
+      if (field.breakMode === "soft" || field.breakMode === "gap") {
+        this.insertPlainTextWithBreaks(field.el, raw, field.breakMode);
+        this.commitFieldChange(field, { forceNewGroup: true });
+        return;
+      }
+      // field.breakMode === "blocks"
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return;
+      const range = sel.getRangeAt(0);
+      if (this.guardCrossOwnerSelection(field.host, range)) return;
+      this.collapseMultiBlockSelectionInField(field, range);
+
+      const paragraphs = raw
+        .split(/\n[ \t]*\n+/)
+        .map((p) => normalizeMultiLine(p, "gap"))
+        .filter((p) => p.length > 0);
+
+      const currentBlock = this.getCurrentFieldBlock(field);
+      if (paragraphs.length <= 1) {
+        this.insertPlainTextWithBreaks(currentBlock, paragraphs[0] ?? "", "gap", this.getFieldBlocks(field).length > 1);
+        this.commitFieldChange(field, { forceNewGroup: true });
+        return;
+      }
+
+      const activeRange = sel.getRangeAt(0).cloneRange();
+      activeRange.deleteContents();
+      const tailRange = document.createRange();
+      tailRange.setStart(activeRange.startContainer, activeRange.startOffset);
+      tailRange.setEnd(currentBlock, currentBlock.childNodes.length);
+      const tailFrag = tailRange.extractContents();
+      for (const s of Array.from(tailFrag.querySelectorAll("br[data-edit-sentinel]"))) s.remove();
+
+      for (const s of Array.from(currentBlock.querySelectorAll("br[data-edit-sentinel]"))) s.remove();
+      appendTextWithBreaks(currentBlock, paragraphs[0]);
+      syncTrailingSentinel(currentBlock, true);
+
+      let lastNode: HTMLElement = currentBlock;
+      for (let i = 1; i < paragraphs.length; i++) {
+        const blk = createContinuationBlock(field.el, field.id);
+        appendTextWithBreaks(blk, paragraphs[i]);
+        lastNode.insertAdjacentElement("afterend", blk);
+        lastNode = blk;
+      }
+
+      const endCaret = measureBrAwareNode(lastNode);
+      if (tailFrag.childNodes.length > 0) lastNode.appendChild(tailFrag);
+      syncTrailingSentinel(lastNode, true);
+      setOffsetWithin(lastNode, endCaret);
       this.commitFieldChange(field, { forceNewGroup: true });
       return;
     }
@@ -1891,21 +2978,28 @@ export class DomEditorController {
       if (this.rangeSpansIsland(doc, range)) this.deleteSelectionPreservingIslands(doc, range);
 
       const paragraphs = raw
-        .split(/\n\s*\n+/)
-        .map((p) => p.replace(/\s*\n\s*/g, " ").trim())
-        .filter(Boolean);
+        .split(/\n[ \t]*\n+/)
+        .map((p) => normalizeMultiLine(p, "gap"))
+        .filter((p) => p.length > 0);
+
+      const activeRange = sel.getRangeAt(0);
+      let block: Node | null = activeRange.startContainer;
+      while (block && block.parentNode !== doc) {
+        if (block instanceof HTMLElement && block.tagName === "LI") break;
+        block = block.parentNode;
+      }
 
       if (paragraphs.length <= 1) {
-        document.execCommand("insertText", false, paragraphs[0] ?? "");
+        if (block instanceof HTMLElement && !block.matches(ISLAND_SELECTOR) && block.tagName !== "PRE") {
+          this.insertPlainTextWithBreaks(block, paragraphs[0] ?? "", "gap");
+        } else {
+          document.execCommand("insertText", false, paragraphs[0] ?? "");
+        }
         this.commitDocChanges(doc, { forceNewGroup: true });
         return;
       }
 
-      const activeRange = sel.getRangeAt(0);
       activeRange.deleteContents();
-      let block: Node | null = activeRange.startContainer;
-      while (block && block.parentNode !== doc) block = block.parentNode;
-
       if (!(block instanceof HTMLElement) || block.matches(ISLAND_SELECTOR)) {
         document.execCommand("insertText", false, paragraphs.join(" "));
         this.commitDocChanges(doc, { forceNewGroup: true });
@@ -1916,30 +3010,58 @@ export class DomEditorController {
       tailRange.setStart(activeRange.startContainer, activeRange.startOffset);
       tailRange.setEnd(block, block.childNodes.length);
       const tailFrag = tailRange.extractContents();
+      for (const s of Array.from(tailFrag.querySelectorAll("br[data-edit-sentinel]"))) s.remove();
 
-      block.appendChild(document.createTextNode(paragraphs[0]));
+      for (const s of Array.from(block.querySelectorAll("br[data-edit-sentinel]"))) s.remove();
+      appendTextWithBreaks(block, paragraphs[0]);
+      const isListItem = block.tagName === "LI";
       const srcAttr = block.getAttribute("data-edit-src");
       const slotAttr = block.getAttribute("data-edit-slot");
       let lastNode: HTMLElement = block;
 
       for (let i = 1; i < paragraphs.length; i++) {
-        const p = document.createElement("p");
-        if (srcAttr) p.setAttribute("data-edit-src", srcAttr);
-        if (slotAttr) p.setAttribute("data-edit-slot", slotAttr);
-        p.textContent = paragraphs[i];
-        lastNode.insertAdjacentElement("afterend", p);
-        lastNode = p;
+        const nextEl = document.createElement(isListItem ? "li" : "p");
+        if (!isListItem && srcAttr) nextEl.setAttribute("data-edit-src", srcAttr);
+        if (!isListItem && slotAttr) nextEl.setAttribute("data-edit-slot", slotAttr);
+        appendTextWithBreaks(nextEl, paragraphs[i]);
+        lastNode.insertAdjacentElement("afterend", nextEl);
+        lastNode = nextEl;
       }
 
-      const endCaret = lastNode.textContent?.length ?? 0;
-      if (tailFrag.textContent?.length) lastNode.appendChild(tailFrag);
+      const endCaret = measureBrAwareNode(lastNode);
+      if (tailFrag.childNodes.length > 0) lastNode.appendChild(tailFrag);
+      syncTrailingSentinel(lastNode);
       setOffsetWithin(lastNode, endCaret);
       this.commitDocChanges(doc, { forceNewGroup: true });
     }
   }
 
   private findField(el: HTMLElement | null): FieldInfo | null {
-    const match = el?.closest<HTMLElement>("[data-edit-field]");
+    if (!el) return null;
+    const ownerEl = el.closest<HTMLElement>("[data-edit-field-owner]");
+    if (ownerEl) {
+      const id = ownerEl.getAttribute("data-edit-field-owner");
+      if (id && this.fields.has(id)) return this.fields.get(id)!;
+    }
+    const hostEl = el.closest<HTMLElement>("[data-edit-field-host]");
+    if (hostEl) {
+      const id = hostEl.getAttribute("data-edit-field-host");
+      if (id && this.fields.has(id)) return this.fields.get(id)!;
+    }
+    const listHost = el.closest<HTMLElement>("[data-edit-list-host]");
+    if (listHost) {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && listHost.contains(sel.getRangeAt(0).startContainer)) {
+        const start = sel.getRangeAt(0).startContainer;
+        const startEl = start.nodeType === 1 ? (start as HTMLElement) : start.parentElement;
+        const liOwner = startEl?.closest<HTMLElement>("[data-edit-field-owner]")?.getAttribute("data-edit-field-owner");
+        if (liOwner && this.fields.has(liOwner)) return this.fields.get(liOwner)!;
+      }
+      const firstLi = listHost.querySelector<HTMLElement>("[data-edit-field-owner]");
+      const firstId = firstLi?.getAttribute("data-edit-field-owner");
+      if (firstId && this.fields.has(firstId)) return this.fields.get(firstId)!;
+    }
+    const match = el.closest<HTMLElement>("[data-edit-field]");
     return match ? this.fieldByEl.get(match) ?? null : null;
   }
 
@@ -2010,11 +3132,14 @@ export class DomEditorController {
         if (!target) return;
         const field = this.findField(target);
         if (field) {
-          if (field.trailingNbsp && field.el.textContent?.endsWith(field.trailingNbsp)) {
-            field.el.textContent = field.el.textContent.slice(0, -field.trailingNbsp.length);
+          if (field.trailingNbsp) {
+            const last = getLastMeaningfulNode(field.el);
+            if (last && last.nodeType === 3 && last.nodeValue?.endsWith(field.trailingNbsp)) {
+              last.nodeValue = last.nodeValue.slice(0, -field.trailingNbsp.length);
+            }
           }
-          const c = captureBlockCaret(field.el, false);
-          if (c) this.activeBeforeCaret.set(field.el, c);
+          const c = this.captureFieldCaret(field);
+          if (c) this.activeBeforeCaret.set(field.host ?? field.el, c);
           return;
         }
         const doc = target.closest<HTMLElement>("[data-edit-doc]");
@@ -2035,7 +3160,8 @@ export class DomEditorController {
         const field = this.findField(target);
         if (field) {
           if (field.trailingNbsp) {
-            field.el.textContent = normalizeSingleLine(field.el.textContent ?? "") + field.trailingNbsp;
+            const val = fieldDomToText(field.el, field.breakMode, field.original.includes("\u00a0"));
+            textToFieldDom(field.el, val, { trailingNbsp: field.trailingNbsp });
           }
           void this.store.flushNow();
           return;
@@ -2071,19 +3197,87 @@ export class DomEditorController {
 
         const target = event.target instanceof HTMLElement ? event.target : null;
         if (!target) return;
+        if (isImeComposingKeyEvent(event, this.composing)) return;
+        if (target.closest("input, textarea, select") || target.closest("[data-edit-abbr-editor]")) return;
+        if (target.closest("[data-edit-ui]") && !target.closest("[data-edit-field]")) return;
 
         const field = this.findField(target);
         if (field) {
           if (mod && key === "a") {
             event.preventDefault();
-            selectAllIn(field.el);
+            if (field.breakMode === "blocks") {
+              const blocks = this.getFieldBlocks(field);
+              const range = document.createRange();
+              range.setStart(blocks[0], 0);
+              const last = blocks[blocks.length - 1];
+              range.setEnd(last, last.childNodes.length);
+              const sel = window.getSelection();
+              sel?.removeAllRanges();
+              sel?.addRange(range);
+            } else {
+              selectAllIn(field.el);
+            }
             return;
           }
           if (event.key === "Enter") {
             event.preventDefault();
             event.stopPropagation();
+            if (event.shiftKey) {
+              if (field.breakMode === "single") {
+                field.el.blur();
+                return;
+              }
+              if (field.breakMode === "blocks") {
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0) {
+                  const r = sel.getRangeAt(0);
+                  if (this.guardCrossOwnerSelection(field.host, r)) return;
+                  this.collapseMultiBlockSelectionInField(field, r);
+                }
+                const blk = this.getCurrentFieldBlock(field);
+                const curSel = window.getSelection();
+                const adjBr = curSel && curSel.rangeCount > 0
+                  ? (findAdjacentRealBrAtCaret(blk as unknown as import("./markdown").NodeWithSiblings, curSel.getRangeAt(0) as unknown as { collapsed: boolean; startContainer: import("./markdown").NodeWithSiblings; startOffset: number }) as unknown as HTMLBRElement | null)
+                  : null;
+                if (adjBr && curSel) {
+                  // Two Shift+Returns in a row produce "\n\n", which stores and publishes as a new
+                  // paragraph/list item: promote to a real sibling block immediately while typing.
+                  const splitRange = document.createRange();
+                  splitRange.setStartBefore(adjBr);
+                  splitRange.collapse(true);
+                  adjBr.remove();
+                  curSel.removeAllRanges();
+                  curSel.addRange(splitRange);
+                  this.splitBlocksFieldAtCaret(field);
+                  return;
+                }
+                if (insertBreaksInElement(blk, 1, { requireEmptySentinel: true })) {
+                  this.commitFieldChange(field, { forceNewGroup: true });
+                }
+                return;
+              }
+              if (insertBreaksInElement(field.el, 1)) {
+                this.commitFieldChange(field, { forceNewGroup: true });
+              }
+              return;
+            }
+            if (field.breakMode === "gap") {
+              if (insertBreaksInElement(field.el, 2)) {
+                this.commitFieldChange(field, { forceNewGroup: true });
+              }
+              return;
+            }
+            if (field.breakMode === "blocks") {
+              this.splitBlocksFieldAtCaret(field);
+              return;
+            }
             field.el.blur();
             return;
+          }
+          if (field.breakMode === "blocks" && (event.key === "Backspace" || event.key === "Delete")) {
+            if (this.handleBlocksFieldBoundaryKey(field, event.key === "Backspace" ? "backward" : "forward", event)) {
+              return;
+            }
           }
           if (mod && (key === "b" || key === "i")) {
             event.preventDefault();
@@ -2111,6 +3305,35 @@ export class DomEditorController {
         if (mod && key === "a") {
           event.preventDefault();
           selectAllIn(doc);
+          return;
+        }
+        if (event.key === "Enter" && event.shiftKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          const sel = window.getSelection();
+          if (!sel || sel.rangeCount === 0) return;
+          const range = sel.getRangeAt(0);
+          if (this.rangeSpansIsland(doc, range)) {
+            this.deleteSelectionPreservingIslands(doc, range);
+          }
+          const curRange = sel.getRangeAt(0);
+          let block: Node | null = curRange.startContainer;
+          while (block && block.parentNode !== doc) {
+            if (block instanceof HTMLElement && (block.tagName === "LI" || block.tagName === "P" || /^H[1-6]$/.test(block.tagName))) {
+              break;
+            }
+            block = block.parentNode;
+          }
+          if (block instanceof HTMLElement && !block.matches(ISLAND_SELECTOR)) {
+            if (block.tagName === "PRE") {
+              document.execCommand("insertText", false, "\n");
+              this.commitDocChanges(doc, { forceNewGroup: true });
+              return;
+            }
+            if (insertBreaksInElement(block, 1, { escapeInlineBoundary: true })) {
+              this.commitDocChanges(doc, { forceNewGroup: true });
+            }
+          }
           return;
         }
         if (mod && (key === "b" || key === "i")) {
@@ -2150,11 +3373,61 @@ export class DomEditorController {
       (event: InputEvent) => {
         this.lastInputType = event.inputType;
         const target = event.target instanceof HTMLElement ? event.target : null;
-        if (!target || this.findField(target)) return;
+        if (!target || target.closest("input, textarea, select") || target.closest("[data-edit-abbr-editor]")) return;
+        if (target.closest("[data-edit-ui]") && !target.closest("[data-edit-field]")) return;
+        const field = this.findField(target);
+        if (field) {
+          if (field.breakMode === "blocks") {
+            if (event.inputType.startsWith("delete")) {
+              const dir =
+                event.inputType === "deleteContentBackward" || event.inputType === "deleteWordBackward"
+                  ? "backward"
+                  : event.inputType === "deleteContentForward" || event.inputType === "deleteWordForward"
+                    ? "forward"
+                    : null;
+              if (dir) this.handleBlocksFieldBoundaryKey(field, dir, event);
+            } else if (event.inputType === "insertText" && !this.composing) {
+              const sel = window.getSelection();
+              if (sel && sel.rangeCount > 0 && !sel.getRangeAt(0).collapsed) {
+                const range = sel.getRangeAt(0);
+                if (this.guardCrossOwnerSelection(field.host, range)) {
+                  event.preventDefault();
+                  return;
+                }
+                if (this.collapseMultiBlockSelectionInField(field, range)) {
+                  event.preventDefault();
+                  const text = event.data ?? "";
+                  if (text) {
+                    const curSel = window.getSelection();
+                    if (curSel && curSel.rangeCount > 0) {
+                      const r = curSel.getRangeAt(0);
+                      const tn = document.createTextNode(text);
+                      r.insertNode(tn);
+                      const after = document.createRange();
+                      after.setStart(tn, tn.nodeValue?.length ?? 0);
+                      after.collapse(true);
+                      curSel.removeAllRanges();
+                      curSel.addRange(after);
+                    }
+                  }
+                  const curBlk = this.getCurrentFieldBlock(field);
+                  syncTrailingSentinel(curBlk, this.getFieldBlocks(field).length > 1);
+                  this.commitFieldChange(field, { forceNewGroup: true });
+                }
+              }
+            }
+          }
+          return;
+        }
         const doc = target.closest<HTMLElement>("[data-edit-doc]");
         if (!doc) return;
 
-        if (event.inputType.startsWith("delete") || event.inputType === "insertText" || event.inputType === "insertParagraph") {
+        if (
+          event.inputType.startsWith("delete") ||
+          event.inputType === "insertText" ||
+          event.inputType === "insertParagraph" ||
+          event.inputType === "insertLineBreak"
+        ) {
           const dir =
             event.inputType === "deleteContentBackward" || event.inputType === "deleteWordBackward"
               ? "backward"
@@ -2172,9 +3445,11 @@ export class DomEditorController {
       (event: Event) => {
         if (this.applying || this.composing) return;
         const target = event.target instanceof HTMLElement ? event.target : null;
-        if (!target) return;
+        if (!target || target.closest("input, textarea, select") || target.closest("[data-edit-abbr-editor]")) return;
+        if (target.closest("[data-edit-ui]") && !target.closest("[data-edit-field]")) return;
         const isBoundaryBurst =
           this.lastInputType === "insertParagraph" ||
+          this.lastInputType === "insertLineBreak" ||
           this.lastInputType === "insertFromPaste" ||
           (event as InputEvent).data === " ";
 
@@ -2184,7 +3459,12 @@ export class DomEditorController {
           return;
         }
         const doc = target.closest<HTMLElement>("[data-edit-doc]");
-        if (doc) this.commitDocChanges(doc, { forceNewGroup: isBoundaryBurst });
+        if (doc) {
+          for (const blk of docBlocksOf(doc)) {
+            if (blk.querySelector("br[data-edit-sentinel]")) syncTrailingSentinel(blk);
+          }
+          this.commitDocChanges(doc, { forceNewGroup: isBoundaryBurst });
+        }
       },
       { capture: true },
     );

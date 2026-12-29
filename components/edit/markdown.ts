@@ -2,6 +2,7 @@
 // Pure functions with zero browser globals so they run in both browser and Node tests.
 
 export type EditKind = "case-body" | "caption" | "text" | "abbr-title";
+export type FieldBreakMode = "single" | "soft" | "gap" | "blocks";
 
 export interface BlockCaret {
   blockIndex: number;
@@ -57,6 +58,14 @@ export function normalizeSingleLine(text: string, keepAuthorNbsp = false): strin
   return normalizePlainText(text, keepAuthorNbsp).replace(/[ \t\n]+/g, " ").trim();
 }
 
+export function normalizeMultiLine(text: string, mode: FieldBreakMode, keepAuthorNbsp = false): string {
+  if (mode === "single") return normalizeSingleLine(text, keepAuthorNbsp);
+  return normalizePlainText(text, keepAuthorNbsp)
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n");
+}
+
 export function parseEditSrc(src: string | null | undefined): { slug: string; start: number; end: number } | null {
   if (!src) return null;
   const match = /^([a-z0-9-]+):(\d+):(\d+)$/i.exec(src.trim());
@@ -68,11 +77,34 @@ export function parseEditSrc(src: string | null | undefined): { slug: string; st
 }
 
 function escapeAttr(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\r/g, "&#13;")
+    .replace(/\n/g, "&#10;");
 }
 
 function unescapeAttr(value: string): string {
-  return value.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  return value.replace(/&(?:amp|quot|lt|gt|#0*10|#x0*a|#0*13|#x0*d);/gi, (entity) => {
+    const lower = entity.toLowerCase();
+    if (lower === "&amp;") return "&";
+    if (lower === "&quot;") return '"';
+    if (lower === "&lt;") return "<";
+    if (lower === "&gt;") return ">";
+    if (lower.startsWith("&#") && (lower.endsWith("10;") || lower.endsWith("a;"))) return "\n";
+    if (lower.startsWith("&#") && (lower.endsWith("13;") || lower.endsWith("d;"))) return "\r";
+    return entity;
+  });
+}
+
+// Escape literally typed <br> / <br/> / <br /> (and pre-existing &lt;br&gt; chains) in
+// markdown text nodes so they never turn into real line breaks on load or publish.
+function escapeLiteralBrInText(text: string): string {
+  return text
+    .replace(/&(?=(?:amp;)*lt;br\s*\/?&gt;)/gi, "&amp;")
+    .replace(/<(br\s*\/?)>/gi, "&lt;$1&gt;");
 }
 
 export interface DomLikeNode {
@@ -95,19 +127,69 @@ function hasClass(node: DomLikeNode, cls: string): boolean {
   return raw.split(/\s+/).includes(cls);
 }
 
-// Move leading/trailing spaces outside inline markdown markers (**bold**, *italic*, [link](href)).
+// Move leading/trailing spaces and <br> tags outside inline markdown markers (**bold**, *italic*, [link](href)).
 function wrapInlineWithMovedSpaces(
   outSoFar: string,
   inner: string,
   wrap: (core: string) => string,
 ): string {
   if (!inner) return "";
-  const lead = /^(\s*)/.exec(inner)?.[1] ?? "";
-  const trail = /(\s*)$/.exec(inner)?.[1] ?? "";
+  const lead = /^((?:\s|<br>)*)/.exec(inner)?.[1] ?? "";
+  const trail = /((?:\s|<br>)*)$/.exec(inner)?.[1] ?? "";
   const core = inner.slice(lead.length, inner.length - trail.length);
   if (!core) return inner;
-  const cleanLead = outSoFar.endsWith(" ") && lead ? "" : lead;
+  const cleanLead = outSoFar.endsWith(" ") && lead.startsWith(" ") ? lead.slice(1) : lead;
   return `${cleanLead}${wrap(core)}${trail}`;
+}
+
+function hasSentinelBr(node: DomLikeNode): boolean {
+  if (node.nodeType === 1) {
+    if (tagOf(node) === "br" && node.getAttribute?.("data-edit-sentinel") != null) return true;
+    for (let i = 0; i < node.childNodes.length; i++) {
+      if (hasSentinelBr(node.childNodes[i])) return true;
+    }
+  }
+  return false;
+}
+
+function finalizeBlockInline(raw: string, hadSentinel: boolean): string {
+  const cleaned = raw.replace(/[ \t]*<br>[ \t]*/g, "<br>").replace(/[ \t]+\n/g, "\n").trim();
+  if (!hadSentinel && cleaned.endsWith("<br>")) {
+    return cleaned.slice(0, -4).trimEnd();
+  }
+  return cleaned;
+}
+
+export function fieldDomToText(el: DomLikeNode, mode: FieldBreakMode, keepAuthorNbsp = false): string {
+  let out = "";
+  const walk = (nodes: ArrayLike<DomLikeNode>) => {
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (node.nodeType === 3) {
+        out += normalizePlainText(node.textContent ?? "", keepAuthorNbsp);
+        continue;
+      }
+      if (node.nodeType !== 1) continue;
+      const tag = tagOf(node);
+      if (tag === "br") {
+        if (node.getAttribute?.("data-edit-sentinel") != null) continue;
+        out += "\n";
+        continue;
+      }
+      if ((tag === "div" || tag === "p") && out.length > 0 && !out.endsWith("\n")) {
+        out += "\n";
+      }
+      walk(node.childNodes);
+    }
+  };
+  walk(el.childNodes);
+  const normalized = normalizeMultiLine(out, mode, keepAuthorNbsp);
+  // A bare browser-inserted <br> inside an otherwise empty block (e.g. after select-all + Backspace)
+  // has no sentinel and represents an empty field, not a literal "\n" line break.
+  if (mode !== "single" && normalized === "\n" && !hasSentinelBr(el)) {
+    return "";
+  }
+  return normalized;
 }
 
 export function inlineNodesToMarkdown(nodes: ArrayLike<DomLikeNode>, keepAuthorNbsp = false): string {
@@ -116,13 +198,15 @@ export function inlineNodesToMarkdown(nodes: ArrayLike<DomLikeNode>, keepAuthorN
     const node = nodes[i];
     if (node.nodeType === 3) {
       const raw = node.textContent ?? "";
-      out += keepAuthorNbsp ? raw : raw.replace(/\u00a0/g, " ");
+      const cleaned = keepAuthorNbsp ? raw : raw.replace(/\u00a0/g, " ");
+      out += escapeLiteralBrInText(cleaned);
       continue;
     }
     if (node.nodeType !== 1) continue;
     const tag = tagOf(node);
     if (tag === "br") {
-      if (i < nodes.length - 1) out += "\n";
+      if (node.getAttribute?.("data-edit-sentinel") != null) continue;
+      out += "<br>";
       continue;
     }
     if (tag === "strong" || tag === "b") {
@@ -163,25 +247,28 @@ export function blockElementToMarkdown(el: DomLikeNode, keepAuthorNbsp = false):
 
   if (/^h[1-6]$/.test(tag)) {
     const prefix = "#".repeat(Number(tag[1]));
+    const hadSentinel = hasSentinelBr(el);
     if (hasClass(el, "split-heading")) {
       let titlePart = "";
       let detailPart = "";
+      let detailSentinel = false;
       for (let i = 0; i < el.childNodes.length; i++) {
         const child = el.childNodes[i];
         if (child.nodeType === 1 && hasClass(child, "split-heading-detail")) {
+          detailSentinel = detailSentinel || hasSentinelBr(child);
           detailPart += inlineNodesToMarkdown(child.childNodes, keepAuthorNbsp);
         } else {
-          titlePart +=
-            child.nodeType === 3
-              ? normalizePlainText(child.textContent ?? "", keepAuthorNbsp)
-              : inlineNodesToMarkdown([child], keepAuthorNbsp);
+          titlePart += inlineNodesToMarkdown([child], keepAuthorNbsp);
         }
       }
-      const cleanTitle = titlePart.replace(/\s+/g, " ").trim();
-      const cleanDetail = detailPart.replace(/\s+/g, " ").trim();
+      const cleanTitle = finalizeBlockInline(titlePart.replace(/[ \t\r\n]+/g, " "), hadSentinel);
+      const cleanDetail = finalizeBlockInline(detailPart.replace(/[ \t\r\n]+/g, " "), detailSentinel);
       return cleanDetail ? `${prefix} ${cleanTitle} - ${cleanDetail}` : `${prefix} ${cleanTitle}`;
     }
-    const text = inlineNodesToMarkdown(el.childNodes, keepAuthorNbsp).replace(/\s*\n+\s*/g, " ").trim();
+    const text = finalizeBlockInline(
+      inlineNodesToMarkdown(el.childNodes, keepAuthorNbsp).replace(/[ \t\r\n]+/g, " "),
+      hadSentinel,
+    );
     return `${prefix} ${text}`;
   }
 
@@ -191,7 +278,10 @@ export function blockElementToMarkdown(el: DomLikeNode, keepAuthorNbsp = false):
     for (let i = 0; i < el.childNodes.length; i++) {
       const child = el.childNodes[i];
       if (child.nodeType !== 1 || tagOf(child) !== "li") continue;
-      const itemText = inlineNodesToMarkdown(child.childNodes, keepAuthorNbsp).replace(/\s*\n+\s*/g, " ").trim();
+      const itemText = finalizeBlockInline(
+        inlineNodesToMarkdown(child.childNodes, keepAuthorNbsp).replace(/[ \t\r\n]+/g, " "),
+        hasSentinelBr(child),
+      );
       lines.push(tag === "ol" ? `${num++}. ${itemText}` : `- ${itemText}`);
     }
     return lines.join("\n");
@@ -216,7 +306,7 @@ export function blockElementToMarkdown(el: DomLikeNode, keepAuthorNbsp = false):
     return `\`\`\`\n${code}\n\`\`\``;
   }
 
-  return inlineNodesToMarkdown(el.childNodes, keepAuthorNbsp).replace(/[ \t]+\n/g, "\n").trim();
+  return finalizeBlockInline(inlineNodesToMarkdown(el.childNodes, keepAuthorNbsp), hasSentinelBr(el));
 }
 
 export function blocksToMarkdown(elements: DomLikeNode[], keepAuthorNbsp = false): string {
@@ -238,6 +328,28 @@ export function inlineMarkdownToHtml(src: string): string {
   const n = src.length;
 
   while (i < n) {
+    if (src[i] === "&") {
+      const escapedChain = /^&amp;((?:amp;)*lt;br\s*\/?&gt;)/i.exec(src.slice(i));
+      if (escapedChain) {
+        out += `&amp;${escapedChain[1]}`;
+        i += escapedChain[0].length;
+        continue;
+      }
+      const literalBr = /^&lt;(br\s*\/?)&gt;/i.exec(src.slice(i));
+      if (literalBr) {
+        out += `&lt;${literalBr[1]}&gt;`;
+        i += literalBr[0].length;
+        continue;
+      }
+    }
+    if (src[i] === "<") {
+      const brMatch = /^<br\s*\/?>/i.exec(src.slice(i));
+      if (brMatch) {
+        out += "<br>";
+        i += brMatch[0].length;
+        continue;
+      }
+    }
     if (src.startsWith("<abbr ", i) || src.startsWith("<abbr>", i)) {
       const match = /^<abbr(?:\s+title="([^"]*)")?\s*>([\s\S]*?)<\/abbr>/i.exec(src.slice(i));
       if (match) {
@@ -381,11 +493,148 @@ export function markdownToBlocks(markdown: string, options?: { columns?: boolean
 }
 
 export function parseStageHeading(headingText: string, index: number): { label: string; subtitle: string } {
-  const trimmed = headingText.trim();
+  const trimmed = headingText
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/&lt;(br\s*\/?)&gt;/gi, "<$1>")
+    .replace(/\s+/g, " ")
+    .trim();
   const colon = trimmed.indexOf(":");
   if (colon < 0) return { label: trimmed || `Step ${index + 1}`, subtitle: "" };
   return {
     label: trimmed.slice(0, colon).trim() || `Step ${index + 1}`,
     subtitle: trimmed.slice(colon + 1).trim(),
   };
+}
+
+// Pure DOM-editor helpers shared with domEditor.ts so every fix rule is directly unit-tested in Node.
+
+export function isImeComposingKeyEvent(
+  event: { isComposing?: boolean; keyCode?: number },
+  composing: boolean,
+): boolean {
+  return Boolean(composing || event.isComposing || event.keyCode === 229);
+}
+
+export function shouldSkipFieldRegistration(
+  el: { hasAttribute(name: string): boolean; closest(sel: string): unknown } | null,
+  alreadyRegistered: boolean,
+): boolean {
+  if (!el || alreadyRegistered) return true;
+  if (el.hasAttribute("data-edit-field-owner")) return true;
+  if (el.closest("[data-edit-ui]")) return true;
+  if (el.closest(".rf-flip-card, .rf-flip-colon, .case-video-time, .case-video-controls")) return true;
+  return false;
+}
+
+export function blockEndsWithRealBr(node: DomLikeNode): boolean {
+  for (let i = node.childNodes.length - 1; i >= 0; i--) {
+    const child = node.childNodes[i];
+    if (child.nodeType === 1 && tagOf(child) === "br" && child.getAttribute?.("data-edit-sentinel") != null) {
+      continue;
+    }
+    if (child.nodeType === 3) {
+      if ((child.textContent?.length ?? 0) > 0) return false;
+      continue;
+    }
+    if (child.nodeType === 1) {
+      if (tagOf(child) === "br") return true;
+      return blockEndsWithRealBr(child);
+    }
+  }
+  return false;
+}
+
+export function needsTrailingSentinelOnBlock(node: DomLikeNode, requireEmptySentinel = false): boolean {
+  let hasAnyMeaningful = false;
+  for (let i = node.childNodes.length - 1; i >= 0; i--) {
+    const child = node.childNodes[i];
+    if (child.nodeType === 1 && tagOf(child) === "br" && child.getAttribute?.("data-edit-sentinel") != null) {
+      continue;
+    }
+    if (child.nodeType === 3 && (child.textContent?.length ?? 0) === 0) continue;
+    hasAnyMeaningful = true;
+    break;
+  }
+  if (!hasAnyMeaningful) return requireEmptySentinel;
+  return blockEndsWithRealBr(node);
+}
+
+export interface NodeWithSiblings {
+  nodeType: number;
+  tagName?: string;
+  nodeName?: string;
+  nodeValue?: string | null;
+  childNodes: ArrayLike<NodeWithSiblings>;
+  previousSibling: NodeWithSiblings | null;
+  nextSibling: NodeWithSiblings | null;
+  hasAttribute?(name: string): boolean;
+  getAttribute?(name: string): string | null;
+  contains?(other: NodeWithSiblings): boolean;
+}
+
+function isRealBrLike(node: NodeWithSiblings | null): boolean {
+  if (!node || node.nodeType !== 1) return false;
+  const tag = (node.tagName || node.nodeName || "").toLowerCase();
+  if (tag !== "br") return false;
+  return !(node.hasAttribute?.("data-edit-sentinel") || node.getAttribute?.("data-edit-sentinel") != null);
+}
+
+function isSentinelBrLike(node: NodeWithSiblings | null): boolean {
+  if (!node || node.nodeType !== 1) return false;
+  const tag = (node.tagName || node.nodeName || "").toLowerCase();
+  if (tag !== "br") return false;
+  return Boolean(node.hasAttribute?.("data-edit-sentinel") || node.getAttribute?.("data-edit-sentinel") != null);
+}
+
+export function findAdjacentRealBrAtCaret<T extends NodeWithSiblings>(
+  block: T,
+  range: { collapsed: boolean; startContainer: T; startOffset: number },
+): T | null {
+  if (!range.collapsed) return null;
+  if (block.contains && !block.contains(range.startContainer)) return null;
+  const isEmptyText = (n: NodeWithSiblings | null) => n !== null && n.nodeType === 3 && (n.nodeValue?.length ?? 0) === 0;
+
+  if (range.startContainer.nodeType === 1) {
+    const container = range.startContainer;
+    let prev: NodeWithSiblings | null = container.childNodes[range.startOffset - 1] ?? null;
+    while (isEmptyText(prev)) prev = prev!.previousSibling;
+    if (isRealBrLike(prev)) return prev as T;
+
+    let next: NodeWithSiblings | null = container.childNodes[range.startOffset] ?? null;
+    while (isEmptyText(next) || isSentinelBrLike(next)) next = next!.nextSibling;
+    if (isRealBrLike(next)) return next as T;
+    return null;
+  }
+
+  if (range.startContainer.nodeType === 3) {
+    const tn = range.startContainer;
+    if (range.startOffset === 0) {
+      let prev: NodeWithSiblings | null = tn.previousSibling;
+      while (isEmptyText(prev)) prev = prev!.previousSibling;
+      if (isRealBrLike(prev)) return prev as T;
+    }
+    if (range.startOffset === (tn.nodeValue?.length ?? 0)) {
+      let next: NodeWithSiblings | null = tn.nextSibling;
+      while (isEmptyText(next) || isSentinelBrLike(next)) next = next!.nextSibling;
+      if (isRealBrLike(next)) return next as T;
+    }
+  }
+  return null;
+}
+
+export function planMultiBlockSelectionCollapse(
+  blocks: readonly string[],
+  startBlockIndex: number,
+  startOffset: number,
+  endBlockIndex: number,
+  endOffset: number,
+): { blocks: string[]; caretBlockIndex: number; caretOffset: number } {
+  const before = blocks[startBlockIndex].slice(0, startOffset);
+  const after = blocks[endBlockIndex].slice(endOffset);
+  const next = [
+    ...blocks.slice(0, startBlockIndex),
+    before + after,
+    ...blocks.slice(endBlockIndex + 1),
+  ];
+  return { blocks: next, caretBlockIndex: startBlockIndex, caretOffset: before.length };
 }

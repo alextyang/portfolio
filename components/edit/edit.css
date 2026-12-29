@@ -4,7 +4,10 @@
 /* Undo Chromium/WebKit UA [contenteditable] line-break/overflow-wrap overrides so
    line wrapping at narrow widths stays 100% identical to the public build. */
 [data-edit-field],
-[data-edit-doc] {
+[data-edit-doc],
+[data-edit-block-host],
+[data-edit-list-host],
+[data-edit-abbr-editor] {
   -webkit-line-break: auto;
   line-break: auto;
   overflow-wrap: inherit;
@@ -13,6 +16,8 @@
 /* Preserve normal spaces while typing (no browser nbsp insertion or collapsing)
    on editable text only, never on figures or islands. */
 [data-edit-field],
+[data-edit-field-owner],
+[data-edit-abbr-editor],
 [data-edit-doc] > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote) {
   white-space: pre-wrap;
 }
@@ -22,23 +27,30 @@
 }
 
 [data-edit-field],
+[data-edit-field-owner],
 [data-edit-doc] :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre) {
   cursor: text;
   transition: background-color 110ms ease;
 }
 
 [data-edit-field]:hover:not(:focus):not(:focus-within),
+[data-edit-block-host]:not(:focus-within) [data-edit-field-owner]:hover,
+[data-edit-list-host]:not(:focus-within) [data-edit-field-owner]:hover,
 [data-edit-doc]:not(:focus-within) :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre):hover {
   background-color: rgba(24, 117, 148, 0.045);
 }
 
 [data-edit-field]:focus,
+[data-edit-block-host]:focus,
+[data-edit-list-host]:focus,
 [data-edit-doc]:focus {
   outline: none !important;
   box-shadow: none !important;
   background-color: transparent !important;
 }
 
+[data-edit-block-host]:focus [data-edit-field-owner]:hover,
+[data-edit-list-host]:focus [data-edit-field-owner]:hover,
 [data-edit-doc]:focus :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre):hover {
   background-color: transparent;
 }

@@ -6,10 +6,17 @@ import path from "node:path";
 import test from "node:test";
 import {
   blocksToMarkdown,
+  fieldDomToText,
+  findAdjacentRealBrAtCaret,
   inlineMarkdownToHtml,
+  isImeComposingKeyEvent,
   markdownToBlocks,
+  needsTrailingSentinelOnBlock,
+  normalizeMultiLine,
   parseEditSrc,
   parseStageHeading,
+  planMultiBlockSelectionCollapse,
+  shouldSkipFieldRegistration,
 } from "../../components/edit/markdown.ts";
 import { EditStore, mergeEditRecords } from "../../components/edit/store.ts";
 import {
@@ -614,7 +621,6 @@ test("escapeForTemplateLiteral escapes backticks, backslashes, and template expr
   assert.equal(escapeForTemplateLiteral("use `x` and ${y} and \\z"), "use \\`x\\` and \\${y} and \\\\z");
 });
 
-
 test("home aliases share edits, persisted undo and server keys", async () => {
   const oldStorage = globalThis.localStorage;
   const oldFetch = globalThis.fetch;
@@ -647,5 +653,615 @@ test("home aliases share edits, persisted undo and server keys", async () => {
   } finally {
     stores.forEach(store => store.dispose());
     globalThis.localStorage = oldStorage; globalThis.fetch = oldFetch;
+  }
+});
+
+test("markdown round trip preserves <br> hard breaks in paragraphs, lists, quotes, headings, SplitHeading, inline formatting, and abbr tooltips", () => {
+  const nodes = [
+    el("h1", ["Stage 2:", el("br"), "Machine-fillable designs"]),
+    el("h2", ["Build the", el("br"), "schedule ", el("span", ["45", el("br"), "minutes"], { class: "split-heading-detail" })], {
+      class: "split-heading",
+    }),
+    el("p", [
+      "Line one",
+      el("br"),
+      "Line two",
+      el("br"),
+      el("br"),
+      "After double break with ",
+      el("strong", ["bold", el("br"), "wrapped"]),
+      " and ",
+      el("span", ["QA"], { "data-edit-abbr-title": "Line 1\nLine 2\n\nSecond paragraph" }),
+      ".",
+    ]),
+    el("ul", [
+      el("li", ["Bullet one", el("br"), "continued"]),
+      el("li", ["Bullet two", el("br", [], { "data-edit-sentinel": "" })]),
+    ]),
+    el("ol", [el("li", ["Step 1", el("br"), "details"])]),
+    el("blockquote", [el("p", ["Quote line 1", el("br"), "Quote line 2"])]),
+    // Empty placeholder <p><br></p> should not produce text.
+    el("p", [el("br")]),
+    // Trailing break with sentinel keeps the real <br>.
+    el("p", ["Trailing", el("br"), el("br", [], { "data-edit-sentinel": "" })]),
+  ];
+
+  const md = blocksToMarkdown(nodes);
+  assert.equal(
+    md,
+    [
+      "# Stage 2:<br>Machine-fillable designs",
+      "## Build the<br>schedule - 45<br>minutes",
+      'Line one<br>Line two<br><br>After double break with **bold<br>wrapped** and <abbr title="Line 1&#10;Line 2&#10;&#10;Second paragraph">QA</abbr>.',
+      "- Bullet one<br>continued\n- Bullet two",
+      "1. Step 1<br>details",
+      "> Quote line 1<br>Quote line 2",
+      "Trailing<br>",
+    ].join("\n\n"),
+  );
+
+  const parsed = markdownToBlocks(md, { columns: true });
+  assert.equal(parsed.length, 7);
+  assert.equal(parsed[0].html, "Stage 2:<br>Machine-fillable designs");
+  assert.equal(parsed[1].splitHeading, true);
+  assert.equal(
+    parsed[1].html,
+    'Build the<br>schedule <span class="split-heading-detail">45<br>minutes</span>',
+  );
+  assert.match(parsed[2].html, /Line one<br>Line two<br><br>After double break with <strong>bold<br>wrapped<\/strong>/);
+  assert.match(parsed[2].html, /data-edit-abbr-title="Line 1&#10;Line 2&#10;&#10;Second paragraph"/);
+  assert.equal(parsed[3].html, "<li>Bullet one<br>continued</li><li>Bullet two</li>");
+  assert.equal(parsed[4].html, "<li>Step 1<br>details</li>");
+  assert.equal(parsed[5].html, "<p>Quote line 1<br>Quote line 2</p>");
+  assert.equal(parsed[6].html, "Trailing<br>");
+
+  assert.deepEqual(parseStageHeading("Stage 2:<br>Machine-fillable designs", 1), {
+    label: "Stage 2",
+    subtitle: "Machine-fillable designs",
+  });
+});
+
+test("fieldDomToText and normalizeMultiLine preserve line breaks, paragraph gaps, and ignore sentinel <br>", () => {
+  const gapEl = el("p", [
+    "First line",
+    el("br"),
+    "Second line",
+    el("br"),
+    el("br"),
+    "Next para",
+    el("br", [], { "data-edit-sentinel": "" }),
+  ]);
+  assert.equal(fieldDomToText(gapEl, "gap"), "First line\nSecond line\n\nNext para");
+  assert.equal(fieldDomToText(gapEl, "single"), "First line Second line Next para");
+
+  const trailingEl = el("p", ["Hello", el("br"), el("br", [], { "data-edit-sentinel": "" })]);
+  assert.equal(fieldDomToText(trailingEl, "soft"), "Hello\n");
+
+  const emptyEl = el("p", [el("br", [], { "data-edit-sentinel": "" })]);
+  assert.equal(fieldDomToText(emptyEl, "gap"), "");
+  // Bare browser-inserted <br> with no sentinel after select-all + Backspace also serializes to "".
+  const browserEmptyEl = el("p", [el("br")]);
+  assert.equal(fieldDomToText(browserEmptyEl, "gap"), "");
+  assert.equal(normalizeMultiLine("  One   two \n\n  Three\r\nFour  ", "gap"), "One two\n\nThree\nFour");
+});
+
+test("apply.mjs writes JSX <br />, repeats JSX <p>/<li> minus key/id/mt-0!, writes string/caption \\n, and recognizes alreadyApplied", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portfolio-apply-breaks-"));
+  try {
+    const contentDir = path.join(tmp, "content", "demo");
+    const compDir = path.join(tmp, "components", "content");
+    fs.mkdirSync(contentDir, { recursive: true });
+    fs.mkdirSync(compDir, { recursive: true });
+
+    const contentPath = path.join(contentDir, "content.tsx");
+    const origContent = [
+      "export default `Paragraph one.",
+      "",
+      "FIGURE (Demo | Single line caption)",
+      "`;",
+      "",
+    ].join("\n");
+    fs.writeFileSync(contentPath, origContent, "utf8");
+
+    const jsxPath = path.join(compDir, "pageBlock.tsx");
+    fs.writeFileSync(
+      jsxPath,
+      [
+        `export const SUBTITLE = "Original string subtitle.";`,
+        `export function Block() {`,
+        `  return (`,
+        `    <div>`,
+        `      <h2>Sample Heading</h2>`,
+        `      <span data-ink="intro-prefix">Hi! I&apos;m building{" "}</span>`,
+        `      <p key="k1" id="p1" data-ink="work" className="mt-0! max-w-[31rem]">First intro paragraph.</p>`,
+        `      <ul>`,
+        `        <li key="l1" id="li1" className="mt-0!">First list item.</li>`,
+        `      </ul>`,
+        `      <div data-ink="genre-caption">`,
+        `        <p className="opacity-60 sans small">Poster subtitle text.</p>`,
+        `      </div>`,
+        `      <figcaption className="case-caption">Gallery caption text.</figcaption>`,
+        `    </div>`,
+        `  );`,
+        `}`,
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const tpl = findContentTemplateLiteral(origContent);
+    const pStart = tpl.runtime.indexOf("Paragraph one.");
+    const cStart = tpl.runtime.indexOf("Single line caption");
+
+    const editsPath = path.join(tmp, "edits.json");
+    fs.writeFileSync(
+      editsPath,
+      JSON.stringify({
+        version: 1,
+        edits: {
+          "/case/demo::p1": {
+            id: "p1",
+            page: "/case/demo",
+            kind: "case-body",
+            slug: "demo",
+            start: pStart,
+            end: pStart + "Paragraph one.".length,
+            original: "Paragraph one.",
+            value: "Paragraph<br>one.<br><br>Line three.",
+            source: "demo:0:14",
+            commit: "c1",
+            updatedAt: 1,
+          },
+          "/case/demo::cap": {
+            id: "cap",
+            page: "/case/demo",
+            kind: "caption",
+            slug: "demo",
+            start: cStart,
+            end: cStart + "Single line caption".length,
+            original: "Single line caption",
+            value: "Caption line 1\nCaption line 2\n\nCaption para 2",
+            source: "demo:cap",
+            commit: "c1",
+            updatedAt: 2,
+          },
+          "/::sub": {
+            id: "sub",
+            page: "/",
+            kind: "text",
+            original: "Original string subtitle.",
+            value: "Line one\nLine two\n\nPara two",
+            source: "cases:subtitle",
+            commit: "c1",
+            updatedAt: 3,
+          },
+          "/::name": {
+            id: "name",
+            page: "/",
+            kind: "text",
+            original: "Sample Heading",
+            value: "Sample\nHeading",
+            source: "landingHeader:name",
+            commit: "c1",
+            updatedAt: 4,
+          },
+          "/::prefix": {
+            id: "prefix",
+            page: "/",
+            kind: "text",
+            original: "Hi! I'm building",
+            value: "Hi!\nI'm building",
+            source: "landingHeader:intro-prefix",
+            commit: "c1",
+            updatedAt: 5,
+          },
+          "/::work": {
+            id: "home:work",
+            page: "/",
+            kind: "text",
+            original: "First intro paragraph.",
+            value: "First intro\nline two.\n\nSecond intro paragraph.",
+            source: "homePageClient:work",
+            commit: "c1",
+            updatedAt: 6,
+          },
+          "/::li": {
+            id: "header:li",
+            page: "/",
+            kind: "text",
+            original: "First list item.",
+            value: "First list item.\n\nSecond list item.",
+            source: "landingHeader:li",
+            commit: "c1",
+            updatedAt: 7,
+          },
+          "/::poster-sub": {
+            id: "poster:genre-caption:sub",
+            page: "/",
+            kind: "text",
+            original: "Poster subtitle text.",
+            value: "Poster line 1\n\nPoster para 2",
+            source: "genre-caption:subtitle",
+            commit: "c1",
+            updatedAt: 8,
+          },
+          "/::fig-cap": {
+            id: "caption:gallery",
+            page: "/",
+            kind: "text",
+            original: "Gallery caption text.",
+            value: "Gallery line 1\nLine 2\n\nGallery para 2",
+            source: "figure:caption:gallery",
+            commit: "c1",
+            updatedAt: 9,
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const res = applyEdits({ editsPath, rootDir: tmp, check: false });
+    assert.equal(res.applied.length, 9);
+    assert.equal(res.unsure.length, 0);
+
+    const nextContent = fs.readFileSync(contentPath, "utf8");
+    assert.equal(countTsSyntaxErrors(contentPath, nextContent), 0);
+    assert.ok(nextContent.includes("Paragraph<br>one.<br><br>Line three."));
+    assert.ok(nextContent.includes("FIGURE (Demo | Caption line 1\\nCaption line 2\\n\\nCaption para 2)"));
+
+    const nextJsx = fs.readFileSync(jsxPath, "utf8");
+    assert.equal(countTsSyntaxErrors(jsxPath, nextJsx), 0);
+    assert.ok(nextJsx.includes('export const SUBTITLE = "Line one\\nLine two\\n\\nPara two";'));
+    assert.ok(nextJsx.includes("<h2>Sample<br />Heading</h2>"));
+    assert.ok(nextJsx.includes('<span data-ink="intro-prefix">Hi!<br />I&apos;m building{" "}</span>'));
+    assert.ok(
+      nextJsx.includes(
+        '<p key="k1" id="p1" data-ink="work" className="mt-0! max-w-[31rem]">First intro<br />line two.</p>\n      <p data-ink="work" className="max-w-[31rem]">Second intro paragraph.</p>',
+      ),
+    );
+    assert.ok(
+      nextJsx.includes(
+        '<li key="l1" id="li1" className="mt-0!">First list item.</li>\n        <li>Second list item.</li>',
+      ),
+    );
+    assert.ok(
+      nextJsx.includes('<p className="opacity-60 sans small">Poster line 1<br /><br />Poster para 2</p>'),
+    );
+    assert.ok(
+      nextJsx.includes('<figcaption className="case-caption">Gallery line 1<br />Line 2<br /><br />Gallery para 2</figcaption>'),
+    );
+
+    // Re-running apply must recognize all 9 edits as alreadyApplied!
+    const rerun = applyEdits({ editsPath, rootDir: tmp, check: true });
+    assert.equal(rerun.applied.length, 0);
+    assert.equal(rerun.alreadyApplied.length, 9);
+    assert.equal(rerun.unsure.length, 0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("Fix 1: rescan skips Return-added <p>/<li> elements that already carry data-edit-field-owner", () => {
+  const addedParagraph = {
+    hasAttribute: (name) => name === "data-edit-field-owner",
+    closest: () => null,
+  };
+  const freshParagraph = {
+    hasAttribute: () => false,
+    closest: () => null,
+  };
+  assert.equal(shouldSkipFieldRegistration(addedParagraph, false), true);
+  assert.equal(shouldSkipFieldRegistration(freshParagraph, false), false);
+  assert.equal(shouldSkipFieldRegistration(freshParagraph, true), true);
+});
+
+test("Fix 2: restored trailing <br> in a doc block gets a sentinel so editing a sibling does not delete it", () => {
+  const parsed = markdownToBlocks("First line<br>\n\nSecond paragraph");
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].html, "First line<br>");
+
+  const restoredWithoutSentinel = el("p", ["First line", el("br")]);
+  // Without a sentinel, trailing <br> is treated as an editor placeholder and stripped!
+  assert.equal(blocksToMarkdown([restoredWithoutSentinel]), "First line");
+  assert.equal(needsTrailingSentinelOnBlock(restoredWithoutSentinel), true);
+
+  // With the sentinel attached on restore, the trailing <br> survives sibling edits in the slot.
+  const restoredWithSentinel = el("p", ["First line", el("br"), el("br", [], { "data-edit-sentinel": "" })]);
+  assert.equal(blocksToMarkdown([restoredWithSentinel, el("p", ["Second edited"])]), "First line<br>\n\nSecond edited");
+
+  const normalPara = el("p", ["No trailing break"]);
+  assert.equal(needsTrailingSentinelOnBlock(normalPara), false);
+});
+
+test("Fix 3: IME composition guards Return during active composition or keyCode 229", () => {
+  assert.equal(isImeComposingKeyEvent({ isComposing: true, keyCode: 13 }, false), true);
+  assert.equal(isImeComposingKeyEvent({ isComposing: false, keyCode: 13 }, true), true);
+  assert.equal(isImeComposingKeyEvent({ isComposing: false, keyCode: 229 }, false), true);
+  assert.equal(isImeComposingKeyEvent({ isComposing: false, keyCode: 13 }, false), false);
+});
+
+test("Fix 4: selection across multiple added paragraphs collapses middle blocks cleanly with no empty paragraph", () => {
+  const res = planMultiBlockSelectionCollapse(["Alpha one", "Middle block", "Omega end"], 0, 6, 2, 6);
+  assert.deepEqual(res, {
+    blocks: ["Alpha end"],
+    caretBlockIndex: 0,
+    caretOffset: 6,
+  });
+  // Splitting at the collapsed caret produces two non-empty paragraphs, never a stray empty one.
+  const left = res.blocks[0].slice(0, res.caretOffset).trimEnd();
+  const right = res.blocks[0].slice(res.caretOffset).trimStart();
+  assert.deepEqual([left, right], ["Alpha", "end"]);
+});
+
+test("Fix 5: second Shift+Return adjacent to a real <br> is detected for immediate sibling-block promotion", () => {
+  function linkSiblings(parent, children) {
+    parent.childNodes = children;
+    parent.contains = (other) => other === parent || children.includes(other);
+    for (let i = 0; i < children.length; i++) {
+      children[i].previousSibling = i > 0 ? children[i - 1] : null;
+      children[i].nextSibling = i + 1 < children.length ? children[i + 1] : null;
+    }
+    return parent;
+  }
+
+  const textA = { nodeType: 3, nodeValue: "Line 1", childNodes: [], previousSibling: null, nextSibling: null };
+  const realBr = {
+    nodeType: 1,
+    tagName: "BR",
+    childNodes: [],
+    previousSibling: null,
+    nextSibling: null,
+    hasAttribute: () => false,
+    getAttribute: () => null,
+  };
+  const sentinelBr = {
+    nodeType: 1,
+    tagName: "BR",
+    childNodes: [],
+    previousSibling: null,
+    nextSibling: null,
+    hasAttribute: (n) => n === "data-edit-sentinel",
+    getAttribute: (n) => (n === "data-edit-sentinel" ? "" : null),
+  };
+  const block = linkSiblings(
+    { nodeType: 1, tagName: "P", childNodes: [], previousSibling: null, nextSibling: null },
+    [textA, realBr, sentinelBr],
+  );
+
+  // Caret right after realBr (element offset 2) finds realBr.
+  assert.equal(findAdjacentRealBrAtCaret(block, { collapsed: true, startContainer: block, startOffset: 2 }), realBr);
+  // Caret at end of textA (right before realBr) also finds realBr.
+  assert.equal(findAdjacentRealBrAtCaret(block, { collapsed: true, startContainer: textA, startOffset: 6 }), realBr);
+  // Caret in the middle of textA is NOT adjacent to a real <br>.
+  assert.equal(findAdjacentRealBrAtCaret(block, { collapsed: true, startContainer: textA, startOffset: 3 }), null);
+});
+
+test("Fix 6: literally typed <br>, &#10;, and \\n stay literal text while legacy saved breaks still work", () => {
+  // 1. Literal <br> / <br /> / &lt;br&gt; in markdown text nodes:
+  const litPara = el("p", ["Type <br> and <br /> and &lt;br&gt; then ", el("br"), "real break"]);
+  const md = blocksToMarkdown([litPara]);
+  assert.equal(md, "Type &lt;br&gt; and &lt;br /&gt; and &amp;lt;br&gt; then<br>real break");
+  const html = inlineMarkdownToHtml(md);
+  assert.equal(html, "Type &lt;br&gt; and &lt;br /&gt; and &amp;lt;br&gt; then<br>real break");
+
+  // Legacy saved <br> still renders as a real <br> tag.
+  assert.equal(inlineMarkdownToHtml("Old line 1<br>Old line 2"), "Old line 1<br>Old line 2");
+
+  // 2. Literal &#10; inside <abbr title>:
+  const abbrPara = el("p", [
+    el("span", ["API"], { "data-edit-abbr-title": "Literal &#10; entity\nReal newline" }),
+  ]);
+  const abbrMd = blocksToMarkdown([abbrPara]);
+  assert.equal(abbrMd, '<abbr title="Literal &amp;#10; entity&#10;Real newline">API</abbr>');
+  const abbrHtml = inlineMarkdownToHtml(abbrMd);
+  assert.match(abbrHtml, /data-edit-abbr-title="Literal &amp;#10; entity&#10;Real newline"/);
+  // Legacy saved <abbr title="Line 1&#10;Line 2"> keeps working.
+  assert.match(inlineMarkdownToHtml('<abbr title="Line 1&#10;Line 2">API</abbr>'), /data-edit-abbr-title="Line 1&#10;Line 2"/);
+
+  // 3. Literal \n (backslash + n) in FIGURE caption and JS string literal vs real newline:
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portfolio-fix6-"));
+  try {
+    const contentDir = path.join(tmp, "content", "demo");
+    const compDir = path.join(tmp, "components", "content");
+    fs.mkdirSync(contentDir, { recursive: true });
+    fs.mkdirSync(compDir, { recursive: true });
+
+    const origContent = "export default `FIGURE (Demo | Orig cap)\n`;\n";
+    const contentPath = path.join(contentDir, "content.tsx");
+    fs.writeFileSync(contentPath, origContent, "utf8");
+
+    const strPath = path.join(compDir, "str.tsx");
+    fs.writeFileSync(strPath, 'export const LABEL = "Orig label";\n', "utf8");
+
+    const tpl = findContentTemplateLiteral(origContent);
+    const cStart = tpl.runtime.indexOf("Orig cap");
+    const editsPath = path.join(tmp, "edits.json");
+    fs.writeFileSync(
+      editsPath,
+      JSON.stringify({
+        version: 1,
+        edits: {
+          "/case/demo::cap": {
+            id: "cap",
+            page: "/case/demo",
+            kind: "caption",
+            slug: "demo",
+            start: cStart,
+            end: cStart + "Orig cap".length,
+            original: "Orig cap",
+            value: "Literal \\n then\nreal break",
+            source: "demo:cap",
+            commit: "c1",
+            updatedAt: 1,
+          },
+          "/::lbl": {
+            id: "lbl",
+            page: "/",
+            kind: "text",
+            original: "Orig label",
+            value: "Literal \\n then\nreal break",
+            source: "str:label",
+            commit: "c1",
+            updatedAt: 2,
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const res = applyEdits({ editsPath, rootDir: tmp, check: false });
+    assert.equal(res.applied.length, 2);
+    const nextContent = fs.readFileSync(contentPath, "utf8");
+    // Source holds \\n for the literal backslash+n and \n for the real break.
+    assert.ok(nextContent.includes("FIGURE (Demo | Literal \\\\n then\\nreal break)"));
+    // Parsing the template literal decodes back to the exact runtime string.
+    const nextTpl = findContentTemplateLiteral(nextContent);
+    assert.ok(nextTpl.runtime.includes("Literal \\n then\nreal break"));
+
+    const nextStr = fs.readFileSync(strPath, "utf8");
+    assert.ok(nextStr.includes('export const LABEL = "Literal \\\\n then\\nreal break";'));
+
+    const rerun = applyEdits({ editsPath, rootDir: tmp, check: true });
+    assert.equal(rerun.applied.length, 0);
+    assert.equal(rerun.alreadyApplied.length, 2);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("Fix 7: neighbouring paragraph sequence never masks an unapplied edit or wrong-file location, and removing an emptied JSX paragraph works", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portfolio-fix7-"));
+  try {
+    const compDir = path.join(tmp, "components", "content");
+    fs.mkdirSync(compDir, { recursive: true });
+
+    const pagePath = path.join(compDir, "pageBlock.tsx");
+    fs.writeFileSync(
+      pagePath,
+      [
+        "export function Block() {",
+        "  return (",
+        "    <div>",
+        "      <p>Alpha</p>",
+        "      <p>Beta</p>",
+        "      <p>Target paragraph to split.</p>",
+        "    </div>",
+        "  );",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const otherPath = path.join(compDir, "landingHeader.tsx");
+    fs.writeFileSync(
+      otherPath,
+      [
+        "export function Header() {",
+        "  return (",
+        "    <ul>",
+        "      <li>Unrelated item</li>",
+        "    </ul>",
+        "  );",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    // 1. Original still exists while a neighbouring <p>Alpha</p><p>Beta</p> also exists:
+    // MUST apply to Target paragraph, NOT count as alreadyApplied!
+    const editsPath1 = path.join(tmp, "edits1.json");
+    fs.writeFileSync(
+      editsPath1,
+      JSON.stringify({
+        version: 1,
+        edits: {
+          "/::target": {
+            id: "target",
+            page: "/",
+            kind: "text",
+            original: "Target paragraph to split.",
+            value: "Alpha\n\nBeta",
+            source: "pageBlock:p",
+            commit: "c1",
+            updatedAt: 1,
+          },
+          // 2. Original is gone from landingHeader:li, while <p>Alpha</p><p>Beta</p> sits in another file/tag:
+          // MUST be unsure, NOT alreadyApplied!
+          "/::wrong-loc": {
+            id: "wrong-loc",
+            page: "/",
+            kind: "text",
+            original: "Removed list item.",
+            value: "Alpha\n\nBeta",
+            source: "landingHeader:li",
+            commit: "c1",
+            updatedAt: 2,
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const res1 = applyEdits({ editsPath: editsPath1, rootDir: tmp, check: false });
+    assert.equal(res1.applied.length, 1);
+    assert.equal(res1.applied[0].edit.id, "target");
+    assert.equal(res1.alreadyApplied.length, 0);
+    assert.equal(res1.unsure.length, 1);
+    assert.equal(res1.unsure[0].edit.id, "wrong-loc");
+
+    const afterSplit = fs.readFileSync(pagePath, "utf8");
+    assert.equal(countTsSyntaxErrors(pagePath, afterSplit), 0);
+    assert.equal(afterSplit.match(/<p>Alpha<\/p>/g)?.length, 2);
+    assert.equal(afterSplit.match(/<p>Beta<\/p>/g)?.length, 2);
+
+    // 3. Removing an emptied added JSX paragraph deletes the element cleanly instead of leaving <p></p>.
+    const removePath = path.join(compDir, "removeDemo.tsx");
+    fs.writeFileSync(
+      removePath,
+      [
+        "export function Demo() {",
+        "  return (",
+        "    <div>",
+        "      <p>Keep me.</p>",
+        "      <p>Added paragraph to remove.</p>",
+        "    </div>",
+        "  );",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const editsPath2 = path.join(tmp, "edits2.json");
+    fs.writeFileSync(
+      editsPath2,
+      JSON.stringify({
+        version: 1,
+        edits: {
+          "/::rm": {
+            id: "rm",
+            page: "/",
+            kind: "text",
+            original: "Added paragraph to remove.",
+            value: "",
+            source: "removeDemo:p",
+            commit: "c2",
+            updatedAt: 3,
+          },
+        },
+      }),
+      "utf8",
+    );
+    const res2 = applyEdits({ editsPath: editsPath2, rootDir: tmp, check: false });
+    assert.equal(res2.applied.length, 1);
+    assert.equal(res2.applied[0].detail, "jsx-remove");
+    const afterRemove = fs.readFileSync(removePath, "utf8");
+    assert.equal(countTsSyntaxErrors(removePath, afterRemove), 0);
+    assert.ok(afterRemove.includes("<p>Keep me.</p>"));
+    assert.ok(!afterRemove.includes("Added paragraph to remove."));
+    assert.ok(!afterRemove.includes("<p></p>"));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

@@ -487,7 +487,7 @@ export function MarginControls({
     PRINTER_NOTES.forEach((note, idx) => {
       const el = noteRefs.current[idx];
       if (!el) return;
-      editor.registerExternalField(el, note.id, note.original, note.source);
+      editor.registerExternalField(el, note.id, note.original, note.source, "gap");
       registered.push(el);
     });
     return () => {
@@ -499,9 +499,10 @@ export function MarginControls({
   useEffect(() => {
     if (popup?.kind !== "abbr") return;
     const el = abbrEditorRef.current;
-    if (!el) return;
-    el.textContent = popup.anchor.getAttribute("data-edit-abbr-title") ?? "";
-  }, [popup]);
+    const editor = editorRef.current;
+    if (!el || !editor) return;
+    return editor.bindAbbrEditor(el, popup.anchor);
+  }, [popup, editorRef]);
 
   return (
     <>
@@ -541,16 +542,6 @@ export function MarginControls({
                 data-edit-abbr-key={popup.key}
                 data-edit-abbr-text={(popup.anchor.textContent ?? "").trim()}
                 style={{ outline: "none" }}
-                onInput={(e) => {
-                  const text = (e.currentTarget.textContent ?? "").replace(/\u00a0/g, " ").replace(/\s*\n+\s*/g, " ").trim();
-                  editorRef.current?.updateAbbrTitle(popup.anchor, text);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    e.currentTarget.blur();
-                  }
-                }}
               />
             </div>
           ) : null}

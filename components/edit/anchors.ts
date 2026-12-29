@@ -599,28 +599,49 @@ function searchQuoteAcrossDocument(quote: string, prefix: string, suffix: string
   return best ? { range: best.range, element: best.element } : null;
 }
 
+function expandOwnedBlockCandidates(blkEl: HTMLElement): HTMLElement[] {
+  const owner = blkEl.getAttribute("data-edit-field-owner");
+  if (owner && blkEl.parentElement) {
+    const owned = Array.from(blkEl.parentElement.children).filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && c.getAttribute("data-edit-field-owner") === owner,
+    );
+    if (owned.length > 0) return owned;
+  }
+  const src = blkEl.getAttribute("data-edit-src");
+  if (src && blkEl.parentElement) {
+    const siblings = Array.from(blkEl.parentElement.children).filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && c.getAttribute("data-edit-src") === src,
+    );
+    if (siblings.length > 0) return siblings;
+  }
+  return [blkEl];
+}
+
 // Re-anchor following strict priority: block record (only when stored quote/text matches) -> quote with prefix/suffix -> CSS path -> null (fallback to top).
 export function resolveAnchor(
   anchor: Anchor,
   findBlockByRef: (ref: BlockRef) => HTMLElement | null,
 ): ResolvedAnchor | null {
-  // 1. Block record — accept only if the block still contains the stored quote (or stored text for elements).
+  // 1. Block record — accept only if the block (or one of its Return-added sibling blocks) still contains the stored quote/text.
   if (anchor.block) {
-    const blkEl = findBlockByRef(anchor.block);
-    if (blkEl && isRenderedAndVisible(blkEl)) {
-      if (anchor.kind === "text") {
-        if (doesCandidateBlockMatchAnchor(anchor, blkEl.textContent ?? "", blkEl.tagName)) {
-          const range = findQuoteRangeInElement(blkEl, anchor.quote, anchor.prefix, anchor.suffix);
-          if (range) {
-            const r = range.getBoundingClientRect();
-            if (r.height > 0 || r.width > 0) {
-              return { range, element: blkEl, top: Math.round(r.top + window.scrollY) };
+    const firstBlk = findBlockByRef(anchor.block);
+    if (firstBlk) {
+      for (const blkEl of expandOwnedBlockCandidates(firstBlk)) {
+        if (!isRenderedAndVisible(blkEl)) continue;
+        if (anchor.kind === "text") {
+          if (doesCandidateBlockMatchAnchor(anchor, blkEl.textContent ?? "", blkEl.tagName)) {
+            const range = findQuoteRangeInElement(blkEl, anchor.quote, anchor.prefix, anchor.suffix);
+            if (range) {
+              const r = range.getBoundingClientRect();
+              if (r.height > 0 || r.width > 0) {
+                return { range, element: blkEl, top: Math.round(r.top + window.scrollY) };
+              }
             }
+            return { element: blkEl, top: Math.round(blkEl.getBoundingClientRect().top + window.scrollY) };
           }
+        } else if (doesCandidateBlockMatchAnchor(anchor, getElementSummaryText(blkEl), blkEl.tagName)) {
           return { element: blkEl, top: Math.round(blkEl.getBoundingClientRect().top + window.scrollY) };
         }
-      } else if (doesCandidateBlockMatchAnchor(anchor, getElementSummaryText(blkEl), blkEl.tagName)) {
-        return { element: blkEl, top: Math.round(blkEl.getBoundingClientRect().top + window.scrollY) };
       }
     }
   }

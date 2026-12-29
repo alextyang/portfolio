@@ -666,6 +666,31 @@ html[data-print] .case-caption {
   overflow-wrap: anywhere;
 }
 
+/* Display explicit \n line breaks from string-backed copy without changing existing text. */
+[data-home-page] [data-ink$="-caption"] > :is(h3, p),
+[data-case-page] h1[data-ink$="-title"],
+[data-case-page] h2[data-ink$="-subtitle"],
+[data-case-page] [data-ink$="-details"] > p,
+.case-caption,
+[data-ink="footer-print-note"],
+.visits-notice > p > span,
+.rf-chart-title,
+.rf-note,
+.rf-ledger-label,
+.rf-ledger-foot,
+.cf-note,
+.cf-part,
+.cf-text,
+.cf-inside,
+.cf-row-text > span:first-child,
+.figure-container th {
+  white-space: pre-line;
+}
+
+.mantine-Tooltip-tooltip.tooltip-shadow {
+  white-space: pre-line;
+}
+
 .figure-container td > span {
   max-width: 100%;
   white-space: normal;

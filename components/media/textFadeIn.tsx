@@ -46,7 +46,7 @@ export default function WritingText({ texts }: { texts: string[] }) {
 
     useEffect(() => {
         if (editing || texts.length < 2) return;
-        const words = texts[current].split(" ").length;
+        const words = texts[current].split(/\s+/).filter(Boolean).length;
         const reveal = (words - 1) * STAGGER_MS + WORD_MS;
         const fade = window.setTimeout(() => setLeaving(true), reveal + HOLD_MS);
         const next = window.setTimeout(() => {
@@ -80,7 +80,25 @@ export default function WritingText({ texts }: { texts: string[] }) {
                 <span key={line} aria-hidden={i !== current}
                     data-enter={i === current && entering ? "" : undefined}
                     data-leaving={i === current && leaving ? "" : undefined}>
-                    {line.split(" ").map((word, w, all) => (
+                    {line.includes("\n") ? (() => {
+                        let wordIndex = 0;
+                        const subLines = line.split("\n");
+                        return subLines.map((sub, l) => {
+                            const words = sub ? sub.split(" ") : [];
+                            return (
+                                <Fragment key={l}>
+                                    {l > 0 ? <br /> : null}
+                                    {words.map((word, w, all) => (
+                                        <Fragment key={w}>
+                                            <span className="ink-word" data-ink={"intro-" + inkKey(word)}
+                                                style={{ "--word": wordIndex++ } as CSSProperties}>{word}</span>
+                                            {w < all.length - 1 ? " " : null}
+                                        </Fragment>
+                                    ))}
+                                </Fragment>
+                            );
+                        });
+                    })() : line.split(" ").map((word, w, all) => (
                         <Fragment key={w}>
                             <span className="ink-word" data-ink={"intro-" + inkKey(word)}
                                 style={{ "--word": w } as CSSProperties}>{word}</span>

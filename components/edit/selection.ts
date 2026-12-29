@@ -244,7 +244,11 @@ export function isPointerOverText(clientX: number, clientY: number, target: Elem
   }
 
   // Also check if target itself is an editable empty block (e.g., <p><br></p>) with pointer directly inside its rect.
-  if (textBlock.hasAttribute("data-edit-field") || textBlock.closest("[data-edit-doc]")) {
+  if (
+    textBlock.hasAttribute("data-edit-field") ||
+    textBlock.hasAttribute("data-edit-field-owner") ||
+    textBlock.closest("[data-edit-doc]")
+  ) {
     const r = textBlock.getBoundingClientRect();
     if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
       // Allow clicking/dragging inside the block's box (e.g. end of line) to behave natively,

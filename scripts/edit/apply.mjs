@@ -120,6 +120,13 @@ export function encodeJsxText(text, originalRaw = "") {
   return out;
 }
 
+export function encodeJsxTextWithBreaks(text, originalRaw = "") {
+  return text
+    .split("\n")
+    .map((line) => encodeJsxText(line, originalRaw))
+    .join("<br />");
+}
+
 export function encodeJsxAttr(text, quote) {
   let out = text
     .replace(/&/g, "&amp;")
@@ -155,6 +162,250 @@ function isNonContentStringLiteral(node) {
   if (ts.isPropertyAssignment(parent) && parent.name === node) return true;
   if (ts.isLiteralTypeNode(parent)) return true;
   return false;
+}
+
+function isJsxBrElement(node) {
+  if (ts.isJsxSelfClosingElement(node)) {
+    return ts.isIdentifier(node.tagName) && node.tagName.text.toLowerCase() === "br";
+  }
+  if (ts.isJsxElement(node)) {
+    return (
+      ts.isIdentifier(node.openingElement.tagName) &&
+      node.openingElement.tagName.text.toLowerCase() === "br" &&
+      node.children.length === 0
+    );
+  }
+  return false;
+}
+
+function getJsxElementTagName(node) {
+  if (!ts.isJsxElement(node)) return "";
+  return ts.isIdentifier(node.openingElement.tagName) ? node.openingElement.tagName.text : "";
+}
+
+function buildContinuationOpeningTag(openingEl, sf, source) {
+  const tagName = ts.isIdentifier(openingEl.tagName) ? openingEl.tagName.text : openingEl.tagName.getText(sf);
+  const parts = [];
+  for (const prop of openingEl.attributes.properties) {
+    if (ts.isJsxAttribute(prop)) {
+      const attrName = ts.isIdentifier(prop.name) ? prop.name.text : prop.name.getText(sf);
+      if (attrName === "key" || attrName === "id") continue;
+      if (attrName === "className" && prop.initializer && ts.isStringLiteral(prop.initializer)) {
+        const quote = source[prop.initializer.getStart(sf)] || '"';
+        const cleaned = prop.initializer.text
+          .split(/\s+/)
+          .filter((cls) => cls && cls !== "mt-0!" && cls !== "mt-0")
+          .join(" ");
+        if (cleaned) parts.push(`className=${quote}${cleaned}${quote}`);
+        continue;
+      }
+    }
+    parts.push(source.slice(prop.getStart(sf), prop.getEnd()));
+  }
+  return parts.length > 0 ? `<${tagName} ${parts.join(" ")}>` : `<${tagName}>`;
+}
+
+function isCaptionOrSubtitleJsxElement(node) {
+  let cur = node;
+  while (cur) {
+    if (ts.isJsxElement(cur)) {
+      for (const prop of cur.openingElement.attributes.properties) {
+        if (!ts.isJsxAttribute(prop) || !prop.initializer || !ts.isStringLiteral(prop.initializer)) continue;
+        const name = ts.isIdentifier(prop.name) ? prop.name.text : "";
+        const val = prop.initializer.text;
+        if (name === "data-ink" && val.endsWith("-caption")) return true;
+        if (name === "className" && val.split(/\s+/).includes("case-caption")) return true;
+      }
+    }
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function decodeJsxRun(run, source) {
+  let decoded = "";
+  let firstStart = -1;
+  let lastEnd = -1;
+  let hasText = false;
+
+  for (let i = 0; i < run.length; i++) {
+    const child = run[i];
+    if (isJsxBrElement(child)) {
+      decoded = decoded.replace(/[ \t]+$/, "") + "\n";
+      const s = child.getStart ? child.getStart() : child.pos;
+      if (firstStart < 0) firstStart = s;
+      lastEnd = child.end;
+      continue;
+    }
+    if (ts.isJsxText(child)) {
+      const raw = source.slice(child.pos, child.end);
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      hasText = true;
+      const leadLen = raw.match(/^(\s*)/)?.[1].length ?? 0;
+      const tailLen = raw.match(/(\s*)$/)?.[1].length ?? 0;
+      const s = child.pos + leadLen;
+      const e = child.end - tailLen;
+      if (firstStart < 0) firstStart = s;
+      lastEnd = e;
+      let piece = decodeJsxEntities(raw.slice(leadLen, raw.length - tailLen)).replace(/\s+/g, " ");
+      if (decoded.endsWith("\n")) piece = piece.replace(/^ +/, "");
+      decoded += piece;
+    }
+  }
+
+  if (!hasText || firstStart < 0 || lastEnd <= firstStart) return null;
+  const normalized = decoded
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n");
+  return {
+    contentStart: firstStart,
+    contentEnd: lastEnd,
+    rawInner: source.slice(firstStart, lastEnd),
+    decoded: normalized,
+  };
+}
+
+function formatRepeatedJsxElement(slot, nextValue, source) {
+  const parts = nextValue.split("\n\n");
+  const lineStart = source.lastIndexOf("\n", slot.elStart - 1) + 1;
+  const indent = source.slice(lineStart, slot.elStart).match(/^[ \t]*/)?.[0] ?? "";
+  const lines = parts.map((part, idx) => {
+    const open = idx === 0 ? slot.openingRaw : slot.continuationOpeningRaw;
+    const body = encodeJsxTextWithBreaks(part, slot.rawInner);
+    return `${idx === 0 ? "" : indent}${open}${body}${slot.closingTagRaw}`;
+  });
+  const joined = lines.join("\n");
+  const replacement = slot.parentIsJsxContainer ? joined : `<>\n${indent}${joined}\n${indent}</>`;
+  return {
+    replaceStart: slot.elStart,
+    replaceEnd: slot.elEnd,
+    replacement,
+  };
+}
+
+function formatRemovedJsxElement(slot, source) {
+  let replaceStart = slot.elStart;
+  let replaceEnd = slot.elEnd;
+  const lineStart = source.lastIndexOf("\n", replaceStart - 1) + 1;
+  const beforeOnLine = source.slice(lineStart, replaceStart);
+  const lineEndIdx = source.indexOf("\n", replaceEnd);
+  const afterOnLine = lineEndIdx >= 0 ? source.slice(replaceEnd, lineEndIdx) : source.slice(replaceEnd);
+  if (/^[ \t]*$/.test(beforeOnLine) && /^[ \t]*$/.test(afterOnLine)) {
+    replaceStart = lineStart;
+    replaceEnd = lineEndIdx >= 0 ? lineEndIdx + 1 : source.length;
+  }
+  return { replaceStart, replaceEnd, replacement: "" };
+}
+
+function getJsxElementAttrText(openingEl, attrName) {
+  for (const prop of openingEl.attributes.properties) {
+    if (!ts.isJsxAttribute(prop) || !prop.initializer || !ts.isStringLiteral(prop.initializer)) continue;
+    const name = ts.isIdentifier(prop.name) ? prop.name.text : "";
+    if (name === attrName) return prop.initializer.text;
+  }
+  return null;
+}
+
+function findConsecutiveJsxElementMatches(filePath, source, wantParts) {
+  if (wantParts.length < 2) return [];
+  const kind = filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, kind);
+  const matches = [];
+
+  const elementDecoded = (el) => {
+    if (!ts.isJsxElement(el)) return null;
+    const meaningful = [];
+    for (const ch of el.children) {
+      if (ts.isJsxText(ch) || isJsxBrElement(ch)) meaningful.push(ch);
+      else return null;
+    }
+    return decodeJsxRun(meaningful, source)?.decoded ?? null;
+  };
+
+  const visit = (node) => {
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      const elems = [];
+      for (const ch of node.children) {
+        if (ts.isJsxText(ch) && !source.slice(ch.pos, ch.end).trim()) continue;
+        elems.push(ch);
+      }
+      for (let i = 0; i <= elems.length - wantParts.length; i++) {
+        const first = elems[i];
+        if (!ts.isJsxElement(first)) continue;
+        const tag = getJsxElementTagName(first);
+        if (tag !== "p" && tag !== "li") continue;
+        let ok = true;
+        for (let k = 0; k < wantParts.length; k++) {
+          const cur = elems[i + k];
+          if (!ts.isJsxElement(cur) || getJsxElementTagName(cur) !== tag) {
+            ok = false;
+            break;
+          }
+          if (elementDecoded(cur) !== wantParts[k]) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          matches.push({
+            filePath,
+            tag,
+            elStart: first.getStart(sf),
+            dataInk: getJsxElementAttrText(first.openingElement, "data-ink"),
+          });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  return matches;
+}
+
+function matchesSequenceAtSlot(filePath, source, slot, editValue) {
+  if (!editValue.includes("\n\n") || slot.context !== "jsx-text" || !slot.canRepeatElement) return false;
+  const wantParts = editValue.split("\n\n");
+  const matches = findConsecutiveJsxElementMatches(filePath, source, wantParts);
+  return matches.some((m) => m.elStart === slot.elStart);
+}
+
+function findSequenceAlreadyAppliedFile(edit, fileContents) {
+  if (!edit.value.includes("\n\n")) return null;
+  const wantParts = edit.value.split("\n\n");
+  const allMatches = [];
+  for (const [filePath, src] of fileContents.entries()) {
+    allMatches.push(...findConsecutiveJsxElementMatches(filePath, src, wantParts));
+  }
+  if (allMatches.length === 0) return null;
+
+  // Narrow by edit.source / edit.id location hints so a sequence in another file or element
+  // type cannot masquerade as the edited element's original location.
+  let filtered = allMatches;
+  const [srcHintFile, srcHintTag] = (edit.source || "").split(":");
+  if (srcHintFile) {
+    const fileMatchExists = Array.from(fileContents.keys()).some(
+      (f) => path.basename(f, path.extname(f)).toLowerCase() === srcHintFile.toLowerCase(),
+    );
+    if (fileMatchExists) {
+      filtered = filtered.filter(
+        (m) => path.basename(m.filePath, path.extname(m.filePath)).toLowerCase() === srcHintFile.toLowerCase(),
+      );
+    }
+  }
+  if (srcHintTag === "p" || srcHintTag === "li") {
+    filtered = filtered.filter((m) => m.tag === srcHintTag);
+  }
+  if (edit.id === "home:work" || srcHintTag === "work") {
+    const withInk = filtered.filter((m) => m.dataInk === "work");
+    if (withInk.length > 0 || filtered.some((m) => m.dataInk !== null)) {
+      filtered = withInk;
+    }
+  }
+
+  return filtered.length === 1 ? filtered[0].filePath : null;
 }
 
 // Extract all text-bearing AST slots from a TS/TSX file so every replacement is
@@ -234,25 +485,61 @@ export function extractAstTextSlots(filePath, source) {
       return;
     }
 
-    if (ts.isJsxText(node)) {
-      const raw = source.slice(node.pos, node.end);
-      if (raw.trim().length > 0) {
-        const leadLen = raw.match(/^(\s*)/)?.[1].length ?? 0;
-        const tailLen = raw.match(/(\s*)$/)?.[1].length ?? 0;
-        const contentStart = node.pos + leadLen;
-        const contentEnd = node.end - tailLen;
-        if (contentEnd > contentStart) {
-          const rawInner = source.slice(contentStart, contentEnd);
-          slots.push({
-            context: "jsx-text",
-            quote: "",
-            contentStart,
-            contentEnd,
-            rawInner,
-            decoded: decodeJsxEntities(rawInner).replace(/\s+/g, " "),
-            encode: (nextValue) => encodeJsxText(nextValue, rawInner),
-          });
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      if (ts.isJsxElement(node)) {
+        visit(node.openingElement);
+      }
+      const children = node.children;
+      const onlyTextAndBr = children.every((ch) => ts.isJsxText(ch) || isJsxBrElement(ch));
+      const tagName = ts.isJsxElement(node) ? getJsxElementTagName(node) : "";
+      const canRepeat =
+        ts.isJsxElement(node) &&
+        onlyTextAndBr &&
+        (tagName === "p" || tagName === "li") &&
+        !isCaptionOrSubtitleJsxElement(node);
+
+      let i = 0;
+      while (i < children.length) {
+        if (ts.isJsxText(children[i]) || isJsxBrElement(children[i])) {
+          const run = [];
+          while (i < children.length && (ts.isJsxText(children[i]) || isJsxBrElement(children[i]))) {
+            run.push(children[i]);
+            i++;
+          }
+          const decodedRun = decodeJsxRun(run, source);
+          if (decodedRun) {
+            const slot = {
+              context: "jsx-text",
+              quote: "",
+              contentStart: decodedRun.contentStart,
+              contentEnd: decodedRun.contentEnd,
+              rawInner: decodedRun.rawInner,
+              decoded: decodedRun.decoded,
+              encode: (nextValue) => encodeJsxTextWithBreaks(nextValue, decodedRun.rawInner),
+              canRepeatElement: canRepeat,
+            };
+            if (canRepeat) {
+              slot.elStart = node.getStart(sf);
+              slot.elEnd = node.getEnd();
+              slot.openingRaw = source.slice(node.openingElement.getStart(sf), node.openingElement.getEnd());
+              slot.continuationOpeningRaw = buildContinuationOpeningTag(node.openingElement, sf, source);
+              slot.closingTagRaw = source.slice(node.closingElement.getStart(sf), node.closingElement.getEnd());
+              slot.parentIsJsxContainer = Boolean(
+                node.parent && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent)),
+              );
+              slot.parentHasOtherJsxSiblings = Boolean(
+                slot.parentIsJsxContainer &&
+                  node.parent.children.some(
+                    (ch) => ch !== node && !(ts.isJsxText(ch) && !source.slice(ch.pos, ch.end).trim()),
+                  ),
+              );
+            }
+            slots.push(slot);
+          }
+          continue;
         }
+        visit(children[i]);
+        i++;
       }
       return;
     }
@@ -374,7 +661,7 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
     const planned = [];
     for (const edit of slugEdits) {
       const slice = tpl.runtime.slice(edit.start, edit.end);
-      if (slice === edit.value || tpl.runtime.startsWith(edit.value, edit.start)) {
+      if (slice === edit.value || (edit.value.length > 0 && tpl.runtime.startsWith(edit.value, edit.start))) {
         alreadyApplied.push({ edit, file: relFile });
         continue;
       }
@@ -427,7 +714,10 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
     let nextSource = fileSource;
     for (let i = nonOverlapping.length - 1; i >= 0; i--) {
       const item = nonOverlapping[i];
-      const escaped = escapeForTemplateLiteral(item.edit.value);
+      const escaped =
+        item.edit.kind === "caption"
+          ? escapeForTemplateLiteral(item.edit.value).replace(/\n/g, "\\n")
+          : escapeForTemplateLiteral(item.edit.value);
       nextSource = nextSource.slice(0, item.rawStart) + escaped + nextSource.slice(item.rawEnd);
     }
 
@@ -471,7 +761,12 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
 
       let chosen = null;
       if (exactHits.length === 1) {
-        chosen = exactHits[0];
+        const hit = exactHits[0];
+        if (matchesSequenceAtSlot(hit.filePath, fileContents.get(hit.filePath), hit.slot, edit.value)) {
+          alreadyApplied.push({ edit, file: path.relative(rootDir, hit.filePath) });
+          continue;
+        }
+        chosen = hit;
       } else if (exactHits.length > 1) {
         const where = [...new Set(exactHits.map((m) => path.relative(rootDir, m.filePath)))].join(", ");
         unsure.push({
@@ -480,12 +775,17 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
         });
         continue;
       } else {
-        // Check if value is already uniquely present as an exact slot match.
+        // Original is gone: check if value is already uniquely present as an exact slot match
+        // (or as consecutive repeated JSX <p>/<li> elements sitting where the original was).
         const valueHits = [];
         for (const [filePath, slots] of fileSlots.entries()) {
           for (const slot of slots) {
             if (slot.decoded === edit.value) valueHits.push(filePath);
           }
+        }
+        if (valueHits.length === 0) {
+          const seqFile = findSequenceAlreadyAppliedFile(edit, fileContents);
+          if (seqFile) valueHits.push(seqFile);
         }
         if (valueHits.length === 1) {
           alreadyApplied.push({ edit, file: path.relative(rootDir, valueHits[0]) });
@@ -539,17 +839,48 @@ export function applyEdits({ editsPath, rootDir, check = false }) {
       const currentSrc = fileContents.get(filePath);
       const nextDecoded =
         mode === "exact" ? edit.value : slot.decoded.replace(edit.original, edit.value);
-      const encoded = slot.encode(nextDecoded);
-      const updated =
-        currentSrc.slice(0, slot.contentStart) +
-        encoded +
-        currentSrc.slice(slot.contentEnd);
+
+      const shouldRepeat =
+        mode === "exact" &&
+        slot.context === "jsx-text" &&
+        slot.canRepeatElement &&
+        nextDecoded.includes("\n\n") &&
+        edit.kind !== "caption" &&
+        !edit.source?.includes(":subtitle") &&
+        !edit.id?.startsWith("poster:");
+      const shouldRemove =
+        mode === "exact" &&
+        slot.context === "jsx-text" &&
+        slot.canRepeatElement &&
+        slot.parentHasOtherJsxSiblings &&
+        nextDecoded === "" &&
+        edit.kind !== "caption" &&
+        !edit.source?.includes(":subtitle") &&
+        !edit.id?.startsWith("poster:");
+
+      let updated;
+      let detail = slot.context;
+      if (shouldRepeat) {
+        const rep = formatRepeatedJsxElement(slot, nextDecoded, currentSrc);
+        updated = currentSrc.slice(0, rep.replaceStart) + rep.replacement + currentSrc.slice(rep.replaceEnd);
+        detail = "jsx-repeat";
+      } else if (shouldRemove) {
+        const rep = formatRemovedJsxElement(slot, currentSrc);
+        updated = currentSrc.slice(0, rep.replaceStart) + rep.replacement + currentSrc.slice(rep.replaceEnd);
+        detail = "jsx-remove";
+      } else {
+        const encoded = slot.encode(nextDecoded);
+        updated =
+          currentSrc.slice(0, slot.contentStart) +
+          encoded +
+          currentSrc.slice(slot.contentEnd);
+      }
 
       fileContents.set(filePath, updated);
       fileSlots.set(filePath, extractAstTextSlots(filePath, updated));
 
       const rel = path.relative(rootDir, filePath);
-      const entry = { edit, file: rel, detail: slot.context };
+      const entry = { edit, file: rel, detail };
       const list = appliedByFile.get(filePath) ?? [];
       list.push(entry);
       appliedByFile.set(filePath, list);

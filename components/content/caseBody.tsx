@@ -268,19 +268,39 @@ function splitRegions(content: string) {
 
 // "Stage 2: Machine-fillable email designs" → "Stage 2", for the carousel's edge strips and tabs.
 function slideLabel(text: string, index: number) {
-    return text.match(/^#\s+(.+)$/m)?.[1].split(":")[0].trim() || `Step ${index + 1}`;
+    const raw = text.match(/^#\s+(.+)$/m)?.[1]
+        .replace(/<br\s*\/?>/gi, " ")
+        .replace(/&lt;(br\s*\/?)&gt;/gi, "<$1>")
+        .replace(/\s+/g, " ");
+    return raw?.split(":")[0].trim() || `Step ${index + 1}`;
 }
 
 // "Stage 2: Machine-fillable email designs" → "Machine-fillable email designs", shown muted under
 // the stage label on wider tabs.
 function slideSubtitle(text: string) {
-    const heading = text.match(/^#\s+(.+)$/m)?.[1].trim();
+    const heading = text.match(/^#\s+(.+)$/m)?.[1]
+        .replace(/<br\s*\/?>/gi, " ")
+        .replace(/&lt;(br\s*\/?)&gt;/gi, "<$1>")
+        .replace(/\s+/g, " ")
+        .trim();
     if (!heading || !heading.includes(":")) return "";
     return heading.slice(heading.indexOf(":") + 1).trim();
 }
 
 function splitAtHeadings(text: string, heading: RegExp, baseOffset: number) {
-    const headings = [...text.matchAll(heading)].map(match => match.index);
+    const figureRanges: [number, number][] = [];
+    let scan = 0;
+    while (scan < text.length) {
+        const fig = text.indexOf("FIGURE", scan);
+        if (fig < 0) break;
+        const open = text.indexOf("(", fig + 6);
+        const close = open >= 0 ? text.indexOf(")", open + 1) : -1;
+        if (open < 0 || close < 0) break;
+        figureRanges.push([open, close]);
+        scan = close + 1;
+    }
+    const inFigure = (pos: number) => figureRanges.some(([s, e]) => pos >= s && pos <= e);
+    const headings = [...text.matchAll(heading)].map(match => match.index).filter(pos => !inFigure(pos));
     // Anything before the first heading joins the first cell (or forms its own if it has text).
     const boundaries = headings.length && !text.slice(0, headings[0]).trim() ? [0, ...headings.slice(1)] : [0, ...headings.filter(at => at > 0)];
     return boundaries.map((at, index) => ({
