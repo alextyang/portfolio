@@ -122,6 +122,12 @@
   its exact node colours and `#151514` linework without edge-filter blackening or outline gaps, sets
   `uRevealInk` (`1`) on the Campfire poster so its glyph pass derives warm fire colours from
   `uRevealImage`, and `main()` skips zero-weight glyph passes.
+  The Campfire poster (`components/content/campfireShader.ts`) plays the 16:9, 16 s seamless bonfire
+  loop (`components/content/experiments/campfire-loop.mp4`, 480×270, 24 fps, pre-faded top/bottom
+  edges) with black point `0.006`, no shader edge-fade, `1.2×` content width (`contentX = -0.0135`,
+  centre `0.508` from top), matching 510×510 stills at `0.5 s` (`campfire-poster.png`,
+  `campfire-dark-poster.png`, `campfire-print-poster.png`), and its prebaked print loop
+  (`campfire-print-loop.webp`).
   The game poster is a 2D pixel asterisk in plain and print modes. Regenerate the experiment
   loops with `node scripts/bake-experiment-loops.mjs` on a machine with hardware WebGL.
   Interactive hover/focus/active states print on first use using the element's locked resting

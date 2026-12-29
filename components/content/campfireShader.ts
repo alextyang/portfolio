@@ -6,9 +6,8 @@ import type { PosterGlyphTextureSource } from "./posterGlyphCanvasHost";
 const VIDEO_SRC = new URL("./experiments/campfire-loop.mp4", import.meta.url).href;
 const CANVAS_SIZE = 510; // exact 3px per cell (170x170) for crisp pixel art with lower fill cost
 const LOGICAL_SIZE = 300;
-const SOURCE_ASPECT = 1280 / 536;
-const SOURCE_BLACK_POINT = 0.018;
-const SOURCE_EDGE_FADE = 1.0;
+const SOURCE_ASPECT = 16 / 9;
+const SOURCE_BLACK_POINT = 0.006;
 const TARGET_FPS = 16;
 const FRAME_INTERVAL_MS = 1000 / TARGET_FPS;
 const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|software|subzero/i;
@@ -71,7 +70,6 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uCellSize;
   uniform float uTime;
   uniform float uBlackPoint;
-  uniform float uEdgeFade;
   varying vec2 vUv;
   varying float vFireFlicker;
   varying float vGlowOpacity;
@@ -106,14 +104,6 @@ const FRAGMENT_SHADER = /* glsl */ `
     float value = (light(uv + offset) + light(uv - offset)
       + light(uv + vec2(offset.x, -offset.y))
       + light(uv + vec2(-offset.x, offset.y))) * .25;
-    if (uEdgeFade != 0.0) {
-      vec2 edge = min(uv, 1.0 - uv);
-      float feather = smoothstep(.02, .20, edge.x) * smoothstep(.03, .19, edge.y);
-      float width = mix(.46, .25, smoothstep(.20, .70, uv.y));
-      vec2 foreground = (uv - vec2(.5, .36)) / vec2(width, .47);
-      float field = 1.0 - smoothstep(.72, 1.08, length(foreground));
-      value *= mix(1.0, feather * field, uEdgeFade);
-    }
     if (value <= uBlackPoint) return vec3(0.0);
     float tick = floor(uTime * 8.0);
     float grain = texture2D(uGrain, (mod(cell + vec2(tick * 7.0, tick * 13.0), 32.0) + .5) / 32.0).r - .5;
@@ -208,12 +198,12 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
 }
 
 function createSquareLayout(size: number) {
-    const contentWidth = size * 1.1;
+    const contentWidth = size * 1.2;
     const contentHeight = contentWidth / SOURCE_ASPECT;
     const imageHeight = size * (1 / (16 / 9));
     const fireY = size * 0.56;
-    const contentX = size * 0.0196;
-    const contentY = fireY - size * 0.555;
+    const contentX = size * -0.0135;
+    const contentY = fireY - size * 0.508;
     const cellSize = size * (1.7 / LOGICAL_SIZE);
     return { imageWidth: size, imageHeight, contentWidth, contentHeight, contentX, contentY, fireY, cellSize };
 }
@@ -318,7 +308,6 @@ export function createCampfireController(options?: CampfireControllerOptions): C
     const uCellSize = gl.getUniformLocation(program, "uCellSize");
     const uTime = gl.getUniformLocation(program, "uTime");
     const uBlackPoint = gl.getUniformLocation(program, "uBlackPoint");
-    const uEdgeFade = gl.getUniformLocation(program, "uEdgeFade");
 
     gl.bindTexture(gl.TEXTURE_2D, videoTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
@@ -442,7 +431,6 @@ export function createCampfireController(options?: CampfireControllerOptions): C
         gl.uniform1f(uCellSize, layout.cellSize);
         gl.uniform1f(uTime, timeSec);
         gl.uniform1f(uBlackPoint, SOURCE_BLACK_POINT);
-        gl.uniform1f(uEdgeFade, SOURCE_EDGE_FADE);
 
         gl.uniform1f(uLightMode, 0.0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
