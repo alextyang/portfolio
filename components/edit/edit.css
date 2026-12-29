@@ -1,0 +1,320 @@
+/* Editable mirror styles — loaded ONLY when NEXT_PUBLIC_EDIT=1.
+   At rest, editable text is pixel-identical to the public site. */
+
+/* Undo Chromium/WebKit UA [contenteditable] line-break/overflow-wrap overrides so
+   line wrapping at narrow widths stays 100% identical to the public build. */
+[data-edit-field],
+[data-edit-doc] {
+  -webkit-line-break: auto;
+  line-break: auto;
+  overflow-wrap: inherit;
+}
+
+/* Preserve normal spaces while typing (no browser nbsp insertion or collapsing)
+   on editable text only, never on figures or islands. */
+[data-edit-field],
+[data-edit-doc] > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote) {
+  white-space: pre-wrap;
+}
+
+[data-edit-inline-wrap] {
+  min-width: 0;
+}
+
+[data-edit-field],
+[data-edit-doc] :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre) {
+  cursor: text;
+  transition: background-color 110ms ease;
+}
+
+[data-edit-field]:hover:not(:focus):not(:focus-within),
+[data-edit-doc]:not(:focus-within) :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre):hover {
+  background-color: rgba(24, 117, 148, 0.045);
+}
+
+[data-edit-field]:focus,
+[data-edit-doc]:focus {
+  outline: none !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
+}
+
+[data-edit-doc]:focus :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre):hover {
+  background-color: transparent;
+}
+
+[data-edit-doc] > :is(.figure-container, .case-columns, .case-carousel, .case-rule) {
+  cursor: default;
+}
+
+/* Desktop / phone dual caption override controlled by the margin rotate icon. */
+[data-edit-dual-caption][data-edit-caption-view="desktop"] > [data-edit-caption-slot="desktop"] {
+  display: block !important;
+}
+[data-edit-dual-caption][data-edit-caption-view="desktop"] > [data-edit-caption-slot="mobile"] {
+  display: none !important;
+}
+[data-edit-dual-caption][data-edit-caption-view="mobile"] > [data-edit-caption-slot="desktop"] {
+  display: none !important;
+}
+[data-edit-dual-caption][data-edit-caption-view="mobile"] > [data-edit-caption-slot="mobile"] {
+  display: block !important;
+}
+
+/* Margin icon layer for hidden copy controls. */
+.edit-margin-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 8000;
+  pointer-events: none;
+}
+
+.edit-margin-btn {
+  position: absolute;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--text-copy, #0a0a0a);
+  font-family: var(--sans), sans-serif;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 140ms ease, border-color 140ms ease, background-color 140ms ease;
+  user-select: none;
+}
+
+.edit-margin-btn.is-tucked {
+  border-color: rgba(10, 10, 10, 0.14);
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.edit-margin-btn:hover,
+.edit-margin-btn:focus-visible,
+.edit-margin-btn.is-open {
+  opacity: 1;
+  border-color: var(--case-rule-color, rgba(10, 10, 10, 0.3));
+  background: #ffffff;
+  outline: none;
+}
+
+.edit-margin-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+/* Editable popups (abbr tooltip & footer printer notes). */
+.edit-popup-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 8500;
+}
+
+.edit-abbr-popup {
+  position: absolute;
+  width: min(360px, calc(100vw - 24px));
+  background: #ffffff;
+  color: var(--text-light-large, rgba(10, 10, 10, 0.7));
+  border-radius: 0.5rem;
+  padding: 0.625rem 1rem 0.75rem;
+  font-family: var(--sans), sans-serif;
+  font-size: 0.95rem;
+  font-weight: 300;
+  line-height: 1.45;
+  filter: drop-shadow(0px 6px 10px rgba(0, 0, 0, 0.15));
+  pointer-events: auto;
+}
+
+.edit-notes-popup {
+  position: absolute;
+  width: min(340px, calc(100vw - 24px));
+  background: #ffffff;
+  color: var(--text-copy, #0a0a0a);
+  border: 1px solid var(--case-rule-color, rgba(10, 10, 10, 0.3));
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-family: var(--sans), sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  filter: drop-shadow(0px 6px 10px rgba(0, 0, 0, 0.12));
+  pointer-events: auto;
+}
+
+.edit-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.edit-notes-item {
+  margin: 0 !important;
+  font-family: var(--sans), sans-serif;
+  font-size: 0.875rem;
+  font-weight: 225;
+  line-height: 1.4;
+  color: var(--text-light, rgba(10, 10, 10, 0.6));
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+/* Corner bar: bottom right, fixed, quiet, undo + redo + status (+ unfitted link only when present). */
+.edit-corner-bar {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 9000;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 10px 4px 6px;
+  background: #ffffff;
+  border: 1px solid var(--case-rule-color, rgba(10, 10, 10, 0.3));
+  border-radius: 8px;
+  font-family: var(--sans), sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--text-copy, #0a0a0a);
+  user-select: none;
+}
+
+.edit-corner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.edit-corner-btn:hover:not(:disabled) {
+  background: var(--hover-bg-color, rgb(245, 245, 245));
+}
+
+.edit-corner-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.edit-corner-btn svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.edit-corner-status {
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(10, 10, 10, 0.14);
+  font-size: 13px;
+  color: var(--text-light-large, rgba(10, 10, 10, 0.7));
+  white-space: nowrap;
+}
+
+.edit-corner-status[data-status="retrying"] {
+  color: #a34700;
+}
+
+.edit-corner-unfitted {
+  margin-left: 8px;
+  padding: 2px 0 2px 8px;
+  border: 0;
+  border-left: 1px solid rgba(10, 10, 10, 0.14);
+  background: transparent;
+  color: #a34700;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+
+.edit-unfitted-popover {
+  position: fixed;
+  right: 16px;
+  bottom: 58px;
+  z-index: 9001;
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid var(--case-rule-color, rgba(10, 10, 10, 0.3));
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: var(--sans), sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-copy, #0a0a0a);
+  filter: drop-shadow(0px 6px 12px rgba(0, 0, 0, 0.12));
+}
+
+.edit-unfitted-item {
+  padding: 8px 0;
+  border-top: 1px solid rgba(10, 10, 10, 0.1);
+}
+
+.edit-unfitted-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.edit-unfitted-meta {
+  font-size: 11px;
+  color: var(--text-light, rgba(10, 10, 10, 0.6));
+  margin-bottom: 4px;
+}
+
+.edit-unfitted-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 2px 0 4px;
+}
+
+.edit-unfitted-orig {
+  color: var(--text-light, rgba(10, 10, 10, 0.6));
+  text-decoration: line-through;
+  font-size: 12px;
+}
+
+.edit-unfitted-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.edit-unfitted-actions button {
+  padding: 3px 8px;
+  border: 1px solid var(--case-rule-color, rgba(10, 10, 10, 0.3));
+  border-radius: 5px;
+  background: #ffffff;
+  color: var(--text-copy, #0a0a0a);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.edit-unfitted-actions button:hover {
+  background: var(--hover-bg-color, rgb(245, 245, 245));
+}

@@ -27,6 +27,16 @@ export default function LandingHeader({
         };
     }, []);
 
+    useEffect(() => {
+        if (process.env.NEXT_PUBLIC_EDIT !== "1") return;
+        const onEditSubPage = (event: Event) => {
+            const next = (event as CustomEvent<{ subPage: SubPage | null }>).detail?.subPage ?? null;
+            onSubPageChange(next);
+        };
+        window.addEventListener("edit:subpage", onEditSubPage);
+        return () => window.removeEventListener("edit:subpage", onEditSubPage);
+    }, [onSubPageChange]);
+
     const isVideoMode = subPage === null || subPage === "video" || subPage === "about";
     // Video mode keeps the plain homepage header; only Resume and Contact replace the intro.
     const showSubPagePanel = subPage === "resume" || subPage === "contact";
@@ -36,7 +46,12 @@ export default function LandingHeader({
     const stackedPanelTransitionClass = transitionsReady ? "transition-[max-height,opacity,margin] duration-250 ease-in-out" : "transition-none";
 
     return (
-        <div className="relative max-w-(--page-width) w-full bg-white/0">
+        <div
+            className="relative max-w-(--page-width) w-full bg-white/0"
+            {...(process.env.NEXT_PUBLIC_EDIT === "1"
+                ? { "data-edit-subpage": subPage === "resume" || subPage === "contact" ? subPage : "intro" }
+                : {})}
+        >
             <div className="block px-4 md:px-0">
                 <h2 data-ink="name">Alexander Yang</h2>
                 <div className={"overflow-hidden " + introTransitionClass + " " + (showSubPagePanel ? "max-h-0 opacity-0 -mb-px" : "max-h-56 sm:max-h-32 opacity-100")}>

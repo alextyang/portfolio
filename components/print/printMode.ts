@@ -58,6 +58,7 @@ export function savePrintMode(enabled: boolean) {
 // Single source of truth for which print mode should be active.
 // An explicit ?print= URL value wins over the saved choice, then the host default.
 export function printModeKind(): PrintModeKind {
+    if (process.env.NEXT_PUBLIC_EDIT === "1") return "off";
     if (process.env.NEXT_PUBLIC_BAKE_PRINT === "1") return "bake";
     const override = printOverride();
     if (override === "baked" || override === "cpu") return "baked";
@@ -190,6 +191,7 @@ export function persistPrintMode(enabled: boolean) {
 // Transition (when supported and motion is allowed) so plain/print and the printer
 // icon transition concurrently, keeping the footer switch anchored across height changes.
 export function togglePrintMode(next?: boolean, options?: { onApplied?: () => void }) {
+    if (process.env.NEXT_PUBLIC_EDIT === "1") return;
     if (typeof document === "undefined") return;
     const root = document.documentElement;
     const enabled = next ?? !root.hasAttribute("data-print");

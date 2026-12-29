@@ -100,7 +100,7 @@ export const metadata: Metadata = {
 // Stage the complete set before enabling. A single stale file still falls
 // back to DOM proof independently via img.decode().
 async function inkAvailable() {
-  if (!PRINT_ATOM_BASE || process.env.NEXT_PUBLIC_BAKE_PRINT === "1") return false;
+  if (!PRINT_ATOM_BASE || process.env.NEXT_PUBLIC_BAKE_PRINT === "1" || process.env.NEXT_PUBLIC_EDIT === "1") return false;
   const url = PRINT_ATOM_BASE + "/" + manifest.atoms.name[0][4];
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -123,9 +123,13 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const editing = process.env.NEXT_PUBLIC_EDIT === "1";
   const atomsAvailable = await inkAvailable();
   const atomOrigin = atomsAvailable && URL.canParse(PRINT_ATOM_BASE) ? new URL(PRINT_ATOM_BASE).origin : null;
-  const baking = process.env.NEXT_PUBLIC_BAKE_PRINT === "1";
+  const baking = !editing && process.env.NEXT_PUBLIC_BAKE_PRINT === "1";
+  const editMod = editing ? await import("@/components/edit/EditLayer") : null;
+  const bootMod = editing ? await import("@/components/edit/boot") : null;
+  const EditLayer = editMod ? editMod.EditLayer : null;
 
   return (
     <html lang="en"
@@ -134,10 +138,17 @@ export default async function RootLayout({
       className={`${baskervville.variable} ${atkinson.variable} ${mono.variable} ${lining.variable}`}
       {...mantineHtmlProps}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: PRINT_BOOT_SCRIPT }} />
+        {editing && bootMod ? (
+          <>
+            <style dangerouslySetInnerHTML={{ __html: bootMod.EDIT_BOOT_STYLE }} />
+            <script dangerouslySetInnerHTML={{ __html: bootMod.EDIT_BOOT_SCRIPT }} />
+          </>
+        ) : (
+          <script dangerouslySetInnerHTML={{ __html: PRINT_BOOT_SCRIPT }} />
+        )}
       </head>
       <body className="antialiased">
-        <DevPanelGate />
+        {!editing && <DevPanelGate />}
         <svg width="0" height="0" aria-hidden="true" data-print-defs="" style={{ position: "absolute", overflow: "hidden", pointerEvents: "none" }}>
           <defs>
             <filter id="case-print-ink" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
@@ -156,11 +167,12 @@ export default async function RootLayout({
             </filter>
           </defs>
         </svg>
-        <Suspense fallback={null}><SitePrintOverlay atomOrigin={atomOrigin} /></Suspense>
+        {!editing && <Suspense fallback={null}><SitePrintOverlay atomOrigin={atomOrigin} /></Suspense>}
         <MantineProvider theme={theme}>
           {children}
           <SiteFooter />
-          <Suspense fallback={null}><Visits /></Suspense>
+          {!editing && <Suspense fallback={null}><Visits /></Suspense>}
+          {EditLayer ? <EditLayer /> : null}
         </MantineProvider>
       </body>
     </html>

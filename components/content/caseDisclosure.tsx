@@ -17,6 +17,7 @@ const DURATION_MS = 300;
 export function CaseDisclosure({ label, meta, children }: Props) {
     const id = useId();
     const panelId = `${id}-panel`;
+    const rootRef = useRef<HTMLDivElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const closeTimer = useRef<number | undefined>(undefined);
     const frameRef = useRef<number | undefined>(undefined);
@@ -29,6 +30,37 @@ export function CaseDisclosure({ label, meta, children }: Props) {
     useEffect(() => () => {
         if (closeTimer.current) window.clearTimeout(closeTimer.current);
         if (frameRef.current) window.cancelAnimationFrame(frameRef.current);
+    }, []);
+
+    useEffect(() => {
+        if (process.env.NEXT_PUBLIC_EDIT !== "1") return;
+        const root = rootRef.current;
+        if (!root) return;
+        const onEditDisclosure = (event: Event) => {
+            const nextOpen = Boolean((event as CustomEvent<{ open: boolean }>).detail?.open);
+            if (closeTimer.current) {
+                window.clearTimeout(closeTimer.current);
+                closeTimer.current = undefined;
+            }
+            if (frameRef.current) {
+                window.cancelAnimationFrame(frameRef.current);
+                frameRef.current = undefined;
+            }
+            if (nextOpen) {
+                setOpen(true);
+                setMounted(true);
+                setExpanded(true);
+                setSettled(true);
+            } else {
+                panelRef.current?.querySelectorAll("video").forEach(v => v.pause());
+                setOpen(false);
+                setExpanded(false);
+                setSettled(false);
+                setMounted(false);
+            }
+        };
+        root.addEventListener("edit:disclosure", onEditDisclosure);
+        return () => root.removeEventListener("edit:disclosure", onEditDisclosure);
     }, []);
 
     const toggle = () => {
@@ -76,7 +108,11 @@ export function CaseDisclosure({ label, meta, children }: Props) {
     };
 
     return (
-        <div className={`case-disclosure${expanded ? " is-open" : ""}${settled ? " is-settled" : ""}`}>
+        <div
+            ref={rootRef}
+            data-edit-disclosure={process.env.NEXT_PUBLIC_EDIT === "1" ? label : undefined}
+            className={`case-disclosure${expanded ? " is-open" : ""}${settled ? " is-settled" : ""}`}
+        >
             <button
                 type="button"
                 className="case-disclosure-toggle"

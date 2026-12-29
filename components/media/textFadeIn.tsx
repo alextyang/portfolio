@@ -24,14 +24,28 @@ function shuffled(count: number) {
 }
 
 export default function WritingText({ texts }: { texts: string[] }) {
+    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     const [order, setOrder] = useState(() => texts.map((_, i) => i));
     const [turn, setTurn] = useState(0);
     const [leaving, setLeaving] = useState(false);
     const [entering, setEntering] = useState(false);
-    const current = order[turn % order.length] ?? 0;
+    const [editIndex, setEditIndex] = useState(0);
+    const current = editing ? editIndex : (order[turn % order.length] ?? 0);
 
     useEffect(() => {
-        if (texts.length < 2) return;
+        if (!editing) return;
+        const onPhrase = (event: Event) => {
+            const idx = (event as CustomEvent<{ index: number }>).detail?.index;
+            if (typeof idx === "number" && idx >= 0 && idx < texts.length) {
+                setEditIndex(idx);
+            }
+        };
+        window.addEventListener("edit:phrase", onPhrase);
+        return () => window.removeEventListener("edit:phrase", onPhrase);
+    }, [editing, texts.length]);
+
+    useEffect(() => {
+        if (editing || texts.length < 2) return;
         const words = texts[current].split(" ").length;
         const reveal = (words - 1) * STAGGER_MS + WORD_MS;
         const fade = window.setTimeout(() => setLeaving(true), reveal + HOLD_MS);
@@ -46,7 +60,19 @@ export default function WritingText({ texts }: { texts: string[] }) {
             window.clearTimeout(fade);
             window.clearTimeout(next);
         };
-    }, [current, entering, texts, turn]);
+    }, [current, editing, entering, texts, turn]);
+
+    if (editing) {
+        return (
+            <span className="ink-phrases" data-slot="writing-text" data-edit-phrases={texts.length} data-edit-phrase-active={current}>
+                {texts.map((line, i) => (
+                    <span key={i} data-edit-phrase={i} aria-hidden={i !== current}>
+                        {line}
+                    </span>
+                ))}
+            </span>
+        );
+    }
 
     return (
         <span className="ink-phrases" data-slot="writing-text">

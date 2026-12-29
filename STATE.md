@@ -395,3 +395,4 @@
   cover the disclosure toggle, revealed collage captions, and `video-Play-all`/`video-Pause-all`;
   `scripts/bake-print.mjs` opens collapsed disclosures before collecting atoms).
 - `tsconfig.json` excludes the nested `iot-demo/` repository so its work never breaks the type check.
+- **Editable mirror (`NEXT_PUBLIC_EDIT=1`):** `components/edit/` (loaded only in edit builds, zero bytes in the public build) adds direct in-place DOM editing, margin rotate/popup controls for hidden copy, and a bottom-right undo/redo/autosave corner bar, served by `scripts/edit/server.mjs` (`/__edit/*` + `next start` proxy) and written back to source via `scripts/edit/apply.mjs` (see `scripts/edit/README.md`).

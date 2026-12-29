@@ -31,6 +31,7 @@ const SafeTooltip = ({ children, title }: { children: React.ReactNode, title: st
 export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
     const c = caseStudy;
     const slug = c.slug;
+    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
 
     const content = await import(`@/content/${slug}/content.tsx`).then((mod) => mod.default as string);
 
@@ -38,77 +39,202 @@ export async function CaseBody({ caseStudy }: { caseStudy: CaseStudy }) {
 
     // Only mark direct flow blocks. Nested paragraphs and list items
     // print with their enclosing list, including its outside markers.
-    const keys = () => (root: Root) => {
+    const makeKeys = (baseOffset: number, slotSrc?: string) => () => (root: Root) => {
         for (const node of root.children) {
             if (node.type !== "element" || !/^(p|h[1-6]|[ou]l|hr|blockquote|pre)$/.test(node.tagName)) continue;
-            const content = JSON.stringify(node, (key, value) => key === "position" ? undefined : value);
-            node.properties["data-ink"] = slug + "-" + inkKey(content);
+            const serialized = JSON.stringify(node, (key, value) => key === "position" ? undefined : value);
+            node.properties["data-ink"] = slug + "-" + inkKey(serialized);
+            if (editing && node.position?.start?.offset !== undefined && node.position?.end?.offset !== undefined) {
+                const start = baseOffset + node.position.start.offset;
+                const end = baseOffset + node.position.end.offset;
+                node.properties["data-edit-src"] = `${slug}:${start}:${end}`;
+                if (slotSrc) node.properties["data-edit-slot"] = slotSrc;
+            }
         }
     };
 
-    // Column cells render `## Title - detail` headings with SplitHeading.
-    const renderFlow = (text: string, columns = false) => {
+    const renderMarkdownChunk = (chunk: string, baseOffset: number, columns: boolean, keyPrefix: string) => {
         const components: Components = {
-            abbr: ({ children, title }) => <SafeTooltip title={title ?? ''}>{children}</SafeTooltip>,
-            ...(columns && { h2: ({ children, node }) => <SplitHeading ink={String(node?.properties["data-ink"])}>{children}</SplitHeading> }),
+            abbr: ({ children, title }) => editing ? (
+                <span
+                    data-edit-abbr-title={title ?? ""}
+                    tabIndex={0}
+                    className="underline underline-offset-4 decoration-(--underline-color-inline) decoration-1 opacity-100 hover:opacity-60 transition-all cursor-pointer"
+                >
+                    {children}
+                </span>
+            ) : (
+                <SafeTooltip title={title ?? ""}>{children}</SafeTooltip>
+            ),
+            ...(columns && {
+                h2: ({ children, node }) => (
+                    <SplitHeading
+                        ink={String(node?.properties["data-ink"])}
+                        editSrc={editing && node?.properties["data-edit-src"] ? String(node.properties["data-edit-src"]) : undefined}
+                        editSlot={editing && node?.properties["data-edit-slot"] ? String(node.properties["data-edit-slot"]) : undefined}
+                    >
+                        {children}
+                    </SplitHeading>
+                ),
+            }),
         };
-        return <>
-            {
-                text.split("FIGURE").map((section, index) => {
-                    if (index === 0) return <Markdown key={index}
-                        rehypePlugins={[rehypeRaw, keys]}
-                        components={components}
-                    >{section}</Markdown>;
 
-                    const figureDeclaration = section.substring(section.indexOf("(") + 1, section.indexOf(")")).trim();
-                    const figureName = figureDeclaration.split("|")[0].trim();
-                    const figureCaption = figureDeclaration.split("|")[1]?.trim() ?? '';
-                    const figureMobileCaption = figureDeclaration.split("|")[2]?.trim() ?? '';
+        if (!editing) {
+            return (
+                <Markdown key={keyPrefix} rehypePlugins={[rehypeRaw, makeKeys(baseOffset)]} components={components}>
+                    {chunk}
+                </Markdown>
+            );
+        }
 
-                    if (!figures[figureName]) {
-                        console.log(`[WARNING] Figure "${figureName}" not found in figures.tsx for case study "${slug}".`);
+        // In edit mode, split around HTML comments so comments are never overwritten by slot edits.
+        const commentRe = /<!--[\s\S]*?-->/g;
+        const pieces: { text: string; offset: number }[] = [];
+        let cursor = 0;
+        for (const match of chunk.matchAll(commentRe)) {
+            const idx = match.index ?? 0;
+            if (idx > cursor) pieces.push({ text: chunk.slice(cursor, idx), offset: baseOffset + cursor });
+            cursor = idx + match[0].length;
+        }
+        if (cursor < chunk.length) pieces.push({ text: chunk.slice(cursor), offset: baseOffset + cursor });
 
-                        return <Markdown key={index}
-                            rehypePlugins={[rehypeRaw, keys]}
-                            components={components}
-                        >{section.substring(section.indexOf(")") + 1)}</Markdown>;
-                    }
-
+        return (
+            <Fragment key={keyPrefix}>
+                {pieces.map((piece, idx) => {
+                    const trimmed = piece.text.trim();
+                    if (!trimmed) return null;
+                    const lead = piece.text.indexOf(trimmed);
+                    const slotStart = piece.offset + lead;
+                    const slotEnd = slotStart + trimmed.length;
+                    const slotSrc = `${slug}:${slotStart}:${slotEnd}`;
                     return (
-                        <Fragment key={index}>
-                            <figure className="figure-container" data-ink={figureName.startsWith("Pros Cons chart") ? inkKey(figureName) : undefined}>
-                                {figures[figureName](figureCaption, figureMobileCaption)}
-                            </figure>
-                            <Markdown
-                                rehypePlugins={[rehypeRaw, keys]}
-                                components={components}
-                            >
-                                {section.substring(section.indexOf(")") + 1)}
-                            </Markdown>
-                        </Fragment>
+                        <Markdown
+                            key={`${keyPrefix}-${idx}`}
+                            rehypePlugins={[rehypeRaw, makeKeys(piece.offset, slotSrc)]}
+                            components={components}
+                        >
+                            {piece.text}
+                        </Markdown>
                     );
-                })
+                })}
+            </Fragment>
+        );
+    };
+
+    // Column cells render `## Title - detail` headings with SplitHeading.
+    const renderFlow = (text: string, baseOffset: number, columns = false) => {
+        const parts: React.ReactNode[] = [];
+        let cursor = 0;
+        let idx = 0;
+
+        while (cursor <= text.length) {
+            const figAt = text.indexOf("FIGURE", cursor);
+            if (figAt < 0) {
+                parts.push(renderMarkdownChunk(text.slice(cursor), baseOffset + cursor, columns, `m-${idx}`));
+                break;
             }
-        </>;
+            if (figAt > cursor) {
+                parts.push(renderMarkdownChunk(text.slice(cursor, figAt), baseOffset + cursor, columns, `m-${idx}`));
+            }
+
+            const openParen = text.indexOf("(", figAt + 6);
+            const closeParen = openParen >= 0 ? text.indexOf(")", openParen + 1) : -1;
+            if (openParen < 0 || closeParen < 0) {
+                parts.push(renderMarkdownChunk(text.slice(figAt), baseOffset + figAt, columns, `m-tail-${idx}`));
+                break;
+            }
+
+            const declRaw = text.slice(openParen + 1, closeParen);
+            const declBase = baseOffset + openParen + 1;
+            const segments = splitWithOffsets(declRaw, "|", declBase);
+            const figureName = segments[0]?.text.trim() ?? "";
+            const capSeg = segments[1];
+            const mobSeg = segments[2];
+            const figureCaption = capSeg?.text.trim() ?? "";
+            const figureMobileCaption = mobSeg?.text.trim() ?? "";
+
+            const capSrc = editing && capSeg && figureCaption ? trimmedSpan(slug, capSeg.text, capSeg.offset) : undefined;
+            const mobSrc = editing && mobSeg && figureMobileCaption ? trimmedSpan(slug, mobSeg.text, mobSeg.offset) : undefined;
+
+            if (!figures[figureName]) {
+                console.log(`[WARNING] Figure "${figureName}" not found in figures.tsx for case study "${slug}".`);
+            } else {
+                parts.push(
+                    <figure
+                        key={`f-${idx}`}
+                        className="figure-container"
+                        data-ink={figureName.startsWith("Pros Cons chart") ? inkKey(figureName) : undefined}
+                        {...(editing && capSrc ? { "data-edit-caption-src": capSrc } : {})}
+                        {...(editing && mobSrc ? { "data-edit-mobile-caption-src": mobSrc } : {})}
+                    >
+                        {figures[figureName](figureCaption, figureMobileCaption)}
+                    </figure>
+                );
+            }
+
+            cursor = closeParen + 1;
+            idx++;
+        }
+
+        return <>{parts}</>;
     };
 
     return (
-        <div className="case-body">
-            <div className="case-rule" data-ink="case-rule" aria-hidden />
-            {splitRegions(content).map((region, index) => {
-                if (region.kind === "columns") return <div key={index} className="case-columns">
-                    {splitAtHeadings(region.text, /^#{1,6} /gm).map((cell, cellIndex) => (
-                        <div key={cellIndex} className="case-column-cell">{renderFlow(cell, true)}</div>
-                    ))}
-                </div>;
-                if (region.kind === "carousel") {
-                    const slides = splitAtHeadings(region.text, /^# /gm);
-                    return <CaseCarousel key={index} labels={slides.map(slideLabel)} tabSubtitles={slides.map(slideSubtitle)} slides={slides.map(slide => renderFlow(slide))} />;
-                }
-                return <Fragment key={index}>{renderFlow(region.text)}</Fragment>;
-            })}
-        </div>
+        <>
+            <div className="case-body">
+                <div className="case-rule" data-ink="case-rule" aria-hidden />
+                {splitRegions(content).map((region, index) => {
+                    if (region.kind === "columns") return <div key={index} className="case-columns">
+                        {splitAtHeadings(region.text, /^#{1,6} /gm, region.start).map((cell, cellIndex) => (
+                            <div key={cellIndex} className="case-column-cell">{renderFlow(cell.text, cell.start, true)}</div>
+                        ))}
+                    </div>;
+                    if (region.kind === "carousel") {
+                        const slides = splitAtHeadings(region.text, /^# /gm, region.start);
+                        return (
+                            <CaseCarousel
+                                key={index}
+                                labels={slides.map((s, i) => slideLabel(s.text, i))}
+                                tabSubtitles={slides.map((s) => slideSubtitle(s.text))}
+                                slides={slides.map((slide) => renderFlow(slide.text, slide.start))}
+                            />
+                        );
+                    }
+                    return <Fragment key={index}>{renderFlow(region.text, region.start)}</Fragment>;
+                })}
+            </div>
+            {editing ? (
+                <script
+                    type="application/json"
+                    data-edit-source={slug}
+                    dangerouslySetInnerHTML={{ __html: JSON.stringify(content).replace(/</g, "\\u003c") }}
+                />
+            ) : null}
+        </>
     );
+}
+
+function splitWithOffsets(raw: string, sep: string, baseOffset: number) {
+    const out: { text: string; offset: number }[] = [];
+    let at = 0;
+    while (true) {
+        const next = raw.indexOf(sep, at);
+        if (next < 0) {
+            out.push({ text: raw.slice(at), offset: baseOffset + at });
+            break;
+        }
+        out.push({ text: raw.slice(at, next), offset: baseOffset + at });
+        at = next + sep.length;
+    }
+    return out;
+}
+
+function trimmedSpan(slug: string, raw: string, baseOffset: number): string | undefined {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const lead = raw.indexOf(trimmed);
+    const start = baseOffset + lead;
+    return `${slug}:${start}:${start + trimmed.length}`;
 }
 
 // Marked regions of the content: between `<!-- columns -->` and `<!-- /columns -->`, each
@@ -153,9 +279,12 @@ function slideSubtitle(text: string) {
     return heading.slice(heading.indexOf(":") + 1).trim();
 }
 
-function splitAtHeadings(text: string, heading: RegExp) {
+function splitAtHeadings(text: string, heading: RegExp, baseOffset: number) {
     const headings = [...text.matchAll(heading)].map(match => match.index);
     // Anything before the first heading joins the first cell (or forms its own if it has text).
     const boundaries = headings.length && !text.slice(0, headings[0]).trim() ? [0, ...headings.slice(1)] : [0, ...headings.filter(at => at > 0)];
-    return boundaries.map((at, index) => text.slice(at, boundaries[index + 1] ?? text.length));
+    return boundaries.map((at, index) => ({
+        text: text.slice(at, boundaries[index + 1] ?? text.length),
+        start: baseOffset + at,
+    }));
 }

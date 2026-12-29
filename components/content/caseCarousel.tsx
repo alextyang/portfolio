@@ -55,8 +55,28 @@ export function CaseCarousel({ labels, tabSubtitles, slides }: { labels: string[
         show(next, "tab");
     };
 
+    useEffect(() => {
+        if (process.env.NEXT_PUBLIC_EDIT !== "1") return;
+        const carousel = ref.current;
+        if (!carousel) return;
+        const onSelect = (event: Event) => {
+            const idx = (event as CustomEvent<{ index: number }>).detail?.index;
+            if (typeof idx === "number" && idx >= 0 && idx < labels.length) {
+                setEntering(null);
+                setActive(idx);
+            }
+        };
+        carousel.addEventListener("edit:carousel", onSelect);
+        return () => carousel.removeEventListener("edit:carousel", onSelect);
+    }, [labels.length]);
+
     return (
-        <div ref={ref} className="case-carousel">
+        <div
+            ref={ref}
+            className="case-carousel"
+            data-edit-carousel-active={process.env.NEXT_PUBLIC_EDIT === "1" ? active : undefined}
+            data-edit-carousel-count={process.env.NEXT_PUBLIC_EDIT === "1" ? labels.length : undefined}
+        >
             <div className="case-carousel-tabs sans" role="tablist" aria-label="Case study stages">
                 {labels.map((label, index) => {
                     const subtitle = tabSubtitles?.[index] || "";
@@ -94,14 +114,15 @@ export function CaseCarousel({ labels, tabSubtitles, slides }: { labels: string[
                 </div>
             ))}
             {labels.map((label, index) => <EdgeStrip key={index}
+                slideIndex={index}
                 side={index < active ? "left" : "right"} label={label}
                 visible={Math.abs(active - index) === 1} repeats={repeats} onClick={() => show(index, "slide")} />)}
         </div>
     );
 }
 
-function EdgeStrip({ side, label, visible, repeats, onClick }: {
-    side: "left" | "right"; label: string; visible: boolean; repeats: number; onClick: () => void;
+function EdgeStrip({ slideIndex, side, label, visible, repeats, onClick }: {
+    slideIndex: number; side: "left" | "right"; label: string; visible: boolean; repeats: number; onClick: () => void;
 }) {
     // Drawn rather than typed, so the arrow keeps pointing sideways inside vertical text.
     const arrow = (
@@ -110,7 +131,11 @@ function EdgeStrip({ side, label, visible, repeats, onClick }: {
         </svg>
     );
     return (
-        <div inert={!visible} className={`case-carousel-edge is-${side}`}>
+        <div
+            inert={!visible}
+            data-edit-edge-slide={process.env.NEXT_PUBLIC_EDIT === "1" ? slideIndex : undefined}
+            className={`case-carousel-edge is-${side}`}
+        >
             <button data-ink-action="" type="button" onClick={onClick} aria-label={`${side === "right" ? "Next" : "Previous"}: ${label}`}>
                 <span className="case-carousel-marquee" aria-hidden>
                     {Array.from({ length: repeats }, (_, index) => (

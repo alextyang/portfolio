@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
     COLLECTOR, HOSTS, WEBSITE, canCollect, clickLabel, normalizeRef, normalizeUrl,
@@ -66,13 +66,32 @@ function subscribeChoice(callback: (event: Event) => void) {
 }
 
 export function VisitsNotice() {
+    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     const disabled = useSyncExternalStore(subscribeChoice, off, () => null);
+    const [editView, setEditView] = useState<0 | 1>(0);
+
+    useEffect(() => {
+        if (!editing) return;
+        const onEditNotice = (event: Event) => {
+            const idx = (event as CustomEvent<{ index: 0 | 1 }>).detail?.index;
+            if (idx === 0 || idx === 1) setEditView(idx);
+        };
+        window.addEventListener("edit:visits-notice", onEditNotice);
+        return () => window.removeEventListener("edit:visits-notice", onEditNotice);
+    }, [editing]);
+
+    const effectiveDisabled = editing ? editView === 1 : disabled;
+
     return (
-        <div className="visits-notice sans small mt-2! mb-0! text-center opacity-60">
+        <div
+            data-edit-visits-view={editing ? editView : undefined}
+            className="visits-notice sans small mt-2! mb-0! text-center opacity-60"
+        >
             {[false, true].map(value => (
-                <p key={String(value)} data-ink={value ? "visits-off-note" : "visits-notice"} className="sans small" style={{ visibility: disabled === value ? "visible" : "hidden" }}>
+                <p key={String(value)} data-ink={value ? "visits-off-note" : "visits-notice"} className="sans small" style={{ visibility: effectiveDisabled === value ? "visible" : "hidden" }}>
                     <span>{value ? "Your visits aren’t recorded." : "This site records visits, including scrolling and clicks, to improve its design."}</span>{" "}
                     <button type="button" data-ink-action="" className="cursor-pointer underline underline-offset-2" onClick={() => {
+                        if (editing) return;
                         deviceChoice = !value;
                         write(OFF_KEY, deviceChoice ? "1" : null);
                         window.dispatchEvent(new Event(CHOICE_EVENT));

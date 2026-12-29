@@ -21,18 +21,26 @@ const figures = {
     "Heavy email calendar in Notion": captioned(
         <CaseImage src="/case/emails/email-calendar.png" width={2159} height={1527} alt="The Notion email calendar for a week in April" />
     ),
-    "Course schedule sheet vs schedule documentation": (caption: string, mobileCaption?: string) => (
-        <>
-            <div className="case-schedule">
-                <CaseImage src="/case/emails/calendar-sot-sheet-win.png" width={1944} height={1798} alt="Course session calendar spreadsheet" />
-                <CaseImage src="/case/emails/email-scheduling-checklist.png" width={2085} height={2419} alt="Email scheduling rules and checklist" />
-            </div>
-            <figcaption data-ink={inkKey(caption)} className="case-caption">
-                <span className="hidden lg:block">{caption}</span>
-                <span className="lg:hidden">{mobileCaption || caption}</span>
-            </figcaption>
-        </>
-    ),
+    "Course schedule sheet vs schedule documentation": (caption: string, mobileCaption?: string) => {
+        const editing = process.env.NEXT_PUBLIC_EDIT === "1";
+        const hasDual = Boolean(mobileCaption && mobileCaption !== caption);
+        return (
+            <>
+                <div className="case-schedule">
+                    <CaseImage src="/case/emails/calendar-sot-sheet-win.png" width={1944} height={1798} alt="Course session calendar spreadsheet" />
+                    <CaseImage src="/case/emails/email-scheduling-checklist.png" width={2085} height={2419} alt="Email scheduling rules and checklist" />
+                </div>
+                <figcaption
+                    data-ink={inkKey(caption)}
+                    {...(editing && hasDual ? { "data-edit-dual-caption": "" } : {})}
+                    className="case-caption"
+                >
+                    <span {...(editing ? { "data-edit-caption-slot": "desktop" } : {})} className="hidden lg:block">{caption}</span>
+                    <span {...(editing ? { "data-edit-caption-slot": "mobile" } : {})} className="lg:hidden">{mobileCaption || caption}</span>
+                </figcaption>
+            </>
+        );
+    },
     "Image of content doc template with highlighted placeholders": captioned(
         <CaseImage src="/case/emails/highlighted-template-doc.png" width={1078} height={2984} alt="Email template with highlighted placeholders" />
     ),

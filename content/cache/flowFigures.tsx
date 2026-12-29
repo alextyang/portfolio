@@ -123,7 +123,8 @@ function Badge({ step }: { step: Step }) {
 
 /* Wide: cards in time order, one lane per outcome ------------------------------------------ */
 
-function Across({ places, steps }: Flow) {
+function Across({ title, places, steps }: Flow) {
+    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     const columns = Math.max(...places.map(place => place.column));
     const lanes = Math.max(...places.map(place => place.lanes[1]));
     // Cards with a check inside carry a sentence, so their column is wider.
@@ -149,7 +150,7 @@ function Across({ places, steps }: Flow) {
                         <span className="cf-system">{place.system}</span>
                         {/* A check sits between the app and its cache; an arriving request comes first. */}
                         {inside?.from === index && first}
-                        {inside && <span className="cf-inside"><Badge step={inside} /> {inside.text}</span>}
+                        {inside && <span className="cf-inside"><Badge step={inside} /> {editing ? <span data-edit-sync={`${title}::step:${inside.n}`}>{inside.text}</span> : inside.text}</span>}
                         {inside?.from !== index && first}
                         {rest}
                         {place.note && <span className="cf-note">{place.note}</span>}
@@ -164,7 +165,7 @@ function Across({ places, steps }: Flow) {
                         <svg className="cf-shaft" aria-hidden><Line kind={step.kind} /></svg>
                         <svg className="cf-head" viewBox="0 0 11 14" aria-hidden><path d="M11 7L0 0V14Z" fill="currentColor" /></svg>
                     </span>
-                    <span className="cf-text">{step.text}</span>
+                    <span className="cf-text" {...(editing ? { "data-edit-sync": `${title}::step:${step.n}` } : {})}>{step.text}</span>
                 </div>
             ))}
         </div>
@@ -175,7 +176,8 @@ function Across({ places, steps }: Flow) {
 
 const RAIL = 1.35; // rem of indent per rail
 
-function Listed({ places, steps }: Flow) {
+function Listed({ title, places, steps }: Flow) {
+    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     const short = (place: number | string) =>
         (typeof place === "number" ? places[place].system : place).replace(/^(User's|Our) /, "");
     return (
@@ -191,7 +193,7 @@ function Listed({ places, steps }: Flow) {
                     })}
                     <Badge step={step} />
                     <span className="cf-row-text">
-                        <span>{step.text}</span>
+                        <span {...(editing ? { "data-edit-sync": `${title}::step:${step.n}` } : {})}>{step.text}</span>
                         <span className="cf-route">{from === to ? `in ${to}` : `${from} → ${to}`}</span>
                     </span>
                 </div>

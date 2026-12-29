@@ -99,6 +99,7 @@ export function SiteFooter() {
 
     // Only probe WebGL when the footer approaches the viewport (or on first interaction).
     useEffect(() => {
+        if (process.env.NEXT_PUBLIC_EDIT === "1") return;
         const el = footerRef.current;
         if (!el || hardwareSupported !== null) return;
         const observer = new IntersectionObserver(
@@ -115,6 +116,7 @@ export function SiteFooter() {
     }, [ensureHardwareCheck, hardwareSupported]);
 
     const handleToggle = async () => {
+        if (process.env.NEXT_PUBLIC_EDIT === "1") return;
         if (unsupported) return;
         const baseOn = intentRef.current ?? document.documentElement.hasAttribute("data-print");
         const nextOn = !baseOn;
