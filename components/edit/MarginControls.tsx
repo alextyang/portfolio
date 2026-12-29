@@ -389,11 +389,25 @@ export function MarginControls({
     recomputeRef.current = recompute;
   }, [recompute]);
 
-  // Open popup requested programmatically (e.g., Undo restoring a footer printer note).
+  // Open popup requested programmatically (e.g., Undo or clicking a comment card).
   useEffect(() => {
     if (!externalPopupReq) return;
     const raf = window.requestAnimationFrame(() => {
-      if (externalPopupReq.kind === "printer-notes") {
+      if (externalPopupReq.kind === "abbr" && externalPopupReq.target) {
+        const abbr = externalPopupReq.target;
+        const allAbbrs = Array.from(document.querySelectorAll<HTMLElement>("[data-edit-abbr-title]"));
+        const idx = Math.max(0, allAbbrs.indexOf(abbr));
+        const r = abbr.getBoundingClientRect();
+        const vw = document.documentElement.clientWidth;
+        const left = Math.max(12, Math.min(r.left + window.scrollX, vw - 372));
+        setPopup({
+          kind: "abbr",
+          key: `abbr-${idx}`,
+          anchor: abbr,
+          top: Math.round(r.bottom + window.scrollY + 8),
+          left: Math.round(left),
+        });
+      } else if (externalPopupReq.kind === "printer-notes") {
         const printerBtn = document.querySelector<HTMLElement>(".printer-switch");
         if (printerBtn) {
           const r = printerBtn.getBoundingClientRect();
@@ -445,7 +459,12 @@ export function MarginControls({
       const target = event.target instanceof Node ? event.target : null;
       if (!target) return;
       if (popupRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest(".edit-margin-btn, .edit-corner-bar")) return;
+      if (
+        target instanceof Element &&
+        target.closest(".edit-margin-btn, .edit-corner-bar, .edit-comment-trigger-btn, .edit-comment-card, .edit-comment-marker, .edit-comment-sheet")
+      ) {
+        return;
+      }
       if (popup.kind === "disclosure" && popup.anchor.contains(target)) return;
       if (popup.kind === "abbr" && popup.anchor.contains(target)) return;
       closePopup();
@@ -519,6 +538,8 @@ export function MarginControls({
                 suppressContentEditableWarning
                 spellCheck
                 data-edit-abbr-editor=""
+                data-edit-abbr-key={popup.key}
+                data-edit-abbr-text={(popup.anchor.textContent ?? "").trim()}
                 style={{ outline: "none" }}
                 onInput={(e) => {
                   const text = (e.currentTarget.textContent ?? "").replace(/\u00a0/g, " ").replace(/\s*\n+\s*/g, " ").trim();

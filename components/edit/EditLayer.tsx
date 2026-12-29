@@ -1,17 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import "./edit.css";
+import type { Comment } from "./api";
+import { CommentLayer } from "./CommentLayer";
 import { CornerBar } from "./CornerBar";
 import { DomEditorController } from "./domEditor";
 import type { EditRecord } from "./markdown";
 import { MarginControls } from "./MarginControls";
 import { editorPageName } from "./pageName.mjs";
+import { PublishDialog } from "./PublishDialog";
 import { EditStore, type SaveStatus } from "./store";
+import {
+  consumeJumpTarget,
+  consumeReloadSnapshot,
+  saveJumpTarget,
+  useEditorState,
+} from "./useEditorState";
 
 export function EditLayer() {
   const rawPathname = usePathname();
+  const router = useRouter();
   const page = editorPageName(rawPathname || "/");
 
   const storeRef = useRef<EditStore | null>(null);
@@ -22,6 +32,9 @@ export function EditLayer() {
   const [canRedo, setCanRedo] = useState(false);
   const [unfitted, setUnfitted] = useState<EditRecord[]>([]);
   const [layoutTick, setLayoutTick] = useState(0);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishOpenMode, setPublishOpenMode] = useState<"auto" | "live">("auto");
+  const [jumpToCommentId, setJumpToCommentId] = useState<string | null>(null);
   const [externalPopupReq, setExternalPopupReq] = useState<{
     kind: "abbr" | "printer-notes";
     target: HTMLElement | null;
@@ -36,6 +49,46 @@ export function EditLayer() {
     setCanUndo(store.canUndo(currentPage));
     setCanRedo(store.canRedo(currentPage));
     setUnfitted(store.getUnfittedForPage(currentPage));
+  }, []);
+
+  const {
+    editorState,
+    comments,
+    resolvedUndo,
+    retryingCommentIds,
+    refusedByCommentId,
+    pollStateNow,
+    createComment,
+    replyToComment,
+    retryRefusedItem,
+    deleteRefusedItem,
+    resolveComment,
+    undoResolveComment,
+    removeComment,
+  } = useEditorState({
+    page,
+    storeRef,
+    editorRef,
+  });
+
+  // Trigger a quick state refresh whenever local edits finish saving so pendingCount stays accurate.
+  const prevStatusRef = useRef<SaveStatus>(status);
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = status;
+    if (prev !== "saved" && status === "saved") {
+      void pollStateNow();
+    }
+  }, [status, pollStateNow]);
+
+  const scrollToEditKeyOnCurrentPage = useCallback((key: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const el = editor.findElementForEditKey(key);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    const editableHost = el.closest<HTMLElement>('[contenteditable="true"]') ?? el;
+    editableHost.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {
@@ -61,12 +114,32 @@ export function EditLayer() {
     const unsubRemote = activeStore.onRemoteUpdate((keys) => activeEditor.applyRemoteChanges(keys));
 
     let alive = true;
-    void activeStore.init().then(() => {
+    void activeStore.init().then(async () => {
       if (!alive) return;
       activeEditor.mount(page);
       syncBarState(activeStore, page);
+
+      // Restore hidden copy & scroll position seamlessly after a new-build reload.
+      const snap = consumeReloadSnapshot(page);
+      if (snap) {
+        if (snap.reveal) {
+          await activeEditor.ensureRevealed(snap.reveal);
+        }
+        window.scrollTo({ left: snap.scrollX, top: snap.scrollY, behavior: "instant" });
+      }
+
       document.documentElement.removeAttribute("data-edit-loading");
       bumpLayout();
+
+      // Fulfill any pending cross-page jump from PublishDialog or CornerBar comments list.
+      const jump = consumeJumpTarget(page);
+      if (jump) {
+        if (jump.kind === "comment") {
+          setJumpToCommentId(jump.commentId);
+        } else if (jump.kind === "edit") {
+          window.requestAnimationFrame(() => scrollToEditKeyOnCurrentPage(jump.key));
+        }
+      }
     });
 
     const onFocus = () => {
@@ -101,7 +174,7 @@ export function EditLayer() {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("storage", onStorage);
     };
-  }, [page, bumpLayout, syncBarState]);
+  }, [page, bumpLayout, syncBarState, scrollToEditKeyOnCurrentPage]);
 
   useEffect(() => {
     return () => {
@@ -121,6 +194,30 @@ export function EditLayer() {
     storeRef.current?.dismissUnfitted(record);
   }, []);
 
+  const handleJumpToEdit = useCallback(
+    (targetPage: string, key: string) => {
+      if (targetPage === page) {
+        scrollToEditKeyOnCurrentPage(key);
+      } else {
+        saveJumpTarget({ kind: "edit", page: targetPage, key, at: Date.now() });
+        router.push(targetPage);
+      }
+    },
+    [page, router, scrollToEditKeyOnCurrentPage],
+  );
+
+  const handleSelectComment = useCallback(
+    (comment: Comment) => {
+      if (comment.page === page) {
+        setJumpToCommentId(comment.id);
+      } else {
+        saveJumpTarget({ kind: "comment", page: comment.page, commentId: comment.id, at: Date.now() });
+        router.push(comment.page);
+      }
+    },
+    [page, router],
+  );
+
   return (
     <>
       <MarginControls
@@ -129,14 +226,56 @@ export function EditLayer() {
         externalPopupReq={externalPopupReq}
         onClearExternalPopupReq={() => setExternalPopupReq(null)}
       />
+      <CommentLayer
+        page={page}
+        layoutTick={layoutTick}
+        commit={editorState.commit}
+        dialogOpen={publishOpen}
+        comments={comments}
+        resolvedUndo={resolvedUndo}
+        retryingCommentIds={retryingCommentIds}
+        refusedByCommentId={refusedByCommentId}
+        jumpToCommentId={jumpToCommentId}
+        onClearJump={() => setJumpToCommentId(null)}
+        editorRef={editorRef}
+        onCreateComment={createComment}
+        onReplyComment={replyToComment}
+        onRetryRefused={retryRefusedItem}
+        onDeleteRefused={deleteRefusedItem}
+        onResolveComment={(c) => void resolveComment(c)}
+        onUndoResolveComment={(id) => void undoResolveComment(id)}
+        onRemoveComment={removeComment}
+      />
       <CornerBar
         canUndo={canUndo}
         canRedo={canRedo}
         status={status}
         unfitted={unfitted}
+        pendingCount={editorState.pendingCount}
+        publishState={editorState.publish}
+        comments={comments}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onDismissUnfitted={handleDismissUnfitted}
+        onOpenPublish={() => {
+          setPublishOpenMode("auto");
+          setPublishOpen(true);
+        }}
+        onOpenPublishLive={() => {
+          setPublishOpenMode("live");
+          setPublishOpen(true);
+        }}
+        onSelectComment={handleSelectComment}
+      />
+      <PublishDialog
+        open={publishOpen}
+        openMode={publishOpenMode}
+        currentPage={page}
+        publishState={editorState.publish}
+        storeRef={storeRef}
+        onClose={() => setPublishOpen(false)}
+        onJumpToEdit={handleJumpToEdit}
+        onAfterChange={() => void pollStateNow()}
       />
     </>
   );

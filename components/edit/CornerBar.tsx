@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Comment, CommentStatus, PublishState } from "./api";
 import type { EditRecord } from "./markdown";
 import type { SaveStatus } from "./store";
 
@@ -28,24 +29,53 @@ const STATUS_LABEL: Record<SaveStatus, string> = {
   retrying: "Not saved, retrying",
 };
 
+const COMMENT_STATE_WORD: Record<CommentStatus, string> = {
+  open: "Sent",
+  working: "Working on it",
+  done: "Done",
+  question: "Needs your answer",
+  resolved: "Resolved",
+};
+
+function pageLabel(page: string): string {
+  if (page === "/") return "Home";
+  if (page.startsWith("/case/")) {
+    const slug = page.slice("/case/".length);
+    return slug.charAt(0).toUpperCase() + slug.slice(1);
+  }
+  return page;
+}
+
 export function CornerBar({
   canUndo,
   canRedo,
   status,
   unfitted,
+  pendingCount,
+  publishState,
+  comments,
   onUndo,
   onRedo,
   onDismissUnfitted,
+  onOpenPublish,
+  onOpenPublishLive,
+  onSelectComment,
 }: {
   canUndo: boolean;
   canRedo: boolean;
   status: SaveStatus;
   unfitted: EditRecord[];
+  pendingCount: number;
+  publishState: PublishState;
+  comments: Comment[];
   onUndo: () => void;
   onRedo: () => void;
   onDismissUnfitted: (record: EditRecord) => void;
+  onOpenPublish: () => void;
+  onOpenPublishLive: () => void;
+  onSelectComment: (comment: Comment) => void;
 }) {
-  const [openUnfitted, setOpenUnfitted] = useState(false);
+  const [openPopover, setOpenPopover] = useState<"unfitted" | "comments" | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -53,17 +83,40 @@ export function CornerBar({
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
   const undoTitle = isMac ? "Undo (⌘Z)" : "Undo (Ctrl+Z)";
   const redoTitle = isMac ? "Redo (⇧⌘Z)" : "Redo (Ctrl+Shift+Z)";
-  const showPopover = openUnfitted && unfitted.length > 0;
+
+  const showUnfitted = openPopover === "unfitted" && unfitted.length > 0;
+  const showComments = openPopover === "comments" && comments.length > 0;
+  const anyPopoverOpen = showUnfitted || showComments;
+
+  const isPublishing =
+    publishState.phase === "checking" ||
+    publishState.phase === "publishing" ||
+    publishState.phase === "deploying";
+  const isLive = publishState.phase === "live";
+  const isFailed = publishState.phase === "failed";
+  const publishDisabled = !isPublishing && !isFailed && pendingCount === 0;
+
+  const hasWaitingComment = comments.some((c) => c.status === "done" || c.status === "question");
+
+  const commentsByPage = useMemo(() => {
+    const groups = new Map<string, Comment[]>();
+    for (const c of comments) {
+      const list = groups.get(c.page) ?? [];
+      list.push(c);
+      groups.set(c.page, list);
+    }
+    return Array.from(groups.entries());
+  }, [comments]);
 
   useEffect(() => {
-    if (!showPopover) return;
+    if (!anyPopoverOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenUnfitted(false);
+      if (e.key === "Escape") setOpenPopover(null);
     };
     const onDown = (e: MouseEvent) => {
       const t = e.target instanceof Node ? e.target : null;
       if (!t || popoverRef.current?.contains(t) || barRef.current?.contains(t)) return;
-      setOpenUnfitted(false);
+      setOpenPopover(null);
     };
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("mousedown", onDown, true);
@@ -71,11 +124,11 @@ export function CornerBar({
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("mousedown", onDown, true);
     };
-  }, [showPopover]);
+  }, [anyPopoverOpen]);
 
   return (
     <>
-      {showPopover ? (
+      {showUnfitted ? (
         <div ref={popoverRef} className="edit-unfitted-popover" data-edit-ui="unfitted-popover" role="dialog" aria-label="Edits that no longer fit">
           {unfitted.map((rec) => {
             const key = `${rec.page}::${rec.id}`;
@@ -102,6 +155,36 @@ export function CornerBar({
               </div>
             );
           })}
+        </div>
+      ) : null}
+
+      {showComments ? (
+        <div ref={popoverRef} className="edit-comments-popover" data-edit-ui="comments-popover" role="dialog" aria-label="Comments">
+          {commentsByPage.map(([pg, list]) => (
+            <div key={pg} className="edit-comments-popover-group">
+              <div className="edit-comments-popover-page">{pageLabel(pg)}</div>
+              {list.map((c) => {
+                const waiting = c.status === "done" || c.status === "question";
+                const firstText = c.messages[0]?.text ?? "";
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`edit-comments-popover-item${waiting ? " is-attention" : ""}`}
+                    onClick={() => {
+                      setOpenPopover(null);
+                      onSelectComment(c);
+                    }}
+                  >
+                    <span className="edit-comments-popover-state" data-comment-status={c.status}>
+                      {COMMENT_STATE_WORD[c.status]}
+                    </span>
+                    <span className="edit-comments-popover-text">{firstText}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
       ) : null}
 
@@ -133,13 +216,64 @@ export function CornerBar({
         <span className="edit-corner-status" data-status={status} role="status" aria-live="polite">
           {STATUS_LABEL[status]}
         </span>
+
+        <span className="edit-corner-sep" aria-hidden="true" />
+
+        {isPublishing ? (
+          <button
+            type="button"
+            className="edit-corner-publish is-running"
+            data-edit-publish-btn=""
+            onClick={onOpenPublish}
+          >
+            Publishing…
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`edit-corner-publish${pendingCount > 0 || isFailed ? " is-active" : ""}`}
+            disabled={publishDisabled}
+            data-edit-publish-btn=""
+            onClick={onOpenPublish}
+          >
+            <span>Publish</span>
+            <span className="edit-corner-count">{pendingCount}</span>
+          </button>
+        )}
+
+        {isLive && !isPublishing ? (
+          <button
+            type="button"
+            className="edit-corner-live"
+            data-edit-live-status=""
+            onClick={onOpenPublishLive}
+          >
+            Live
+          </button>
+        ) : null}
+
+        {comments.length > 0 ? (
+          <>
+            <span className="edit-corner-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className={`edit-corner-comments${hasWaitingComment ? " is-attention" : ""}`}
+              data-edit-comments-btn=""
+              aria-expanded={showComments}
+              onClick={() => setOpenPopover((cur) => (cur === "comments" ? null : "comments"))}
+            >
+              {comments.length === 1 ? "1 comment" : `${comments.length} comments`}
+            </button>
+          </>
+        ) : null}
+
         {unfitted.length > 0 ? (
           <button
             type="button"
             className="edit-corner-unfitted"
             data-edit-unfitted-btn=""
-            aria-expanded={showPopover}
-            onClick={() => setOpenUnfitted((v) => !v)}
+            aria-expanded={showUnfitted}
+            onClick={() => setOpenPopover((cur) => (cur === "unfitted" ? null : "unfitted"))}
           >
             {unfitted.length === 1 ? "1 edit no longer fits" : `${unfitted.length} edits no longer fit`}
           </button>

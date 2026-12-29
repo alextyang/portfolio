@@ -1,5 +1,6 @@
 "use client";
 
+import type { BlockRef } from "./api";
 import {
   blocksToMarkdown,
   editStorageKey,
@@ -12,6 +13,7 @@ import {
   type EditRecord,
   type RevealState,
 } from "./markdown";
+import { shouldIgnorePageUndoTarget } from "./stateHelpers";
 import type { EditStore, HistoryEntry } from "./store";
 
 const BLOCK_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "BLOCKQUOTE", "PRE", "HR"]);
@@ -567,6 +569,170 @@ export class DomEditorController {
     this.appliedFieldIds.delete(info.id);
   }
 
+  // Return the contract BlockRef that the editor itself would write for a DOM block or field.
+  getBlockRefForElement(el: HTMLElement): BlockRef | undefined {
+    const commit = this.store.getCommit();
+    const fieldEl =
+      el.closest<HTMLElement>("[data-edit-field]") ??
+      el.querySelector<HTMLElement>(":scope > [data-edit-field], :scope > [data-edit-caption-slot] > [data-edit-field]");
+    const field = fieldEl ? this.fieldByEl.get(fieldEl) : undefined;
+    if (field) {
+      const keepNbsp = field.original.includes("\u00a0");
+      const value = normalizeSingleLine(field.el.textContent ?? "", keepNbsp);
+      return {
+        id: field.id,
+        page: this.page,
+        kind: field.kind,
+        original: field.original,
+        value,
+        source: field.source,
+        commit,
+        ...(field.slug !== undefined ? { slug: field.slug } : {}),
+        ...(field.start !== undefined ? { start: field.start } : {}),
+        ...(field.end !== undefined ? { end: field.end } : {}),
+        ...(field.captionSlot !== undefined ? { captionSlot: field.captionSlot } : {}),
+      };
+    }
+
+    const abbrEditor = el.closest<HTMLElement>("[data-edit-abbr-editor]");
+    if (abbrEditor) {
+      const abbrKey = abbrEditor.getAttribute("data-edit-abbr-key") || "abbr-0";
+      const abbrText = abbrEditor.getAttribute("data-edit-abbr-text") || "";
+      const value = normalizeSingleLine(abbrEditor.textContent ?? "");
+      return {
+        id: `abbr:${abbrKey}`,
+        page: this.page,
+        kind: "abbr-title",
+        original: value,
+        value,
+        source: `abbr:${abbrKey}`,
+        commit,
+        ...(abbrText ? { abbrText } : {}),
+      };
+    }
+
+    const srcEl = el.closest<HTMLElement>("[data-edit-src]");
+    if (srcEl) {
+      const src = srcEl.getAttribute("data-edit-src");
+      const slotId = srcEl.getAttribute("data-edit-slot");
+      const parsed = parseEditSrc(src);
+      if (src && parsed) {
+        const slot = slotId ? this.slots.get(slotId) : undefined;
+        const rawSource = slot?.rawSource || this.rawSources.get(parsed.slug) || "";
+        const original = rawSource ? rawSource.slice(parsed.start, parsed.end) : blocksToMarkdown([srcEl]);
+        const sameSrcBlocks = slot
+          ? this.getSlotDomBlocks(slot).filter((b) => b.getAttribute("data-edit-src") === src)
+          : [srcEl];
+        const value = blocksToMarkdown(sameSrcBlocks.length > 0 ? sameSrcBlocks : [srcEl], original.includes("\u00a0"));
+        return {
+          id: src,
+          page: this.page,
+          kind: "case-body",
+          original,
+          value,
+          source: src,
+          commit,
+          slug: parsed.slug,
+          start: parsed.start,
+          end: parsed.end,
+        };
+      }
+    }
+
+    return undefined;
+  }
+
+  findElementByBlockRef(ref: BlockRef): HTMLElement | null {
+    if (ref.page && ref.page !== this.page) return null;
+    if (ref.kind === "abbr-title") {
+      return document.querySelector<HTMLElement>("[data-edit-abbr-editor]");
+    }
+    const directField = this.fields.get(ref.id);
+    if (directField?.el.isConnected) return directField.el;
+
+    if (ref.kind === "case-body") {
+      try {
+        const bySrc = document.querySelector<HTMLElement>(`[data-edit-src="${CSS.escape(ref.id)}"]`);
+        if (bySrc) return bySrc;
+      } catch {
+        // Ignore invalid selector.
+      }
+      if (ref.slug && typeof ref.start === "number" && typeof ref.end === "number") {
+        for (const slot of this.slots.values()) {
+          if (slot.slug !== ref.slug || ref.start < slot.slotStart || ref.end > slot.slotEnd) continue;
+          for (const blk of this.getSlotDomBlocks(slot)) {
+            const p = parseEditSrc(blk.getAttribute("data-edit-src"));
+            if (p && p.start <= ref.end && p.end >= ref.start) return blk;
+          }
+        }
+      }
+      return null;
+    }
+
+    const byOrig = Array.from(this.fields.values()).filter((f) => f.el.isConnected && f.original === ref.original);
+    if (byOrig.length === 1) return byOrig[0].el;
+    return null;
+  }
+
+  findElementForEditKey(key: string): HTMLElement | null {
+    const prefix = `${this.page}::`;
+    if (!key.startsWith(prefix)) return null;
+    const id = key.slice(prefix.length);
+    const directField = this.fields.get(id);
+    if (directField?.el.isConnected) return directField.el;
+    try {
+      const bySrc = document.querySelector<HTMLElement>(`[data-edit-src="${CSS.escape(id)}"]`);
+      if (bySrc) return bySrc;
+    } catch {
+      // Ignore invalid selector.
+    }
+    const parsed = parseEditSrc(id);
+    if (parsed) {
+      for (const slot of this.slots.values()) {
+        if (slot.slug !== parsed.slug || parsed.start < slot.slotStart || parsed.end > slot.slotEnd) continue;
+        const blocks = this.getSlotDomBlocks(slot);
+        for (const blk of blocks) {
+          const p = parseEditSrc(blk.getAttribute("data-edit-src"));
+          if (p && p.start <= parsed.end && p.end >= parsed.start) return blk;
+        }
+        if (blocks[0]) return blocks[0];
+      }
+    }
+    return null;
+  }
+
+  captureCurrentPageReveal(): RevealState {
+    const reveal: RevealState = {};
+    const header = document.querySelector<HTMLElement>("[data-edit-subpage]");
+    const sp = header?.getAttribute("data-edit-subpage");
+    if (sp === "intro" || sp === "resume" || sp === "contact") reveal.subPage = sp;
+    const phraseWrap = document.querySelector<HTMLElement>("[data-edit-phrase-active]");
+    if (phraseWrap) reveal.phraseIndex = Number(phraseWrap.dataset.editPhraseActive ?? "0");
+    document.querySelectorAll<HTMLElement>(".case-carousel[data-edit-carousel-active]").forEach((carousel, idx) => {
+      const active = Number(carousel.getAttribute("data-edit-carousel-active") ?? "0");
+      if (active > 0 && reveal.carouselKey === undefined) {
+        reveal.carouselKey = String(idx);
+        reveal.carouselIndex = active;
+      }
+    });
+    document.querySelectorAll<HTMLElement>("[data-edit-segmented-active]").forEach((seg, idx) => {
+      const active = Number(seg.getAttribute("data-edit-segmented-active") ?? "0");
+      if (active > 0 && reveal.segmentedKey === undefined) {
+        reveal.segmentedKey = String(idx);
+        reveal.segmentedIndex = active;
+      }
+    });
+    const openDisc = document.querySelector<HTMLElement>("[data-edit-disclosure].is-open");
+    if (openDisc) reveal.disclosureKey = openDisc.getAttribute("data-edit-disclosure") ?? undefined;
+    const visits = document.querySelector<HTMLElement>("[data-edit-visits-view]");
+    if (visits) {
+      const v = Number(visits.dataset.editVisitsView ?? "0");
+      if (v === 1) reveal.visitsView = 1;
+    }
+    if (document.querySelector(".edit-notes-popup")) reveal.printerNotesOpen = true;
+    return reveal;
+  }
+
   private discoverDocContainers() {
     for (const container of Array.from(
       document.querySelectorAll<HTMLElement>(".case-body, .case-column-cell, .case-carousel-slide"),
@@ -951,9 +1117,28 @@ export class DomEditorController {
       slotEdits.set(matchedSlot.slotId, list);
     }
 
+    // Identify the specific block currently containing the caret so remote updates can still
+    // apply to other slots and non-active blocks in place without touching the caret.
+    let activeCaretBlock: HTMLElement | null = null;
+    if (!reconcile && document.activeElement instanceof HTMLElement) {
+      const sel = window.getSelection();
+      const anchorNode = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).startContainer : document.activeElement;
+      const anchorEl = anchorNode.nodeType === 1 ? (anchorNode as Element) : anchorNode.parentElement;
+      activeCaretBlock = anchorEl?.closest<HTMLElement>("[data-edit-src]") ?? null;
+    }
+
     for (const slot of this.slots.values()) {
       const valid = slotEdits.get(slot.slotId) ?? [];
-      if (!reconcile && document.activeElement && slot.container.contains(document.activeElement)) continue;
+      if (!reconcile && document.activeElement && slot.container.contains(document.activeElement)) {
+        const slotBlocks = this.getSlotDomBlocks(slot);
+        if (activeCaretBlock && slotBlocks.includes(activeCaretBlock)) {
+          // Only patch sibling blocks in this slot whose src differs from the block being typed in.
+          if (valid.length > 0 || slot.activeKeys.size > 0) {
+            this.renderSlotWithEditsPreservingActive(slot, valid, activeCaretBlock);
+          }
+          continue;
+        }
+      }
       if (valid.length > 0 || slot.activeKeys.size > 0) {
         this.renderSlotWithEdits(slot, valid);
       }
@@ -1062,6 +1247,41 @@ export class DomEditorController {
     slot.activeKeys = new Set(sorted.map((e) => editStorageKey(this.page, e.id)));
   }
 
+  // Patch non-active blocks in a slot without touching the block currently holding the user's caret.
+  private renderSlotWithEditsPreservingActive(slot: ProseSlot, edits: EditRecord[], activeBlock: HTMLElement) {
+    const activeSrc = activeBlock.getAttribute("data-edit-src");
+    const sorted = [...edits].sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+    const currentNodes = this.getSlotDomBlocks(slot);
+
+    for (const ob of slot.origBlocks) {
+      if (ob.src === activeSrc) continue;
+      const edit = sorted.find((e) => (e.start ?? -1) <= ob.start && (e.end ?? -1) >= ob.end);
+      // Only patch single-block edits in-place when activeBlock is in the same slot; multi-block spans wait for blur.
+      if (edit && (edit.start !== ob.start || edit.end !== ob.end)) continue;
+
+      const existing = currentNodes.filter((n) => n.getAttribute("data-edit-src") === ob.src && n !== activeBlock);
+      if (existing.length === 0) continue;
+
+      const targetMd = edit ? edit.value : ob.original;
+      const currentMd = blocksToMarkdown(existing, ob.original.includes("\u00a0"));
+      if (currentMd.trim() === targetMd.trim()) continue;
+
+      const parsed = markdownToBlocks(targetMd, { columns: slot.columns });
+      const frag = document.createDocumentFragment();
+      const blocksToInsert = parsed.length > 0 ? parsed : [{ tag: "p" as const, html: "<br>" }];
+      for (const blk of blocksToInsert) {
+        const el = document.createElement(blk.tag);
+        if (blk.splitHeading) el.className = "split-heading";
+        el.setAttribute("data-edit-src", ob.src);
+        el.setAttribute("data-edit-slot", slot.slotId);
+        if (blk.html) el.innerHTML = blk.html;
+        frag.appendChild(el);
+      }
+      slot.container.insertBefore(frag, existing[0]);
+      for (const old of existing) old.remove();
+    }
+  }
+
   private getSlotDomBlocks(slot: ProseSlot): HTMLElement[] {
     const children = Array.from(slot.container.children) as HTMLElement[];
     const firstIdx = children.findIndex((c) => c.getAttribute("data-edit-slot") === slot.slotId);
@@ -1111,7 +1331,7 @@ export class DomEditorController {
     });
   }
 
-  private captureRevealState(el: HTMLElement): RevealState {
+  captureRevealState(el: HTMLElement): RevealState {
     const reveal: RevealState = {};
     const header = document.querySelector<HTMLElement>("[data-edit-subpage]");
     if (header?.contains(el)) {
@@ -1148,10 +1368,14 @@ export class DomEditorController {
       if (idx === 0 || idx === 1) reveal.visitsView = idx;
     }
     if (el.closest(".edit-notes-popup")) reveal.printerNotesOpen = true;
+    const abbrEditor = el.closest<HTMLElement>("[data-edit-abbr-editor]");
+    if (abbrEditor) {
+      reveal.abbrKey = abbrEditor.getAttribute("data-edit-abbr-key") || undefined;
+    }
     return reveal;
   }
 
-  private async ensureRevealed(reveal?: RevealState, targetEl?: HTMLElement | null): Promise<void> {
+  async ensureRevealed(reveal?: RevealState, targetEl?: HTMLElement | null): Promise<void> {
     if (!reveal) return;
     let needsWait = false;
 
@@ -1207,6 +1431,15 @@ export class DomEditorController {
     if (reveal.printerNotesOpen) {
       this.onOpenPopup("printer-notes", null);
       needsWait = true;
+    }
+    if (reveal.abbrKey) {
+      const m = /^abbr-(\d+)$/.exec(reveal.abbrKey);
+      const abbrs = Array.from(document.querySelectorAll<HTMLElement>("[data-edit-abbr-title]"));
+      const target = m ? abbrs[Number(m[1])] ?? null : abbrs.find((a) => (a.textContent ?? "").trim() === reveal.abbrKey) ?? null;
+      if (target) {
+        this.onOpenPopup("abbr", target);
+        needsWait = true;
+      }
     }
 
     if (needsWait) {
@@ -1821,6 +2054,7 @@ export class DomEditorController {
         const key = event.key.toLowerCase();
 
         if (mod && key === "z") {
+          if (shouldIgnorePageUndoTarget(event.target instanceof Element ? event.target : null)) return;
           event.preventDefault();
           event.stopPropagation();
           if (event.shiftKey) void this.performRedo();
@@ -1828,6 +2062,7 @@ export class DomEditorController {
           return;
         }
         if (event.ctrlKey && !event.metaKey && key === "y") {
+          if (shouldIgnorePageUndoTarget(event.target instanceof Element ? event.target : null)) return;
           event.preventDefault();
           event.stopPropagation();
           void this.performRedo();

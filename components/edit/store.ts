@@ -182,6 +182,10 @@ export class EditStore {
     return this.serverCommit || BUILD_COMMIT;
   }
 
+  hasPendingEdits(): boolean {
+    return this.hasPending();
+  }
+
   getTabKey(): string {
     return this.tabKey;
   }
@@ -706,8 +710,9 @@ export class EditStore {
   }
 
   // Report ONLY confirmed published edits (exact location value match), carrying each record's updatedAt.
-  reportPublished(dropped: { key: string; updatedAt: number }[]) {
+  reportPublished(dropped: { key: string; updatedAt: number }[], fetchImpl: typeof fetch = fetch) {
     if (dropped.length === 0) return;
+    const payload = dropped.map((item) => ({ ...item, reason: "applied-upstream" as const }));
     for (const item of dropped) {
       const cur = this.edits[item.key];
       if (cur && cur.updatedAt === item.updatedAt) {
@@ -718,11 +723,11 @@ export class EditStore {
       }
     }
     this.persistOwnPending();
-    void fetch("/__edit/report", {
+    void fetchImpl("/__edit/report", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dropped }),
+      body: JSON.stringify({ dropped: payload, reason: "applied-upstream" }),
     }).catch(() => {});
   }
 
