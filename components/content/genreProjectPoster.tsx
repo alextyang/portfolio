@@ -5,7 +5,12 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { usePagePrintRenderer } from "../print/printMode";
 import genrePoster from "./genre-poster.png";
 import genrePrintPoster from "./genre-print-poster.png";
-import { type PosterGlyphTextureSource, usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
+import {
+    GLYPH_HOVER_FINE_CELL_SIZE,
+    type PosterGlyphTextureSource,
+    usePosterGlyphReady,
+    usePosterGlyphRegistry,
+} from "./posterGlyphCanvasHost";
 
 const POSTER_ID = "genre-project";
 const GENRE_PROJECT_URL = "https://genre.alex.garden/";
@@ -41,8 +46,8 @@ export function GenreProjectPoster() {
             height: 630,
             dpr: 3,
             cellSize: 16,
-            hoveredCellSize: 6,
-            showGlyphOnHover: false,
+            hoveredCellSize: GLYPH_HOVER_FINE_CELL_SIZE,
+            showGlyphOnHover: true,
             keyWhiteToAlpha: false,
             pauseNoiseAnimation: false,
             isHovered: latestIsHoveredRef.current,

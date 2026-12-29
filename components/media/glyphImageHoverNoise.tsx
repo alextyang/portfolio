@@ -5,6 +5,7 @@ import { ErrorBoundary } from "next/dist/client/components/error-boundary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { CampfireGlowMap } from "./campfireGlow";
+import { glyphHoverProgress } from "./glyphHoverConfig";
 
 function srgbToLinearChannel(c: number): number {
     const clamped = Math.max(0, Math.min(1, c));
@@ -52,7 +53,6 @@ const fragmentShader = /* glsl */ `
     uniform float uShowGlyphOnHover; // 1.0 = stop at fine glyphs, no phase 4 raw mix
     uniform float uStagger;          // 0..1, how spread-out the per-cell stagger is
     uniform float uKeyWhiteToAlpha;  // 1.0 = key out white/near-white backgrounds
-    uniform float uRevealDarkPalette; // 1.0 = remap Genre Project revealed layer to dark palette
     uniform float uInkStroke;        // >0: line width as fraction of poster width (Genre Project)
     uniform float uRevealInk;        // 1.0 = derive glyph ink from uRevealImage (Campfire)
     uniform sampler2D uGlowMap;      // low-res blurred fire brightness map (Campfire)
@@ -92,44 +92,6 @@ const fragmentShader = /* glsl */ `
         vec3 lo = clamped / 12.92;
         vec3 hi = pow((clamped + 0.055) / 1.055, vec3(2.4));
         return mix(lo, hi, step(vec3(0.04045), clamped));
-    }
-
-    // Remap the light Genre Project poster's white ground and dark strokes to the
-    // original 54ce2cd dark palette (#0a0a0a ground, #f2f1ec globe/grid/spokes)
-    // while keeping all seven colored pills and their anti-aliased edges smooth.
-    void remapGenreRay(vec3 v, vec3 targetSrgb, vec3 darkBg, inout float bestRes, inout vec3 bestOut) {
-        vec3 d = vec3(1.0) - targetSrgb;
-        float a = clamp(dot(v, d) / dot(d, d), 0.0, 1.0);
-        float res = length(v - d * a);
-        if (res < bestRes) {
-            bestRes = res;
-            bestOut = mix(darkBg, targetSrgb, a);
-        }
-    }
-
-    vec3 remapGenreDark(vec3 linearRgb) {
-        const vec3 lightLine = vec3(21.0, 21.0, 20.0) / 255.0;   // #151514
-        const vec3 darkBg    = vec3(10.0, 10.0, 10.0) / 255.0;   // #0a0a0a
-        const vec3 darkLine  = vec3(242.0, 241.0, 236.0) / 255.0; // #f2f1ec
-
-        vec3 cSrgb = clamp(linearToSrgb(linearRgb), 0.0, 1.0);
-        vec3 v = vec3(1.0) - cSrgb;
-
-        vec3 dN = vec3(1.0) - lightLine;
-        float aN = clamp(dot(v, dN) / dot(dN, dN), 0.0, 1.0);
-        float bestRes = length(v - dN * aN);
-        vec3 bestOut = mix(darkBg, darkLine, aN);
-
-        remapGenreRay(v, vec3(35.0, 151.0, 170.0) / 255.0, darkBg, bestRes, bestOut);  // #2397aa
-        remapGenreRay(v, vec3(170.0, 122.0, 60.0) / 255.0, darkBg, bestRes, bestOut);  // #aa7a3c
-        remapGenreRay(v, vec3(107.0, 99.0, 189.0) / 255.0, darkBg, bestRes, bestOut);  // #6b63bd
-        remapGenreRay(v, vec3(208.0, 93.0, 176.0) / 255.0, darkBg, bestRes, bestOut);  // #d05db0
-        remapGenreRay(v, vec3(216.0, 135.0, 45.0) / 255.0, darkBg, bestRes, bestOut);  // #d8872d
-        remapGenreRay(v, vec3(77.0, 156.0, 74.0) / 255.0, darkBg, bestRes, bestOut);   // #4d9c4a
-        remapGenreRay(v, vec3(196.0, 78.0, 53.0) / 255.0, darkBg, bestRes, bestOut);   // #c44e35
-
-        vec3 remapped = mix(bestOut, cSrgb, smoothstep(0.08, 0.14, bestRes));
-        return srgbToLinear(remapped);
     }
 
     vec3 applyPrintTexture(vec3 linearRgb, vec2 uv, float mask) {
@@ -219,35 +181,91 @@ const fragmentShader = /* glsl */ `
         }
     }
 
+    // 3-canvas-pixel box idle dot whose total coverage is invariant to grid offset.
+    float idleDot(vec2 inner, float cellSz) {
+        vec2 d = clamp(2.0 - abs(inner - vec2(0.5)) * cellSz * (1.0 - 2.0 * uPadding), 0.0, 1.0);
+        return d.x * d.y;
+    }
+
+    // 2-tap diagonal supersample of the font atlas for smooth non-dot glyphs in the fine pass
+    // (idle dots are drawn procedurally with zero font fetches).
+    float sampleFontFine(vec2 colRow, vec2 inner, float cellSz) {
+        float pxInner = 1.0 / (cellSz * (1.0 - 2.0 * uPadding));
+        vec2 o = vec2(0.25, 0.25) * pxInner;
+        vec2 p1 = clamp(inner + o, vec2(0.0), vec2(1.0));
+        vec2 p2 = clamp(inner - o, vec2(0.0), vec2(1.0));
+        float a1 = texture2D(uFont, (colRow + p1) / uFontGrid).a * step(0.0, inner.x + o.x) * step(inner.x + o.x, 1.0) * step(0.0, inner.y + o.y) * step(inner.y + o.y, 1.0);
+        float a2 = texture2D(uFont, (colRow + p2) / uFontGrid).a * step(0.0, inner.x - o.x) * step(inner.x - o.x, 1.0) * step(0.0, inner.y - o.y) * step(inner.y - o.y, 1.0);
+        return 0.5 * (a1 + a2);
+    }
+
     // Render one glyph pass at a given cell size. tStep is the time-quantized
     // jitter step shared between coarse and fine so they don't jitter independently.
-    vec4 renderGlyph(vec2 pix, float cellSz, float tStep) {
+    // isFine is 1.0 only for the finest pass of showGlyphOnHover posters; 0.0 everywhere else.
+    vec4 renderGlyph(vec2 pix, float cellSz, float tStep, float isFine) {
         vec2 cellId = floor(pix / cellSz);
 
-        vec2 jitterPx = (hash22(cellId + tStep) - 0.5) * uJitter;
+        vec2 jitterPx = (hash22(cellId + tStep) - 0.5) * uJitter * (1.0 - isFine);
 
         vec2 cellCenter = (cellId + 0.5) * cellSz;
         vec2 basePix    = floor(cellCenter / uSample) * uSample;
         vec2 samplePix  = clamp(basePix + jitterPx, vec2(0.0), uResolution - vec2(1.0));
 
         vec2 sampleUV = samplePix / uResolution;
+        bool isFineEmotion = (isFine > 0.5) && (uInkStroke <= 0.0) && (uRevealInk <= 0.5) && (uBgDotWeight <= 0.0);
+        if (isFineEmotion) {
+            // Emotion's source is a 64x64 LED grid: average 4 samples at +-1/4 pitch (1/256)
+            // and fade stable G/0/8 glyphs in the light's own hue over the idle dot.
+            const float dLed = 1.0 / 256.0;
+            vec3 col = 0.25 * (
+                texture2D(uImage, clamp(sampleUV + vec2( dLed,  dLed), vec2(0.0), vec2(1.0))).rgb +
+                texture2D(uImage, clamp(sampleUV + vec2(-dLed,  dLed), vec2(0.0), vec2(1.0))).rgb +
+                texture2D(uImage, clamp(sampleUV + vec2( dLed, -dLed), vec2(0.0), vec2(1.0))).rgb +
+                texture2D(uImage, clamp(sampleUV + vec2(-dLed, -dLed), vec2(0.0), vec2(1.0))).rgb
+            );
+            vec2 local = fract(pix / cellSz);
+            vec2 inner = (local - 0.5) / (1.0 - 2.0 * uPadding) + 0.5;
+            float inside = step(0.0, inner.x) * step(0.0, inner.y)
+                         * step(inner.x, 1.0) * step(inner.y, 1.0);
+            vec3 d3 = 1.0 - clamp(col, 0.0, 1.0);
+            float m = max(d3.r, max(d3.g, d3.b));
+            d3 -= 0.6 * min(d3.r, min(d3.g, d3.b));
+            float c3 = max(d3.r, max(d3.g, d3.b));
+            vec3 ink = clamp(1.0 - d3 * (0.97 / max(c3, 0.001)), 0.0, 1.0);
+            float idx = 10.0 + floor(hash12(cellId + 5.0) * 3.0);
+            float cols = uFontGrid.x;
+            vec2 colRow = vec2(mod(idx, cols), (uFontGrid.y - 1.0) - floor(idx / cols));
+            float a = sampleFontFine(colRow, inner, cellSz) * inside;
+            float aa = pow(a, 0.6) * 0.95 * (1.0 - exp(-max(m - 0.012, 0.0) * 5.0));
+            float base = idleDot(inner, cellSz) * 0.055 * inside * (1.0 - aa);
+            return vec4(ink * aa / max(aa + base, 1e-4), aa + base);
+        }
+
         vec3 col = texture2D(uImage, sampleUV).rgb;
 
         float gray = dot(col, vec3(0.299, 0.587, 0.114));
-        float e = sobelEdge(sampleUV);
-        gray = mix(gray, clamp(gray - uEdgeStrength * e, 0.0, 1.0), uEdgeMix);
+        // Skip Sobel in the fine pass: prevents stray dark characters near Genre pills
+        // and cuts 8 texture fetches/pixel.
+        if (isFine <= 0.5) {
+            float e = sobelEdge(sampleUV);
+            gray = mix(gray, clamp(gray - uEdgeStrength * e, 0.0, 1.0), uEdgeMix);
+        }
 
         float idx = clamp(floor((1.0 - gray) * (uCharCount - 1.0) + 0.5), 0.0, uCharCount - 1.0);
         vec3 inkFinal;
         float glowAlphaScale = 1.0;
         float dotWeight = 0.0;
+        float fineInkPower = 0.85;
 
         if (uInkStroke > 0.0) {
             float cellW = cellSz / uResolution.x;
             float fillR = (cellW - uInkStroke) * 0.5;
-            float r = clamp(fillR, 2.0 / 1200.0, 9.0 / 1200.0);
+            // In the fine pass keep a tight 5-tap sample inside the cell so pill letters stay sharp
+            // and GPU cost stays below baseline.
+            float r = (isFine > 0.5)
+                ? cellW * 0.18
+                : clamp(fillR, 2.0 / 1200.0, 9.0 / 1200.0);
             vec2 stepUV = vec2(r, r * (uResolution.x / uResolution.y));
-            vec2 halfUV = stepUV * 0.5;
 
             vec3 bestCol = col;
             float bestScore = -1.0;
@@ -258,40 +276,88 @@ const fragmentShader = /* glsl */ `
             considerInkSample(texture2D(uImage, sampleUV + vec2(-stepUV.x, 0.0)).rgb, bestCol, bestScore, bestDepth, bestColoured);
             considerInkSample(texture2D(uImage, sampleUV + vec2(0.0,  stepUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
             considerInkSample(texture2D(uImage, sampleUV + vec2(0.0, -stepUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
-            considerInkSample(texture2D(uImage, sampleUV + vec2( halfUV.x, 0.0)).rgb, bestCol, bestScore, bestDepth, bestColoured);
-            considerInkSample(texture2D(uImage, sampleUV + vec2(-halfUV.x, 0.0)).rgb, bestCol, bestScore, bestDepth, bestColoured);
-            considerInkSample(texture2D(uImage, sampleUV + vec2(0.0,  halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
-            considerInkSample(texture2D(uImage, sampleUV + vec2(0.0, -halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
-            considerInkSample(texture2D(uImage, sampleUV + vec2( halfUV.x,  halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
-            considerInkSample(texture2D(uImage, sampleUV + vec2(-halfUV.x,  halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
-            considerInkSample(texture2D(uImage, sampleUV + vec2( halfUV.x, -halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
-            considerInkSample(texture2D(uImage, sampleUV + vec2(-halfUV.x, -halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
-
-            if (fillR >= 2.0 / 1200.0 && bestColoured && bestDepth > 0.8) {
-                idx = max(idx, 10.0);
+            if (isFine <= 0.5) {
+                vec2 halfUV = stepUV * 0.5;
+                considerInkSample(texture2D(uImage, sampleUV + vec2( halfUV.x, 0.0)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+                considerInkSample(texture2D(uImage, sampleUV + vec2(-halfUV.x, 0.0)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+                considerInkSample(texture2D(uImage, sampleUV + vec2(0.0,  halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+                considerInkSample(texture2D(uImage, sampleUV + vec2(0.0, -halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+                considerInkSample(texture2D(uImage, sampleUV + vec2( halfUV.x,  halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+                considerInkSample(texture2D(uImage, sampleUV + vec2(-halfUV.x,  halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+                considerInkSample(texture2D(uImage, sampleUV + vec2( halfUV.x, -halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
+                considerInkSample(texture2D(uImage, sampleUV + vec2(-halfUV.x, -halfUV.y)).rgb, bestCol, bestScore, bestDepth, bestColoured);
             }
 
-            if (bestDepth < 0.05) {
-                inkFinal = vec3(0.0);
+            if (isFine > 0.5) {
+                if (bestDepth < 0.14) {
+                    idx = 0.0;
+                    inkFinal = vec3(0.0);
+                } else {
+                    float boostIdx = bestColoured
+                        ? mix(7.0, 13.0, smoothstep(0.08, 0.52, bestDepth))
+                        : mix(7.0, 13.0, smoothstep(0.10, 0.62, bestDepth));
+                    idx = max(idx, floor(boostIdx + 0.5));
+                    fineInkPower = 0.42;
+                    float target = bestColoured ? 0.96 : 0.993;
+                    float scale = max(1.0, target / bestDepth);
+                    inkFinal = clamp(vec3(1.0) - (vec3(1.0) - bestCol) * scale, 0.0, 1.0);
+                    if (bestColoured) {
+                        inkFinal *= 0.78;
+                    }
+                }
             } else {
-                float target = bestColoured ? 0.88 : 0.993;
-                float scale = max(1.0, target / bestDepth);
-                inkFinal = clamp(vec3(1.0) - (vec3(1.0) - bestCol) * scale, 0.0, 1.0);
+                if (fillR >= 2.0 / 1200.0 && bestColoured && bestDepth > 0.8) {
+                    idx = max(idx, 10.0);
+                }
+                if (bestDepth < 0.05) {
+                    inkFinal = vec3(0.0);
+                } else {
+                    float target = bestColoured ? 0.88 : 0.993;
+                    float scale = max(1.0, target / bestDepth);
+                    inkFinal = clamp(vec3(1.0) - (vec3(1.0) - bestCol) * scale, 0.0, 1.0);
+                }
             }
         } else if (uRevealInk > 0.5 && uHasRevealImage > 0.5) {
-            vec2 stepUV = vec2(cellSz * 0.33) / uResolution;
             vec3 bestCol = vec3(0.0);
             float bestLum = -1.0;
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    vec2 uv = sampleUV + vec2(float(dx), float(dy)) * stepUV;
-                    vec3 lc = (dx == 0 && dy == 0) ? col : texture2D(uImage, uv).rgb;
-                    if (1.0 - min(lc.r, min(lc.g, lc.b)) > 0.05) {
-                        vec3 rc = texture2D(uRevealImage, uv).rgb;
-                        float lum = dot(rc, vec3(0.299, 0.587, 0.114));
-                        if (lum > bestLum) {
-                            bestLum = lum;
-                            bestCol = rc;
+            float cachedGlowRaw = -1.0;
+            if (isFine > 0.5) {
+                // Only run the 5-tap Bayer-bridging cross inside the warm fire envelope (where glow > 0.08);
+                // outer background pixels stay single-tap so GPU time stays well below baseline.
+                cachedGlowRaw = (uGlowStrength > 0.0) ? texture2D(uGlowMap, cellCenter / uResolution).r : 1.0;
+                if (cachedGlowRaw > 0.08) {
+                    vec2 stepUV = vec2(cellSz * 0.33) / uResolution;
+                    for (int k = 0; k < 5; k++) {
+                        vec2 off = (k == 0) ? vec2(0.0)
+                                 : (k == 1) ? vec2( stepUV.x, 0.0)
+                                 : (k == 2) ? vec2(-stepUV.x, 0.0)
+                                 : (k == 3) ? vec2(0.0,  stepUV.y)
+                                 :            vec2(0.0, -stepUV.y);
+                        vec2 uv = sampleUV + off;
+                        vec3 lc = (k == 0) ? col : texture2D(uImage, uv).rgb;
+                        if (1.0 - min(lc.r, min(lc.g, lc.b)) > 0.05) {
+                            vec3 rc = texture2D(uRevealImage, uv).rgb;
+                            float lum = dot(rc, vec3(0.299, 0.587, 0.114));
+                            if (lum > bestLum) {
+                                bestLum = lum;
+                                bestCol = rc;
+                            }
+                        }
+                    }
+                }
+            } else {
+                vec2 stepUV = vec2(cellSz * 0.33) / uResolution;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        vec2 uv = sampleUV + vec2(float(dx), float(dy)) * stepUV;
+                        vec3 lc = (dx == 0 && dy == 0) ? col : texture2D(uImage, uv).rgb;
+                        if (1.0 - min(lc.r, min(lc.g, lc.b)) > 0.05) {
+                            vec3 rc = texture2D(uRevealImage, uv).rgb;
+                            float lum = dot(rc, vec3(0.299, 0.587, 0.114));
+                            if (lum > bestLum) {
+                                bestLum = lum;
+                                bestCol = rc;
+                            }
                         }
                     }
                 }
@@ -300,8 +366,14 @@ const fragmentShader = /* glsl */ `
                 float v = max(bestCol.r, max(bestCol.g, bestCol.b));
                 vec3 c = bestCol - min(bestCol.r, min(bestCol.g, bestCol.b)) * 0.9;
                 c /= max(max(c.r, max(c.g, c.b)), 1e-6);
-                c.g = min(c.g, 0.42);
+                c.g = min(c.g, isFine > 0.5 ? 0.37 : 0.42);
                 inkFinal = c * mix(0.5, 1.0, smoothstep(0.0, 0.45, v));
+                if (isFine > 0.5) {
+                    inkFinal *= 0.96;
+                    float flameBoost = mix(8.0, 13.0, smoothstep(0.03, 0.35, bestLum));
+                    idx = max(idx, floor(flameBoost + 0.5));
+                    fineInkPower = 0.42;
+                }
             } else {
                 idx = 0.0;
                 inkFinal = vec3(0.0);
@@ -312,7 +384,7 @@ const fragmentShader = /* glsl */ `
                         min(cellCenter.y, uResolution.y - cellCenter.y)
                     );
                     float edgeFade = smoothstep(edgeMargin, edgeMargin + 6.0 * uCoarseCell, edgeDist);
-                    float glowRaw = texture2D(uGlowMap, cellCenter / uResolution).r;
+                    float glowRaw = (cachedGlowRaw >= 0.0) ? cachedGlowRaw : texture2D(uGlowMap, cellCenter / uResolution).r;
                     float glow = clamp(glowRaw * uGlowStrength * edgeFade, 0.0, 1.0);
                     if (glow > 0.025) {
                         // Light ramp characters (., : ; i 1 t), capped at 't' (6) so the flames stay dominant.
@@ -326,15 +398,20 @@ const fragmentShader = /* glsl */ `
                         } else {
                             inkFinal = glowCol;
                             glowAlphaScale = mix(0.72, 0.96, smoothstep(0.12, 0.72, glow));
+                            if (isFine > 0.5) {
+                                // Match resting glow density as cells shrink so the halo never darkens.
+                                glowAlphaScale *= 0.54;
+                            }
                         }
                     }
                 }
             }
         } else {
             vec3 hsv = rgb2hsv(col);
-            // Keep saturated fills legible at the fine glyph endpoint for uShowGlyphOnHover only.
-            if (uShowGlyphOnHover > 0.5 && hsv.y > 0.35 && hsv.z > 0.1) {
-                idx = max(idx, 10.0); // 'G' in RAMP
+            // Keep saturated fills legible at the fine glyph endpoint only (never at rest).
+            if (isFine > 0.5 && uBgDotWeight > 0.0 && hsv.y > 0.35 && hsv.z > 0.1) {
+                idx = max(idx, 12.0); // '8' in RAMP for solid orange/blue asterisk
+                fineInkPower = 0.42;
             }
 
             // Color pipeline
@@ -342,6 +419,10 @@ const fragmentShader = /* glsl */ `
             float sBoost = clamp(hsv.y * 2.0, 0.0, 1.0);
             hsv.y = mix(hsv.y, mix(sBoost, 1.0, 0.35), k);
             hsv.z = pow(mix(0.1, 0.65, hsv.z), 0.8);
+            if (isFine > 0.5 && uBgDotWeight > 0.0 && hsv.y > 0.35) {
+                // Keep orange/blue asterisk deep and saturated at small glyph size.
+                hsv.z *= 0.82;
+            }
             vec3 ink = hsv2rgb(hsv);
 
             float tHi = smoothstep(0.80, 0.98, dot(col, vec3(0.299, 0.587, 0.114)));
@@ -355,19 +436,28 @@ const fragmentShader = /* glsl */ `
         float inside = step(0.0, inner.x) * step(0.0, inner.y)
                      * step(inner.x, 1.0) * step(inner.y, 1.0);
 
+        // In the fine pass draw idle dots as a 3-canvas-pixel box whose total is invariant to grid offset.
+        if (isFine > 0.5 && idx < 0.5) {
+            float strength = mix(0.055, 0.13, clamp(dotWeight, 0.0, 1.0));
+            return vec4(inkFinal, idleDot(inner, cellSz) * strength * inside * glowAlphaScale);
+        }
+
         float cols   = uFontGrid.x;
         float colIdx = mod(idx, cols);
         float rowIdx = (uFontGrid.y - 1.0) - floor(idx / cols);
-        vec2 atlasUV = (vec2(colIdx, rowIdx) + inner) / uFontGrid;
-        float a = texture2D(uFont, atlasUV).a * inside;
-        if (dotWeight > 0.0) {
+        vec2 colRow  = vec2(colIdx, rowIdx);
+        vec2 atlasUV = (colRow + inner) / uFontGrid;
+        float a = (isFine > 0.5)
+            ? sampleFontFine(colRow, inner, cellSz) * inside
+            : texture2D(uFont, atlasUV).a * inside;
+        if (dotWeight > 0.0 && isFine <= 0.5) {
             vec2 dUv = vec2(dotWeight * 0.045) / uFontGrid;
             a = max(a, max(
                 max(texture2D(uFont, atlasUV + vec2(dUv.x, 0.0)).a, texture2D(uFont, atlasUV - vec2(dUv.x, 0.0)).a),
                 max(texture2D(uFont, atlasUV + vec2(0.0, dUv.y)).a, texture2D(uFont, atlasUV - vec2(0.0, dUv.y)).a)
             ) * inside);
         }
-        float aa = pow(a, mix(0.85, 0.65, dotWeight)) * glowAlphaScale;
+        float aa = pow(a, mix(fineInkPower, 0.65, dotWeight)) * glowAlphaScale;
 
         return vec4(inkFinal, aa);
     }
@@ -420,12 +510,12 @@ const fragmentShader = /* glsl */ `
         vec4 cell2 = vec4(0.0);
         vec4 cell3 = vec4(0.0);
         vec4 cell4 = vec4(0.0);
-        if (w1 > 0.0) cell1 = renderGlyph(pix, uCoarseCell,     tStep);
-        if (w2 > 0.0) cell2 = renderGlyph(pix, uMediumCell,     tStep);
-        if (w3 > 0.0) cell3 = renderGlyph(pix, uMediumFineCell, tStep);
-        if (w4 > 0.0) cell4 = renderGlyph(pix, uFineCell,       tStep);
+        if (w1 > 0.0) cell1 = renderGlyph(pix, uCoarseCell,     tStep, 0.0);
+        if (w2 > 0.0) cell2 = renderGlyph(pix, uMediumCell,     tStep, 0.0);
+        if (w3 > 0.0) cell3 = renderGlyph(pix, uMediumFineCell, tStep, 0.0);
+        if (w4 > 0.0) cell4 = renderGlyph(pix, uFineCell,       tStep, uShowGlyphOnHover);
 
-        // Original image at full resolution (keying uses un-remapped source color)
+        // Original image at full resolution
         vec4 img = vec4(0.0);
         if (cellPhase4 > 0.0) {
             vec3 imgCol = (uHasRevealImage > 0.5)
@@ -435,8 +525,7 @@ const fragmentShader = /* glsl */ `
             float lowSat  = 1.0 - smoothstep(0.03, 0.18, imgHsv.y);
             float highVal = smoothstep(0.86, 0.99, imgHsv.z);
             float imgAlpha = 1.0 - lowSat * highVal * uKeyWhiteToAlpha;
-            vec3 finalImgCol = (uRevealDarkPalette > 0.5) ? remapGenreDark(imgCol) : imgCol;
-            img = vec4(finalImgCol, imgAlpha);
+            img = vec4(imgCol, imgAlpha);
         }
 
         // Premultiplied alpha blends through all four phases
@@ -481,7 +570,6 @@ type HoverNoiseShaderUniforms = {
     uShowGlyphOnHover: { value: number };
     uStagger: { value: number };
     uKeyWhiteToAlpha: { value: number };
-    uRevealDarkPalette: { value: number };
     uInkStroke: { value: number };
     uRevealInk: { value: number };
     uGlowMap: { value: THREE.Texture };
@@ -565,7 +653,6 @@ export type GlyphImageHoverNoiseMeshProps = {
     isHovered?: boolean;
     showGlyphOnHover?: boolean;
     keyWhiteToAlpha?: boolean;
-    revealDarkPalette?: boolean;
     uInkStroke?: number;
     uRevealInk?: number;
     glowStrength?: number;
@@ -603,7 +690,6 @@ export function GlyphImageHoverNoiseMesh({
     isHovered = false,
     showGlyphOnHover = false,
     keyWhiteToAlpha = false,
-    revealDarkPalette = false,
     uInkStroke = 0,
     uRevealInk = 0,
     glowStrength = 0,
@@ -676,7 +762,6 @@ export function GlyphImageHoverNoiseMesh({
         uShowGlyphOnHover: { value: showGlyphOnHover ? 1.0 : 0.0 },
         uStagger: { value: stagger },
         uKeyWhiteToAlpha: { value: keyWhiteToAlpha ? 1.0 : 0.0 },
-        uRevealDarkPalette: { value: revealDarkPalette ? 1.0 : 0.0 },
         uInkStroke: { value: uInkStroke },
         uRevealInk: { value: uRevealInk },
         uGlowMap: { value: configuredImageTex },
@@ -785,7 +870,6 @@ export function GlyphImageHoverNoiseMesh({
         isHovered,
         showGlyphOnHover,
         keyWhiteToAlpha,
-        revealDarkPalette,
         uInkStroke,
         uRevealInk,
         glowStrength,
@@ -843,7 +927,6 @@ export function GlyphImageHoverNoiseMesh({
         u.uShowGlyphOnHover.value = showGlyphOnHover ? 1.0 : 0.0;
         u.uStagger.value = stagger;
         u.uKeyWhiteToAlpha.value = keyWhiteToAlpha ? 1.0 : 0.0;
-        u.uRevealDarkPalette.value = revealDarkPalette ? 1.0 : 0.0;
         u.uInkStroke.value = uInkStroke;
         u.uRevealInk.value = uRevealInk;
         if (glowMap && glowStrength > 0) {
@@ -895,10 +978,9 @@ export function GlyphImageHoverNoiseMesh({
             lastTimeRef.current = null;
         }
         const progress = hoverProgressRef.current;
-        const hoverScale = showGlyphOnHover ? 1.8 : 2.4;
-        u.uHoverProgress.value = hoverScale * (0.4 * progress + 0.6 * progress * progress * progress);
+        u.uHoverProgress.value = glyphHoverProgress(progress, showGlyphOnHover, stagger);
 
-        const signature = `${activeTex.uuid}|${activeTexVersion}|${activeRevealTex.uuid}|${activeRevealTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${revealDarkPalette ? 1 : 0}|${uInkStroke}|${uRevealInk}|${glowStrength}|${glowInnerR}|${glowInnerG}|${glowInnerB}|${glowOuterR}|${glowOuterG}|${glowOuterB}|${bgDotR}|${bgDotG}|${bgDotB}|${bgDotWeight}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
+        const signature = `${activeTex.uuid}|${activeTexVersion}|${activeRevealTex.uuid}|${activeRevealTexVersion}|${width}|${height}|${resolutionWidth}|${resolutionHeight}|${posX}|${posY}|${posZ}|${cellSize}|${mediumCellSize}|${mediumFineCellSize}|${hoveredCellSize}|${sample}|${padding}|${jitter}|${imgW}|${imgH}|${uEdgeStrength}|${uEdgeMix}|${showGlyphOnHover ? 1 : 0}|${stagger}|${keyWhiteToAlpha ? 1 : 0}|${uInkStroke}|${uRevealInk}|${glowStrength}|${glowInnerR}|${glowInnerG}|${glowInnerB}|${glowOuterR}|${glowOuterG}|${glowOuterB}|${bgDotR}|${bgDotG}|${bgDotB}|${bgDotWeight}|${printTexture}|${printScaleX}|${printScaleY}|${progress}|${u.uTime.value}`;
         if (signature !== lastSignatureRef.current) {
             lastSignatureRef.current = signature;
             onFrameDirty?.();

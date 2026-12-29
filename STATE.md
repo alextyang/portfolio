@@ -128,9 +128,22 @@
   live onto `<canvas data-print-flip>` at ~30 fps while folding (stopping when settled). Only
   screenshots, videos, colour layers, and the pre-baked footer risograph printer art stay pre-made.
   The shared homepage glyph shader
-  (`components/media/glyphImageHoverNoise.tsx` + `components/content/posterGlyphCanvasHost.tsx`,
-  `cellSize: 16`, `hoveredCellSize: 6`, `dpr: 3`, `0.72 s` cubic reveal curve, `frameloop="demand"`,
-  `gl={{ alpha: true }}`, `uTime = 0`) runs in **plain mode only** (`renderer === "off"`). In live
+  (`components/media/glyphImageHoverNoise.tsx` + `components/content/posterGlyphCanvasHost.tsx` +
+  `components/media/glyphHoverConfig.ts`, `cellSize: 16`, `hoveredCellSize: 6`, `dpr: 3`, `0.72 s`
+  reversible curve, `frameloop="demand"`, `gl={{ alpha: true }}`, `uTime = 0`) runs in **plain mode
+  only** (`renderer === "off"`). All six posters step `16 → 11 → 8 → 6`: the two Center Centre
+  posters (`emails`, `cache`) dissolve into the full image on the unchanged cubic curve, while the
+  four other homepage posters (`genre-project`, `campfire`, `party-game`, `emotion`) enable
+  `showGlyphOnHover` (`GLYPH_HOVER_FINE_CELL_SIZE = 6`), ease smoothly into phase-3 completion over
+  `0.72 s`, and stop at fine glyphs on white. The fine pass disables per-cell jitter, draws idle
+  dots as a grid-invariant 3-canvas-pixel box matching resting tone (including Party Game purple
+  dots), uses 2-tap diagonal font sampling for non-dot glyphs, averages four `±1/256` samples on
+  Emotion to fade stable `G`/`0`/`8` glyphs in the light's own hue over the idle dot, and keeps
+  resting frames of all six posters and every state of `emails`/`cache` unchanged. In plain mode
+  only `campfire` passes a dark reveal texture (for `uRevealInk`);
+  `party-game` and `emotion` pass no reveal texture, `party-game-dark-poster.png`,
+  `emotion-poster.png`, the Genre dark-palette shader remap, and the pre-GL dark hover crossfade in
+  `app/globals.css` were removed. In live
   and prebaked print modes no glyph canvas mounts or runs, and both posters print directly from
   `poster-keyed.png` with the `1e3f830` hover card (`hover-tile.webp`). `glyphBridge.ts`,
   `renderGlyphPosters`, `<canvas data-print-glyph>`, and `preserveDrawingBuffer: true` were removed.
@@ -145,9 +158,10 @@
   `uRevealInk` (`1`) and a low-resolution (`48×48`) GPU-blurred, temporally smoothed glow map
   (`components/media/campfireGlow.ts`) on the Campfire poster so non-flame cells around the fire
   body and base render warm amber/orange ramp glyphs (`.,:;i1t`) that fade to ordinary dots inside
-  the outer three rows/columns (both live and static, without altering `frameCanvas` or the dark
-  hover picture), tints the Reddit Party Game poster's resting background dots slightly heavier,
-  soft purple in plain glyph mode while leaving the asterisk and dark hover picture unchanged, and
+  the outer three rows/columns (both live and static, without altering `frameCanvas`, keeping the
+  same margin and overall glow tone at fine cell size), tints the Reddit Party Game poster's
+  background dots slightly heavier, soft purple in plain glyph mode while keeping the same overall
+  dot tone at rest and on fine hover, and
   `main()` skips zero-weight glyph passes.
   The Campfire poster plays the 16:9, 16 s bonfire loop (`campfire-loop.mp4`, black point `0.010`,
   `1.2×` width, centre `0.508` from top) with 510×510 stills at `0.5 s` and a prebaked print loop.

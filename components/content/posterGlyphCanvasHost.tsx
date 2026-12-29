@@ -17,8 +17,11 @@ import {
     useState,
     useSyncExternalStore,
 } from "react";
+import { GLYPH_HOVER_FINE_CELL_SIZE } from "../media/glyphHoverConfig";
 import { GlyphImageHoverNoiseMesh, type GlyphTextureSource } from "../media/glyphImageHoverNoise";
 import { usePagePrintRenderer } from "../print/printMode";
+
+export { GLYPH_HOVER_FINE_CELL_SIZE };
 
 export type PosterGlyphTextureSource = GlyphTextureSource;
 
@@ -365,7 +368,6 @@ function RegisteredPosterGlyph({
             showGlyphOnHover={poster.showGlyphOnHover}
             isHovered={poster.isHovered}
             keyWhiteToAlpha={poster.keyWhiteToAlpha}
-            revealDarkPalette={isGenreProject}
             uInkStroke={isGenreProject ? 4.5 / 1200 : 0}
             uRevealInk={isCampfire ? 1 : 0}
             glowStrength={isCampfire ? CAMPFIRE_GLOW_STRENGTH : 0}

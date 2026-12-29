@@ -4,13 +4,13 @@ import type { PosterGlyphTextureSource } from "./posterGlyphCanvasHost";
 const SIZE = 510;
 const ROWS = [[], [6, 10], [6, 10], [1, 4, 6, 10, 12, 15], [1, 5, 6, 10, 11, 15], [2, 14], [4, 12], [5, 11], [5, 11], [4, 12], [2, 14], [1, 5, 6, 10, 11, 15], [1, 4, 6, 10, 12, 15], [6, 10], [6, 10], []];
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-type Tone = "light" | "dark" | "print";
+type Tone = "light" | "print";
 
 export function drawAsteriskPoster(ctx: CanvasRenderingContext2D, seam = 8, tone: Tone = "light") {
     ctx.clearRect(0, 0, SIZE, SIZE);
     ctx.imageSmoothingEnabled = false;
     if (tone !== "print") {
-        ctx.fillStyle = tone === "dark" ? "#000000" : "#ffffff";
+        ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, SIZE, SIZE);
     }
     for (let row = 0; row < 16; row++) {
@@ -29,12 +29,12 @@ export function drawAsteriskPoster(ctx: CanvasRenderingContext2D, seam = 8, tone
 
 export function createAsteriskController(options?: { three?: typeof THREE }) {
     if (typeof document === "undefined") return null;
-    const tones: Tone[] = ["light", "dark", "print"];
+    const tones: Tone[] = ["light", "print"];
     const canvases = tones.map(() => Object.assign(document.createElement("canvas"), { width: SIZE, height: SIZE }));
     const contexts = canvases.map(canvas => canvas.getContext("2d"));
     if (contexts.some(ctx => !ctx)) return null;
-    const textures = canvases.map(canvas => {
-        if (!options?.three) return null;
+    const textures = canvases.map((canvas, i) => {
+        if (!options?.three || i !== 0) return null;
         const three = options.three;
         const texture = new three.CanvasTexture(canvas);
         texture.colorSpace = three.SRGBColorSpace;
@@ -91,8 +91,8 @@ export function createAsteriskController(options?: { three?: typeof THREE }) {
         onFrameConsumed: () => {},
     });
     return {
-        lightSource: source(0), darkSource: source(1), printSource: source(2),
-        frameCanvas: canvases[2],
+        lightSource: source(0), printSource: source(1),
+        frameCanvas: canvases[1],
         attachElement: (el: Element | null) => {
             observer?.disconnect();
             visible = false;

@@ -7,12 +7,14 @@ import campfireDarkPoster from "./campfire-dark-poster.png";
 import campfirePoster from "./campfire-poster.png";
 import campfirePrintPoster from "./campfire-print-poster.png";
 import emotionGlyphPoster from "./emotion-glyph-poster.png";
-import emotionPoster from "./emotion-poster.png";
 import emotionPrintPoster from "./emotion-print-poster.png";
-import partyGameDarkPoster from "./party-game-dark-poster.png";
 import partyGamePoster from "./party-game-poster.png";
 import partyGamePrintPoster from "./party-game-print-poster.png";
-import { usePosterGlyphReady, usePosterGlyphRegistry } from "./posterGlyphCanvasHost";
+import {
+    GLYPH_HOVER_FINE_CELL_SIZE,
+    usePosterGlyphReady,
+    usePosterGlyphRegistry,
+} from "./posterGlyphCanvasHost";
 
 type ExperimentKind = "campfire" | "party-game" | "emotion";
 
@@ -22,7 +24,7 @@ type ExperimentItem = {
     subtitle: string;
     href: string;
     glyphPoster: StaticImageData;
-    darkPoster: StaticImageData;
+    darkPoster?: StaticImageData;
     printPoster: StaticImageData;
 };
 
@@ -42,7 +44,6 @@ const EXPERIMENTS: readonly ExperimentItem[] = [
         subtitle: "Read Reddit’s most controversial stories, then guess how the commenters voted. Play solo or with friends.",
         href: "https://aita.win/",
         glyphPoster: partyGamePoster,
-        darkPoster: partyGameDarkPoster,
         printPoster: partyGamePrintPoster,
     },
     {
@@ -51,7 +52,6 @@ const EXPERIMENTS: readonly ExperimentItem[] = [
         subtitle: "Listens as you talk and reflects the emotions back as abstract, moving light.",
         href: "https://emotion.alex.garden/",
         glyphPoster: emotionGlyphPoster,
-        darkPoster: emotionPoster,
         printPoster: emotionPrintPoster,
     },
 ];
@@ -91,13 +91,13 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
         posterGlyphRegistry.registerPoster(item.id, {
             anchorRef: glyphAnchorRef,
             imageUrl: item.glyphPoster.src,
-            revealImageUrl: item.darkPoster.src,
+            revealImageUrl: item.darkPoster?.src ?? null,
             width: 300,
             height: 300,
             dpr: 3,
             cellSize: 16,
-            hoveredCellSize: 6,
-            showGlyphOnHover: false,
+            hoveredCellSize: GLYPH_HOVER_FINE_CELL_SIZE,
+            showGlyphOnHover: true,
             keyWhiteToAlpha: false,
             pauseNoiseAnimation: false,
             isHovered: latestIsHoveredRef.current,
@@ -108,7 +108,7 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
         return () => {
             posterGlyphRegistry.unregisterPoster(item.id);
         };
-    }, [item.id, item.glyphPoster.src, item.darkPoster.src, posterGlyphRegistry?.active, posterGlyphRegistry]);
+    }, [item.id, item.glyphPoster.src, item.darkPoster?.src, posterGlyphRegistry?.active, posterGlyphRegistry]);
 
     useEffect(() => {
         if (!posterGlyphRegistry?.active || !nearViewport || prefersReducedMotion) return;
@@ -125,11 +125,11 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
             });
         };
 
-        if (item.id === "campfire" || item.id === "party-game") {
-            Promise.all([item.id === "party-game" ? import("./asteriskPoster").then(m => m.createAsteriskController) : import("./campfireShader").then(m => m.createCampfireController), import("three")])
-                .then(([createController, three]) => {
+        if (item.id === "campfire") {
+            Promise.all([import("./campfireShader"), import("three")])
+                .then(([{ createCampfireController }, three]) => {
                     if (cancelled || disposed) return;
-                    const created = createController({ three, onContextLost: fallbackToStatic });
+                    const created = createCampfireController({ three, onContextLost: fallbackToStatic });
                     if (!created) return;
                     created.attachElement(posterRef.current);
                     posterGlyphRegistry.updatePosterState(item.id, {
@@ -149,16 +149,16 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
                 .catch(() => {
                     // Keep static shader-rendered campfire light/dark PNG fallback.
                 });
-        } else {
-            Promise.all([import("./emotionShader"), import("three")])
-                .then(([{ createEmotionController }, three]) => {
+        } else if (item.id === "party-game") {
+            Promise.all([import("./asteriskPoster"), import("three")])
+                .then(([{ createAsteriskController }, three]) => {
                     if (cancelled || disposed) return;
-                    const created = createEmotionController({ three, onContextLost: fallbackToStatic });
+                    const created = createAsteriskController({ three });
                     if (!created) return;
                     created.attachElement(posterRef.current);
                     posterGlyphRegistry.updatePosterState(item.id, {
-                        textureSource: created.glyphSource,
-                        revealTextureSource: created.darkSource,
+                        textureSource: created.lightSource,
+                        revealTextureSource: null,
                     });
                     disposeController = () => {
                         if (disposed) return;
@@ -171,7 +171,31 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
                     };
                 })
                 .catch(() => {
-                    // Keep static shader-rendered emotion glyph/dark PNG fallback.
+                    // Keep static party-game PNG fallback.
+                });
+        } else {
+            Promise.all([import("./emotionShader"), import("three")])
+                .then(([{ createEmotionController }, three]) => {
+                    if (cancelled || disposed) return;
+                    const created = createEmotionController({ three, onContextLost: fallbackToStatic });
+                    if (!created) return;
+                    created.attachElement(posterRef.current);
+                    posterGlyphRegistry.updatePosterState(item.id, {
+                        textureSource: created.glyphSource,
+                        revealTextureSource: null,
+                    });
+                    disposeController = () => {
+                        if (disposed) return;
+                        disposed = true;
+                        posterGlyphRegistry.updatePosterState(item.id, {
+                            textureSource: null,
+                            revealTextureSource: null,
+                        });
+                        created.dispose();
+                    };
+                })
+                .catch(() => {
+                    // Keep static shader-rendered emotion glyph PNG fallback.
                 });
         }
 
@@ -255,7 +279,6 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
 
     const fallbackVars = {
         "--exp-idle-bg": `url("${item.glyphPoster.src}")`,
-        "--exp-reveal-bg": `url("${item.darkPoster.src}")`,
     } as CSSProperties;
 
     return (
