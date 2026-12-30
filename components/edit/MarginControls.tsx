@@ -172,7 +172,8 @@ export function MarginControls({
           countText: `${active + 1}/${total}`,
           title: `Next phrase (${nextIdx + 1} of ${total})`,
           onClick: () => {
-            window.dispatchEvent(new CustomEvent("edit:phrase", { detail: { index: nextIdx } }));
+            const index = (Number(phraseWrap.dataset.editPhraseActive ?? "0") + 1) % total;
+            window.dispatchEvent(new CustomEvent("edit:phrase", { detail: { index, animate: true } }));
             window.requestAnimationFrame(scheduleRecompute);
           },
         });
@@ -417,11 +418,13 @@ export function MarginControls({
     const raf = window.requestAnimationFrame(() => recompute());
     const onResize = () => recompute();
     window.addEventListener("resize", onResize, { passive: true });
+    window.addEventListener("edit:phrase-changed", onResize);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => recompute()) : null;
     ro?.observe(document.body);
     return () => {
       window.cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("edit:phrase-changed", onResize);
       ro?.disconnect();
     };
   }, [recompute, layoutTick]);

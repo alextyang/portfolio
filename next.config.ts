@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
       ) : {}),
       ...(process.env.NEXT_PUBLIC_EDIT !== "1" ? {
         "@/components/edit/EditLayer": "./components/edit/noop.ts",
+        "@/components/edit/EditorWritingText": "./components/edit/noop.ts",
         "@/components/edit/boot": "./components/edit/noop.ts",
       } : {}),
     },

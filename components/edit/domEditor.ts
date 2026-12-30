@@ -2231,8 +2231,8 @@ export class DomEditorController {
     }
     if (typeof reveal.phraseIndex === "number") {
       const wrap = document.querySelector<HTMLElement>("[data-edit-phrase-active]");
-      if (wrap && Number(wrap.dataset.editPhraseActive) !== reveal.phraseIndex) {
-        window.dispatchEvent(new CustomEvent("edit:phrase", { detail: { index: reveal.phraseIndex } }));
+      if (wrap) {
+        window.dispatchEvent(new CustomEvent("edit:phrase", { detail: { index: reveal.phraseIndex, animate: false } }));
         needsWait = true;
       }
     }

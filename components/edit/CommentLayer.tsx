@@ -279,6 +279,14 @@ export function CommentLayer({
   const [cardHeightTick, setCardHeightTick] = useState(0);
   const [fallbackTextRects, setFallbackTextRects] = useState<BoxRect[]>([]);
 
+  // The intro rotation observes this one state signal, rather than polling UI.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-edit-rotation-blocked", Boolean(
+      selectedElements.length || marqueeBox || composer || hoveredCardId || focusedCardId || openCompactId || dialogOpen
+    ));
+    return () => document.documentElement.removeAttribute("data-edit-rotation-blocked");
+  }, [selectedElements.length, marqueeBox, composer, hoveredCardId, focusedCardId, openCompactId, dialogOpen]);
+
   const selectedElementsRef = useRef<HTMLElement[]>(selectedElements);
   const textSelRef = useRef(textSel);
   const composerRef = useRef(composer);

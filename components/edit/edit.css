@@ -1397,3 +1397,12 @@
     overflow-x: auto;
   }
 }
+
+/* Presentational entrance copy shares the grid cell but never participates in editing. */
+.ink-phrases > [data-edit-ui="phrase-animation"] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: none;
+  user-select: none;
+  white-space: pre-wrap;
+}

@@ -4,3 +4,7 @@ export const EDIT_BOOT_SCRIPT = "";
 export function EditLayer() {
   return null;
 }
+
+export function EditorWritingText() {
+  return null;
+}

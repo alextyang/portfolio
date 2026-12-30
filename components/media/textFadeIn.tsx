@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useState, type CSSProperties } from "react";
+import { EditorWritingText } from "@/components/edit/EditorWritingText";
 import { inkKey } from "../print/inkKey";
 
 // The original homepage animation: the first phrase is already in place on
@@ -29,20 +30,7 @@ export default function WritingText({ texts }: { texts: string[] }) {
     const [turn, setTurn] = useState(0);
     const [leaving, setLeaving] = useState(false);
     const [entering, setEntering] = useState(false);
-    const [editIndex, setEditIndex] = useState(0);
-    const current = editing ? editIndex : (order[turn % order.length] ?? 0);
-
-    useEffect(() => {
-        if (!editing) return;
-        const onPhrase = (event: Event) => {
-            const idx = (event as CustomEvent<{ index: number }>).detail?.index;
-            if (typeof idx === "number" && idx >= 0 && idx < texts.length) {
-                setEditIndex(idx);
-            }
-        };
-        window.addEventListener("edit:phrase", onPhrase);
-        return () => window.removeEventListener("edit:phrase", onPhrase);
-    }, [editing, texts.length]);
+    const current = order[turn % order.length] ?? 0;
 
     useEffect(() => {
         if (editing || texts.length < 2) return;
@@ -62,17 +50,7 @@ export default function WritingText({ texts }: { texts: string[] }) {
         };
     }, [current, editing, entering, texts, turn]);
 
-    if (editing) {
-        return (
-            <span className="ink-phrases" data-slot="writing-text" data-edit-phrases={texts.length} data-edit-phrase-active={current}>
-                {texts.map((line, i) => (
-                    <span key={i} data-edit-phrase={i} aria-hidden={i !== current}>
-                        {line}
-                    </span>
-                ))}
-            </span>
-        );
-    }
+    if (editing) return <EditorWritingText texts={texts} />;
 
     return (
         <span className="ink-phrases" data-slot="writing-text">
