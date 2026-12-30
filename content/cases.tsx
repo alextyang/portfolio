@@ -30,7 +30,7 @@ export const caseStudies: readonly CaseStudy[] = [
 
         // For preview cards
         previewTitle: "Automating Email Production",
-        previewSubtitle: "Cut email production time by 75% for a team designing at least 100 emails per month.",
+        previewSubtitle: "Cut email production time by 75% for a team designing 100+ emails per month.",
 
         primaryField: "Fullstack",
         fieldTags: ["Backend", "Frontend Integration"],
@@ -53,7 +53,7 @@ export const caseStudies: readonly CaseStudy[] = [
 
         // For preview cards
         previewTitle: "Dynamic Data in Static Sites",
-        previewSubtitle: "A runtime proxy that provides live data on first paint, inside stateless static sites, saving 5–30s of friction.",
+        previewSubtitle: "A runtime proxy providing live data on first paint inside stateless static sites, -5–30s of friction.",
 
         primaryField: "Backend",
         fieldTags: ["Backend", "Frontend"],

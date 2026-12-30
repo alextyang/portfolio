@@ -400,9 +400,9 @@ export default function LandingHeader({
                     <p>
                         <span className="block" data-ink="intro-prefix">Hi! I&apos;m a full-stack developer using TypeScript, React, and Next.js to build{" "}</span>
                         <WritingText texts={[
-                            "human-centered web applications.",
-                            "bespoke tools for artists and organizations.",
-                            "expressive creative technology experiences.",
+                            "human-centric web applications.",
+                            "tools for artists and organizations.",
+                            "expressive digital experiences.",
                         ]} />
                     </p>
                 </div>
@@ -441,8 +441,8 @@ export default function LandingHeader({
                     >
                         Email
                     </a>
-                    <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} header-link px-1.75 ${navTransitionClass}`}>GitHub</a>
-                    <a href={LINKEDIN_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} header-link pl-1.75 ${navTransitionClass}`}>LinkedIn</a>
+                    <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} header-link px-1.75 ${navTransitionClass}`}>Github</a>
+                    <a href={LINKEDIN_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} header-link pl-1.75 ${navTransitionClass}`}>Linkedin</a>
                 </p>
                 <div
                     ref={emailRowRef}
