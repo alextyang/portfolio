@@ -418,7 +418,10 @@
   nits/external systems/axes). Cache flowcharts break out to `--case-width` in both modes, placing
   one box per system side by side with two-way arrows between them and caches under their apps
   (solid every visit, double preloaded, heavy hit, dashed miss); narrow containers turn the same
-  diagram top to bottom with a left request rail. Their baked atoms are stale until the next `npm run bake:print`, so
+  diagram top to bottom with a left request rail. In plain mode with motion enabled, a pure-CSS
+  timeline (`content/cache/flowSchedule.ts`, `flowAnimator.tsx`, one `data-run` flip per run)
+  loops request runs across both layouts, pausing off-screen, on print switch, and during editor
+  focus/comment blocks. Their baked atoms are stale until the next `npm run bake:print`, so
   `?print=baked` shows them in DOM ink. Print mode (`html[data-print]`, both live and prebaked) excludes all
   plain-mode chart rules and remains ink-only. All six Emails Results chart sections now carry
   stat-led `##` subheaders in `content/emails/content.tsx` (printed live via auto-generated
