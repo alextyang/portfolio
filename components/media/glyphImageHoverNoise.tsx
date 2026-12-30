@@ -438,7 +438,7 @@ const fragmentShader = /* glsl */ `
 
         // In the fine pass draw idle dots as a 3-canvas-pixel box whose total is invariant to grid offset.
         if (isFine > 0.5 && idx < 0.5) {
-            float strength = mix(0.055, 0.13, clamp(dotWeight, 0.0, 1.0));
+            float strength = mix(0.055, 0.13, clamp(dotWeight, 0.0, 1.0)) * cellSz * cellSz / 36.0;
             return vec4(inkFinal, idleDot(inner, cellSz) * strength * inside * glowAlphaScale);
         }
 

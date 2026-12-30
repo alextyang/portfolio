@@ -12,6 +12,7 @@ import partyGamePoster from "./party-game-poster.png";
 import partyGamePrintPoster from "./party-game-print-poster.png";
 import {
     GLYPH_HOVER_FINE_CELL_SIZE,
+    GLYPH_HOVER_REDDIT_STEPS,
     usePosterGlyphReady,
     usePosterGlyphRegistry,
 } from "./posterGlyphCanvasHost";
@@ -88,6 +89,11 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
     useEffect(() => {
         if (!posterGlyphRegistry?.active) return;
 
+        const isRedditPoster = item.id === "campfire" || item.id === "party-game";
+        const hoverSteps = isRedditPoster
+            ? GLYPH_HOVER_REDDIT_STEPS
+            : { hoveredCellSize: GLYPH_HOVER_FINE_CELL_SIZE };
+
         posterGlyphRegistry.registerPoster(item.id, {
             anchorRef: glyphAnchorRef,
             imageUrl: item.glyphPoster.src,
@@ -96,7 +102,7 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
             height: 300,
             dpr: 3,
             cellSize: 16,
-            hoveredCellSize: GLYPH_HOVER_FINE_CELL_SIZE,
+            ...hoverSteps,
             showGlyphOnHover: true,
             keyWhiteToAlpha: false,
             pauseNoiseAnimation: false,

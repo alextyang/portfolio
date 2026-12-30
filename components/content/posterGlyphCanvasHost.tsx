@@ -17,11 +17,11 @@ import {
     useState,
     useSyncExternalStore,
 } from "react";
-import { GLYPH_HOVER_FINE_CELL_SIZE } from "../media/glyphHoverConfig";
+import { GLYPH_HOVER_FINE_CELL_SIZE, GLYPH_HOVER_REDDIT_STEPS } from "../media/glyphHoverConfig";
 import { GlyphImageHoverNoiseMesh, type GlyphTextureSource } from "../media/glyphImageHoverNoise";
 import { usePagePrintRenderer } from "../print/printMode";
 
-export { GLYPH_HOVER_FINE_CELL_SIZE };
+export { GLYPH_HOVER_FINE_CELL_SIZE, GLYPH_HOVER_REDDIT_STEPS };
 
 export type PosterGlyphTextureSource = GlyphTextureSource;
 
@@ -32,6 +32,8 @@ export type PosterGlyphDescriptor = {
     height: number;
     dpr: number;
     cellSize: number;
+    mediumCellSize?: number;
+    mediumFineCellSize?: number;
     hoveredCellSize: number;
     showGlyphOnHover: boolean;
     keyWhiteToAlpha: boolean;
@@ -364,6 +366,8 @@ function RegisteredPosterGlyph({
             resolutionWidth={layout.resolutionWidth}
             resolutionHeight={layout.resolutionHeight}
             cellSize={poster.cellSize}
+            mediumCellSize={poster.mediumCellSize}
+            mediumFineCellSize={poster.mediumFineCellSize}
             hoveredCellSize={poster.hoveredCellSize}
             showGlyphOnHover={poster.showGlyphOnHover}
             isHovered={poster.isHovered}
@@ -621,6 +625,8 @@ function posterDescriptorsMatch(currentDescriptor: PosterGlyphDescriptor, nextDe
         && currentDescriptor.imageUrl === nextDescriptor.imageUrl
         && currentDescriptor.isHovered === nextDescriptor.isHovered
         && currentDescriptor.keyWhiteToAlpha === nextDescriptor.keyWhiteToAlpha
+        && currentDescriptor.mediumCellSize === nextDescriptor.mediumCellSize
+        && currentDescriptor.mediumFineCellSize === nextDescriptor.mediumFineCellSize
         && currentDescriptor.pauseNoiseAnimation === nextDescriptor.pauseNoiseAnimation
         && currentDescriptor.showGlyphOnHover === nextDescriptor.showGlyphOnHover
         && currentDescriptor.textureSource === nextDescriptor.textureSource

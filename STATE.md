@@ -129,17 +129,19 @@
   screenshots, videos, colour layers, and the pre-baked footer risograph printer art stay pre-made.
   The shared homepage glyph shader
   (`components/media/glyphImageHoverNoise.tsx` + `components/content/posterGlyphCanvasHost.tsx` +
-  `components/media/glyphHoverConfig.ts`, `cellSize: 16`, `hoveredCellSize: 6`, `dpr: 3`, `0.72 s`
+  `components/media/glyphHoverConfig.ts`, `cellSize: 16`, `dpr: 3`, `0.72 s`
   reversible curve, `frameloop="demand"`, `gl={{ alpha: true }}`, `uTime = 0`) runs in **plain mode
-  only** (`renderer === "off"`). All six posters step `16 → 11 → 8 → 6`: the two Center Centre
-  posters (`emails`, `cache`) dissolve into the full image on the unchanged cubic curve, while the
-  four other homepage posters (`genre-project`, `campfire`, `party-game`, `emotion`) enable
-  `showGlyphOnHover` (`GLYPH_HOVER_FINE_CELL_SIZE = 6`), ease smoothly into phase-3 completion over
-  `0.72 s`, and stop at fine glyphs on white. The fine pass disables per-cell jitter, draws idle
-  dots as a grid-invariant 3-canvas-pixel box matching resting tone (including Party Game purple
-  dots), uses 2-tap diagonal font sampling for non-dot glyphs, averages four `±1/256` samples on
-  Emotion to fade stable `G`/`0`/`8` glyphs in the light's own hue over the idle dot, and keeps
-  resting frames of all six posters and every state of `emails`/`cache` unchanged. In plain mode
+  only** (`renderer === "off"`). The two Center Centre posters (`emails`, `cache`) step
+  `16 → 11 → 8 → 6` and dissolve into the full image on the unchanged cubic curve. The four other
+  homepage posters enable `showGlyphOnHover`, ease smoothly into phase-3 completion over `0.72 s`,
+  and stop at fine glyphs on white: `genre-project` and `emotion` step `16 → 11 → 8 → 6`
+  (`GLYPH_HOVER_FINE_CELL_SIZE = 6`), while the two Reddit posters (`campfire`, `party-game`) step
+  `16 → 13 → 11 → 9` (`GLYPH_HOVER_REDDIT_STEPS`, stopping at 3 CSS px). The fine pass disables
+  per-cell jitter, draws idle dots as a grid-invariant 3-canvas-pixel box scaled by cell area
+  (`cellSz² / 36`) so resting tone holds at any final size (including Campfire's glow and Party
+  Game's purple dots), uses 2-tap diagonal font sampling for non-dot glyphs, averages four `±1/256`
+  samples on Emotion to fade stable `G`/`0`/`8` glyphs in the light's own hue over the idle dot,
+  and keeps resting frames of all six posters and every state of `emails`/`cache` unchanged. In plain mode
   only `campfire` passes a dark reveal texture (for `uRevealInk`);
   `party-game` and `emotion` pass no reveal texture, `party-game-dark-poster.png`,
   `emotion-poster.png`, the Genre dark-palette shader remap, and the pre-GL dark hover crossfade in

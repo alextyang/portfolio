@@ -1,6 +1,14 @@
-// Shared final cell size (in 3x canvas pixels) for posters that stop hover at fine glyphs
-// (genre-project, campfire, party-game, emotion). Center Centre posters keep full reveal.
+// Shared final cell size (in 3x canvas pixels) for Genre Project and Emotion,
+// which step 16 -> 11 -> 8 -> 6. Center Centre posters keep full reveal.
 export const GLYPH_HOVER_FINE_CELL_SIZE = 6;
+
+// Hover cell-size steps (in 3x canvas pixels) for the two Reddit posters
+// (campfire, party-game): 16 -> 13 -> 11 -> 9 (9 = 3 CSS px = 6 device px at 2x, 9 at 3x).
+export const GLYPH_HOVER_REDDIT_STEPS = {
+    mediumCellSize: 13,
+    mediumFineCellSize: 11,
+    hoveredCellSize: 9,
+} as const;
 
 export function glyphHoverProgress(
     progress: number,

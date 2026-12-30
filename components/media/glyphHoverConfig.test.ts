@@ -2,12 +2,28 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     GLYPH_HOVER_FINE_CELL_SIZE,
+    GLYPH_HOVER_REDDIT_STEPS,
     glyphHoverProgress,
 // @ts-expect-error Node strip-types requires the source extension; the app uses bundler resolution.
 } from "./glyphHoverConfig.ts";
 
 test("GLYPH_HOVER_FINE_CELL_SIZE matches the 4-screen-px fine stop at 2x", () => {
     assert.equal(GLYPH_HOVER_FINE_CELL_SIZE, 6);
+});
+
+test("GLYPH_HOVER_REDDIT_STEPS steps down cleanly from 16 to a 3x-aligned fine size above 6", () => {
+    const steps = [
+        GLYPH_HOVER_REDDIT_STEPS.mediumCellSize,
+        GLYPH_HOVER_REDDIT_STEPS.mediumFineCellSize,
+        GLYPH_HOVER_REDDIT_STEPS.hoveredCellSize,
+    ];
+    for (let i = 0; i < steps.length; i++) {
+        assert.ok(steps[i] < 16 && steps[i] > GLYPH_HOVER_FINE_CELL_SIZE);
+        if (i > 0) {
+            assert.ok(steps[i] < steps[i - 1]);
+        }
+    }
+    assert.equal(GLYPH_HOVER_REDDIT_STEPS.hoveredCellSize % 3, 0);
 });
 
 test("glyphHoverProgress preserves Center Centre timing verbatim when showGlyphOnHover is false", () => {
