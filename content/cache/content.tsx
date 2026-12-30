@@ -1,36 +1,32 @@
-export default `In 2025, Center Centre's course sites were mine to build and maintain—the pages where prospective students compare upcoming cohorts and enroll. That cohort list often appeared 5–10 seconds after the rest of the page.
+export default `In 2025, I was building and maintaining the Center Centre websites where prospective students compared upcoming cohorts and enrolled. The issue was that the cohort list often appeared 5–10 seconds after the rest of the page.
 
-I built a 270-line Next.js cache service in two phases. A warm proxy cut the wait to 1–2 seconds; a periodically generated snapshot then let cached data render with the page itself. The sites stayed statically hosted, and any miss could still fall back to Airtable.
+The sites were statically-hosted and stateless, no internal caching or pre-baking would be feasible. I built a simple, 270-line Next.js cache service in two phases. A traditional warm proxy cut the wait to 1–2 seconds, then a rolling snapshot of cached requests from earlier loads let cached data render with no round trip. The sites stayed statically hosted, and any miss could still fall back to Airtable.
 
-# The problem: the enroll button showed up last
+# The most important button showed up last
 
-The course sites had recently moved from vanilla HTML, CSS, and JavaScript to React and Vite, still statically hosted—cheap to run and easy for a small team to review.
+The course sites had recently moved from vanilla HTML, CSS, and JavaScript to React and Vite, while still statically hosted—cheap to run and easy for a small team to review.
 
-Course schedules couldn't be static, though. Dates, topics, and enrollment links changed constantly, so each page fetched current records from Airtable in the browser. Simple to operate—slow for the people trying to enroll.
+The embedded course schedules couldn't be static. Dates, topics, and enrollment links changed constantly, so each page fetched current records from our Airtable source-of-truth in the browser.
 
-FIGURE (Image of Cohort Selector | This selector exposed upcoming cohort dates and enrollment links—the page's main call to action.)
+FIGURE (Image of Cohort Selector | This selector exposed upcoming cohort dates and enrollment links as the page's main call to action.)
 
-The browser couldn't request schedule data until the application finished loading, and some pages then made several dependent Airtable requests in sequence. The shell appeared first; the reason the page existed trailed it by 5–10 seconds.
+However, the browser couldn't request schedule data until the application code finished loading, and some pages needed to make several Airtable requests in sequence. And, Airtable’s API was not designed to be a CDN, so it would frequently give even slower responses to the elevated traffic.
 
 FIGURE (Flowchart of Initial Solution)
 
 FIGURE (Videos of initial loading time - home & cohort pages | Before the cache, enrollment content appeared 5–10 seconds after the page shell. Cohort-heavy pages also waited on several dependent Airtable requests.)
 
-# Why I didn't move the sites to SSR
+This delay was at odds with the websites’ core value to both the users and business. Until the Airtable data loaded, the list of available cohorts—and the enrollment buttons tied to them—were completely out-of-order.
 
-Server-side rendering would've put schedule data in the first response, but adopting it for one latency problem meant new hosting, new deployment, and new QA routines. The narrower target: keep Airtable, keep static hosting, and don't duplicate each site's schedule-query logic in a second system.
+# Phase 1: A lightweight proxy
 
-My first idea was a periodic static export. I put a pin in it: the queries varied by course, month, and cohort, and every change would have to be mirrored in the exporter. A proxy keyed by the requests the sites already made could cache the responses without ever learning a site's data model.
+We already had a DigitalOcean droplet that could host a small persistent service. I conveniently got a Next.js proof of concept running on it.
 
-# Phase 1: cache requests at runtime
-
-We already had a DigitalOcean droplet that could host a small persistent service. Within an hour, I had a Next.js proof of concept running on it.
-
-The proxy accepted the same requests as Airtable, checked an in-memory cache, and returned a match when it had one. On a miss, it forwarded the request and stored the response for the next visitor—much faster than waiting on Airtable's reluctant servers. Background revalidation kept active entries fresh; eviction dropped requests no site used anymore.
+It accepted any requests formatted for Airtable’s API, checked a local cache for a matching response, and either returned the cached response or forwarded the request to Airtable and saved the response for next time. Background revalidation kept active entries fresh; eviction dropped requests no site used anymore.
 
 FIGURE (Flow chart of runtime middleman cache)
 
-After warm-up, dynamic content appeared in 1–2 seconds instead of 5–10. Except for one pagination case, the proxy used the request URL as its cache key and never needed to know a site's schema—new courses and query shapes just worked after their first miss.
+After warm-up, dynamic content appeared in only 1–2 seconds. The proxy used the request URL as its cache key and never needed to know a site's schema—no set up or maintenance.
 
 FIGURE (Videos of runtime cache loading time - home & cohort pages | Phase 1 reduced the wait to 1–2 seconds after warm-up. Data-heavy pages still shifted when the responses arrived.)
 
@@ -44,39 +40,33 @@ Past 100 records, Airtable supplies an opaque \`offset\` token for the next requ
 
 I changed the proxy to follow the pagination itself and cache one merged response under the original request. That gave up provider independence, but the sites already depended on Airtable, and reliable revalidation mattered more.
 
-# Phase 2: make cached data available before the request
+# Phase 2: How to remove the round trip?
 
-The proxy removed most of the delay, but the browser still couldn't ask for data until the application loaded. Removing that last round trip brought me back to the pinned static-file idea—with a new observation: the proxy had already built an automatically maintained inventory of every response each site used.
+The proxy had put out the fire, but a 1-2 second delay was still subpar compared to industry standard. Server-side rendering would insert the data before the page is shown. The API calls were finishing faster, but were still only starting after page load.
 
-The cache held both halves of the problem: the current request URLs and their complete responses, kept fresh by revalidation and pruned by eviction. A static snapshot no longer required rebuilding the sites' schedule logic anywhere else.
+The cache held both halves of the problem: it not only knew the answers to all the websites questions, but it also knew all the questions the websites were probably going to ask.
+
+With this information, we could create a bundle of request-response pairs as a script file at a stable URL, load that file in parallel to all application code/fonts/etc, and then check all outgoing API requests against it.
 
 FIGURE (Flowchart of preload solution)
 
-I periodically serialized each site's active cache into a public JavaScript file. The browser loaded it alongside the application's other assets and checked it before making any network request. A snapshot hit resolved locally, no API request at all; a miss fell through to the proxy and, if needed, to Airtable directly.
+I serialized each site's active cache into a public JavaScript file. A snapshot hit resolved locally, no API request at all; a miss fell through to the proxy and, if needed, to Airtable directly.
 
 FIGURE (Videos of preload solution loading time - home & cohort pages | After phase 2, cached course data rendered with the rest of the page instead of appearing seconds later.)
 
-It worked so well it was hard to believe: a cohort-heavy page that used to assemble itself over several seconds now appeared complete, all at once—finding active cohorts, retrieving schedules, and populating components, all against local data at the speed of the CPU.
+This worked so well, it was a bit jarring. The live data appeared instantly, at the same time as all other text on the screen. It looked like SSR but on a free static website.
 
 FIGURE (Pros Cons chart of final solutions)
 
-# Every miss still had a path to Airtable
-
-Two cache layers sat in front of the original path:
-
-1. The browser checked the preloaded snapshot.
-2. A miss went to the runtime proxy.
-3. If the proxy was down, the request fell through to Airtable.
-
-I didn't change the response format or how the sites parsed it, so the worst case was simply the old behavior. The tradeoff was freshness: a snapshot could lag Airtable by the revalidation and file-generation intervals—fine for schedule data. A new query shape entered the proxy after one miss and appeared in the next snapshot.
+1. I didn't change the response format or how the sites parsed it, so the worst case was simply the old behavior. The only tradeoff was negligible freshness: a snapshot could lag behind Airtable for a few minutes.
 
 # What the cache enabled
 
-The service totaled 270 lines. Once a site routed its Airtable requests through it, new query shapes needed no cache-specific setup.
+Whenever the websites logic changed, the schedule schema changed, or new websites were developed, the service only needed to proxy it once, and with no intervention the data would appear instantly in the next page load.
 
-The handoff got tested for real: during the December 2025 Next.js vulnerability response, the droplet froze, and developers new to the service used the deployment notes to diagnose and redeploy it within a few hours—without me.
+The handoff got tested for real: during the December 2025 Next.js vulnerability response, the droplet froze, and developers new to the service used the deployment notes to diagnose and redeploy it within a few hours without me.
 
-The cache went on to power an aggregated course schedule, dynamic resource links, and data-driven forms, used across several programs' marketing and the launch of a bundled-course product.
+The cache went on to power a number of new features that wouldn't have been feasible without it: aggregated course schedule, dynamic resource links, and data-driven forms. All seamlessly plug-and-play with our Airtable library.
 
 FIGURE (Videos of aggregated schedules on one page | The cache later supported a unified schedule and other Airtable-backed content spanning Center Centre's courses, programs, and events.)
 

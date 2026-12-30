@@ -69,7 +69,7 @@ export const caseStudies: readonly CaseStudy[] = [
 
         // For case study page
         title: "Dynamic Data in Static Sites",
-        subtitle: "A runtime Airtable proxy that provides live data on first paint, inside stateless static websites, by serving its own cache. Saving 5–30s of a missing call to action.",
+        subtitle: "A runtime proxy that serves its own cache to provide live data on first paint inside stateless static websites. Saving 5–30s of friction.",
     },
     {
         slug: "songs",

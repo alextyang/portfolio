@@ -21,7 +21,7 @@ function recordings(stage: 1 | 2 | 3) {
     return function recordingPair(caption: string) {
         return (
             <>
-                <SegmentedContent labels={["Landing page", "Cohort-specific pages"]} segments={[pair("home"), pair("cohort")]} />
+                <SegmentedContent labels={["Landing page", "Enrollment pages"]} segments={[pair("home"), pair("cohort")]} />
                 <figcaption data-ink={inkKey(caption)} className="case-caption">{caption}</figcaption>
             </>
         );
