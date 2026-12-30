@@ -911,6 +911,12 @@ html[data-print-gl="hardware"] [data-live-ink][data-ink-ready]::before {
   pointer-events: none;
   background: var(--live-ink) 0 0 / 100% 100% no-repeat;
 }
+/* Auto-inked header links keep their hover underline: the text is the printed copy, only the line is native. */
+html[data-print-gl="hardware"] [data-home-page] nav a[data-live-ink][data-ink-ready]:is(:hover, :focus-visible) {
+  text-decoration-line: underline;
+  text-decoration-color: var(--proof) !important;
+  text-decoration-thickness: 1.5px;
+}
 html[data-print-gl="hardware"] [data-live-frame] {
   position: relative;
 }

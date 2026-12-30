@@ -234,6 +234,28 @@ test("page-side reconciliation recognises published blank fields and blank case-
     emptyFieldIds: new Set(),
   });
   assert.equal(resNoMatchEmptyOrig.status, "unfitted");
+
+  // Published header link edit does not cross-attach onto the Contact panel <p> sharing the old text.
+  const resHeaderLinkPublished = resolveFieldEdit({
+    edit: makeEdit({ id: "header:link:email", original: "Email", value: "Mail", source: "landingHeader:a" }),
+    fields: new Map([
+      ["header:link:mail", { id: "header:link:mail", original: "Mail", kind: "text", source: "landingHeader:a" }],
+      ["header:email", { id: "header:email", original: "Email", kind: "text", source: "landingHeader:p" }],
+    ]),
+    emptyFieldIds: new Set(),
+  });
+  assert.equal(resHeaderLinkPublished.status, "published");
+
+  // Published Contact panel <p> label edit does not cross-attach onto the header <a> link.
+  const resHeaderLabelPublished = resolveFieldEdit({
+    edit: makeEdit({ id: "header:github", original: "GitHub", value: "Code", source: "landingHeader:p" }),
+    fields: new Map([
+      ["header:link:github", { id: "header:link:github", original: "GitHub", kind: "text", source: "landingHeader:a" }],
+      ["header:code", { id: "header:code", original: "Code", kind: "text", source: "landingHeader:p" }],
+    ]),
+    emptyFieldIds: new Set(),
+  });
+  assert.equal(resHeaderLabelPublished.status, "published");
 });
 
 test("EditStore applies server-normalized Undo reversal on matching updatedAt and notifies listeners", async () => {

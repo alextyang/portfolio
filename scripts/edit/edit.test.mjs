@@ -10,6 +10,7 @@ import {
   findAdjacentRealBrAtCaret,
   inlineMarkdownToHtml,
   isImeComposingKeyEvent,
+  isLinkOnlyParagraph,
   markdownToBlocks,
   needsTrailingSentinelOnBlock,
   normalizeMultiLine,
@@ -1299,4 +1300,131 @@ test("published paragraph splits and removals can be edited and restored through
     assert.equal(fs.readFileSync(caseFile,'utf8'),'export default `Before\\n\\nRemove this\\n\\nAfter`;');
 
   } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test("isLinkOnlyParagraph skips paragraphs containing only links while keeping mixed and plain paragraphs", () => {
+  assert.equal(isLinkOnlyParagraph(el("p", [el("a", ["Single"])])), true);
+  assert.equal(
+    isLinkOnlyParagraph(el("p", [el("a", ["Email"]), el("a", ["GitHub"]), el("a", ["LinkedIn"])])),
+    true,
+  );
+  assert.equal(
+    isLinkOnlyParagraph(el("p", [" ", el("a", ["Email"]), "\n", el("a", ["GitHub"]), " "])),
+    true,
+  );
+  assert.equal(isLinkOnlyParagraph(el("p", ["Contact ", el("a", ["Email"])])), false);
+  assert.equal(isLinkOnlyParagraph(el("p", ["Email"])), false);
+  assert.equal(isLinkOnlyParagraph(el("p", [])), false);
+  assert.equal(isLinkOnlyParagraph(el("div", [el("a", ["Email"])])), false);
+});
+
+test("apply.mjs distinguishes landingHeader:a links from Contact panel landingHeader:p labels for Email and GitHub", () => {
+  const headerFixture = [
+    'const EMAIL_URL = "mailto:test@example.com";',
+    'const GITHUB_URL = "https://github.com/example";',
+    'const LINKEDIN_URL = "https://www.linkedin.com/in/example";',
+    "export default function LandingHeader() {",
+    "  return (",
+    "    <div>",
+    '      <nav aria-label="Contact links">',
+    "        <p>",
+    "          <a href={EMAIL_URL}>Email</a>",
+    '          <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>',
+    '          <a href={LINKEDIN_URL} target="_blank" rel="noreferrer">LinkedIn</a>',
+    "        </p>",
+    "      </nav>",
+    '      <div data-header-panel="contact">',
+    "        <div>",
+    '          <p className="sans small uppercase">Email</p>',
+    "          <a href={EMAIL_URL}>test@example.com</a>",
+    "        </div>",
+    "        <div>",
+    '          <p className="sans small uppercase">GitHub</p>',
+    '          <a href={GITHUB_URL} target="_blank" rel="noreferrer">github.com/example</a>',
+    "        </div>",
+    "      </div>",
+    "    </div>",
+    "  );",
+    "}",
+    "",
+  ].join("\n");
+
+  const cases = [
+    {
+      name: "header Email link",
+      id: "header:link:email",
+      source: "landingHeader:a",
+      original: "Email",
+      value: "Mail",
+      expectChanged: "<a href={EMAIL_URL}>Mail</a>",
+      expectUnchanged: '<p className="sans small uppercase">Email</p>',
+    },
+    {
+      name: "Contact panel Email label",
+      id: "header:email",
+      source: "landingHeader:p",
+      original: "Email",
+      value: "Direct email",
+      expectChanged: '<p className="sans small uppercase">Direct email</p>',
+      expectUnchanged: "<a href={EMAIL_URL}>Email</a>",
+    },
+    {
+      name: "header GitHub link",
+      id: "header:link:github",
+      source: "landingHeader:a",
+      original: "GitHub",
+      value: "Code",
+      expectChanged: '<a href={GITHUB_URL} target="_blank" rel="noreferrer">Code</a>',
+      expectUnchanged: '<p className="sans small uppercase">GitHub</p>',
+    },
+    {
+      name: "Contact panel GitHub label",
+      id: "header:github",
+      source: "landingHeader:p",
+      original: "GitHub",
+      value: "Open source",
+      expectChanged: '<p className="sans small uppercase">Open source</p>',
+      expectUnchanged: '<a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>',
+    },
+  ];
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "portfolio-header-links-"));
+  try {
+    const headerDir = path.join(tmp, "components", "content");
+    fs.mkdirSync(headerDir, { recursive: true });
+    const headerPath = path.join(headerDir, "landingHeader.tsx");
+
+    for (const tc of cases) {
+      fs.writeFileSync(headerPath, headerFixture, "utf8");
+      const edits = {
+        [`/::${tc.id}`]: {
+          id: tc.id,
+          page: "/",
+          kind: "text",
+          original: tc.original,
+          value: tc.value,
+          source: tc.source,
+          commit: "c1",
+          updatedAt: 1,
+        },
+      };
+      const res = applyEdits({ rootDir: tmp, edits, check: false });
+      assert.equal(res.unsure.length, 0, `${tc.name}: ${JSON.stringify(res.unsure)}`);
+      assert.equal(res.applied.length, 1, tc.name);
+
+      const next = fs.readFileSync(headerPath, "utf8");
+      assert.equal(countTsSyntaxErrors(headerPath, next), 0, tc.name);
+      assert.ok(next.includes(tc.expectChanged), `${tc.name} should update target`);
+      assert.ok(next.includes(tc.expectUnchanged), `${tc.name} should keep counterpart unchanged`);
+
+      // Re-running must recognize the edit as alreadyApplied and never touch the counterpart.
+      const rerun = applyEdits({ rootDir: tmp, edits, check: false });
+      assert.equal(rerun.applied.length, 0, `${tc.name} rerun applied`);
+      assert.equal(rerun.alreadyApplied.length, 1, `${tc.name} rerun alreadyApplied`);
+      assert.equal(rerun.unsure.length, 0, `${tc.name} rerun unsure`);
+      assert.equal(fs.readFileSync(headerPath, "utf8"), next, `${tc.name} rerun file unchanged`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

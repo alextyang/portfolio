@@ -528,6 +528,21 @@ export function shouldSkipFieldRegistration(
   return false;
 }
 
+export function isLinkOnlyParagraph(node: DomLikeNode): boolean {
+  if (tagOf(node) !== "p") return false;
+  let hasLink = false;
+  for (let i = 0; i < node.childNodes.length; i++) {
+    const child = node.childNodes[i];
+    if (child.nodeType === 1) {
+      if (tagOf(child) !== "a") return false;
+      hasLink = true;
+    } else if (child.nodeType === 3) {
+      if ((child.textContent ?? "").trim().length > 0) return false;
+    }
+  }
+  return hasLink;
+}
+
 export function blockEndsWithRealBr(node: DomLikeNode): boolean {
   for (let i = node.childNodes.length - 1; i >= 0; i--) {
     const child = node.childNodes[i];

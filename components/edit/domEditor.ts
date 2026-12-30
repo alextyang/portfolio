@@ -8,6 +8,7 @@ import {
   fieldDomToText,
   findAdjacentRealBrAtCaret,
   isImeComposingKeyEvent,
+  isLinkOnlyParagraph,
   markdownToBlocks,
   normalizeMultiLine,
   normalizePlainText,
@@ -1494,12 +1495,15 @@ export class DomEditorController {
     document.querySelectorAll<HTMLElement>("[data-edit-subpage] :is(p, li, a)").forEach((el) => {
       if (el.closest(".hidden, [data-slot='writing-text']")) return;
       if (el.querySelector("span[data-ink='intro-prefix'], [data-slot='writing-text']")) return;
-      if (el.tagName === "P" && el.children.length === 1 && el.children[0].tagName === "A") return;
+      if (isLinkOnlyParagraph(el)) return;
       const isLink = el.tagName === "A";
       const isLabel = el.tagName === "P" && el.classList.contains("uppercase");
       const breakMode: FieldBreakMode = isLink ? "single" : isLabel ? "soft" : "blocks";
       const text = normalizeSingleLine(el.textContent ?? "");
-      if (text) register(el, { baseId: `header:${stableHash(text)}`, source: `landingHeader:${el.tagName.toLowerCase()}`, breakMode });
+      if (text) {
+        const baseId = isLink && el.closest("nav") ? `header:link:${stableHash(text)}` : `header:${stableHash(text)}`;
+        register(el, { baseId, source: `landingHeader:${el.tagName.toLowerCase()}`, breakMode });
+      }
     });
 
     // 2. Homepage sections & poster captions

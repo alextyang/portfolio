@@ -4,6 +4,10 @@ import { useEffect, useState } from "react";
 import WritingText from "../media/textFadeIn";
 
 const RESUME_URL = "/AlexanderYang_Resume.pdf";
+const EMAIL_URL = "mailto:alexanderyang20@gmail.com";
+const GITHUB_URL = "https://github.com/alextyang";
+const LINKEDIN_URL = "https://www.linkedin.com/in/alextyang";
+const CONTACT_LINK_CLASS = "inline-block py-1.5 text-left bg-transparent border-0 font-light opacity-60 hover:opacity-100 hover:underline cursor-pointer underline-offset-4";
 
 // "about" is the legacy name of video mode: old ?p=about links still open it.
 export type SubPage = "video" | "about" | "resume" | "contact";
@@ -82,6 +86,13 @@ export default function LandingHeader({
                     }
                 </p>
             </div>
+            <nav aria-label="Contact links" className="mt-4.5! grid grid-cols-1 sm:grid-cols-2 mb-1! px-4 md:px-0">
+                <p className="m-0! text-base! font-light!">
+                    <a href={EMAIL_URL} className={`${CONTACT_LINK_CLASS} pr-1.75 ${navTransitionClass}`}>Email</a>
+                    <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} px-1.75 ${navTransitionClass}`}>GitHub</a>
+                    <a href={LINKEDIN_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} pl-1.75 ${navTransitionClass}`}>LinkedIn</a>
+                </p>
+            </nav>
 
             <div data-header-panels="" className={"relative overflow-hidden px-4 md:px-0 " + stackedPanelTransitionClass + " " + ((subPage === 'resume' || subPage === 'contact') ? 'mt-5 max-h-[90rem] sm:max-h-[56rem] opacity-100' : 'mt-0 max-h-0 opacity-0')}>
                 <div data-header-panel="resume" className={panelOpacityTransitionClass + " " + (subPage === 'resume' ? 'opacity-100 delay-75' : 'opacity-0 absolute inset-0 pointer-events-none')}>
@@ -138,13 +149,13 @@ export default function LandingHeader({
                         <div className="mt-6 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-10 gap-y-5">
                             <div>
                                 <p className="sans small uppercase tracking-[0.18em] opacity-45 mt-0! mb-2!">Email</p>
-                                <a href="mailto:alexanderyang20@gmail.com" className="break-words underline underline-offset-4 opacity-80 hover:opacity-100 transition-opacity">
+                                <a href={EMAIL_URL} className="break-words underline underline-offset-4 opacity-80 hover:opacity-100 transition-opacity">
                                     alexanderyang20@gmail.com
                                 </a>
                             </div>
                             <div>
                                 <p className="sans small uppercase tracking-[0.18em] opacity-45 mt-0! mb-2!">GitHub</p>
-                                <a href="https://github.com/alextyang" target="_blank" rel="noreferrer" className="underline underline-offset-4 opacity-80 hover:opacity-100 transition-opacity">
+                                <a href={GITHUB_URL} target="_blank" rel="noreferrer" className="underline underline-offset-4 opacity-80 hover:opacity-100 transition-opacity">
                                     github.com/alextyang
                                 </a>
                             </div>

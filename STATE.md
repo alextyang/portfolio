@@ -233,6 +233,9 @@
 - **Homepage intro:** the rotating intro is word-by-word: each word fades in on the original 2 s
   spring and rises 10px, 250 ms apart; a phrase fades out over 450 ms after a 3 s hold
   (`components/media/textFadeIn.tsx`, `.ink-phrases` in `print.css`).
+- **Homepage header links:** `LandingHeader` renders a visible `<nav aria-label="Contact links">` row
+  (`Email`, `GitHub`, `LinkedIn`) directly below the intro using the resting header-link styles; it
+  remains visible when the Resume or Contact panel is open, and `<main>` uses `mt-16 sm:mt-20`.
 - **Universal case media plates & dynamic UI:** `NativeMedia`, `PageMirror.resting()`, and
   `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
   arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.

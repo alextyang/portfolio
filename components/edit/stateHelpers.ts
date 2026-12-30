@@ -405,11 +405,13 @@ export function resolveFieldEdit(params: {
     if (edit.restoration) return { status: "restoration-pending" };
   }
 
+  const matchHeaderSource = /^landingHeader:(a|p|li)$/.test(edit.source);
   const candidates = Array.from(fields.values()).filter(
     (f) =>
       (!claimedFieldIds || !claimedFieldIds.has(f.id)) &&
       f.kind === edit.kind &&
-      (!edit.captionSlot || !f.captionSlot || f.captionSlot === edit.captionSlot),
+      (!edit.captionSlot || !f.captionSlot || f.captionSlot === edit.captionSlot) &&
+      (!matchHeaderSource || f.source === edit.source),
   );
 
   const origMatches = candidates.filter((f) => f.original === edit.original);
@@ -430,7 +432,9 @@ export function resolveFieldEdit(params: {
   }
 
   if (edit.value.length > 0) {
-    const valMatches = Array.from(fields.values()).filter((f) => f.original === edit.value);
+    const valMatches = Array.from(fields.values()).filter(
+      (f) => f.original === edit.value && (!matchHeaderSource || f.source === edit.source),
+    );
     if (valMatches.length === 1 || (edit.value.includes("\n\n") && findBlockSequence?.(edit.value))) {
       return { status: "published" };
     }

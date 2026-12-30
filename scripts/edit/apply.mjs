@@ -422,6 +422,17 @@ function propertyOwner(node) {
   return { property: name, caseSlug: slug?.initializer.text, objectStart: prop.parent.pos };
 }
 
+function landingHeaderTagHint(edit, fileSlots) {
+  const tag = /^landingHeader:(p|li|a)$/.exec(edit.source || "")?.[1];
+  if (!tag) return null;
+  for (const filePath of fileSlots.keys()) {
+    if (filePath.endsWith(`${path.sep}components${path.sep}content${path.sep}landingHeader.tsx`)) {
+      return { filePath, tag };
+    }
+  }
+  return null;
+}
+
 function chooseCaseProperty(hits, edit) {
   if (!hits.length || new Set(hits.map(h => h.filePath)).size !== 1 ||
       !hits[0].filePath.endsWith(`${path.sep}content${path.sep}cases.tsx`) ||
@@ -543,6 +554,7 @@ export function extractAstTextSlots(filePath, source, sourceFile) {
           if (decodedRun) {
             const slot = {
               context: "jsx-text",
+              ...(tagName ? { tagName: tagName.toLowerCase() } : {}),
               quote: "",
               contentStart: decodedRun.contentStart,
               contentEnd: decodedRun.contentEnd,
@@ -891,18 +903,24 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
     }
 
     for (const edit of regularGenericEdits) {
+      const headerHint = landingHeaderTagHint(edit, fileSlots);
+      const matchesHeaderHint = (filePath, slot) =>
+        !headerHint || (filePath === headerHint.filePath && slot.context === "jsx-text" && slot.tagName === headerHint.tag);
+
       let exactHits = [];
       if (edit.original.includes("\n\n")) {
         for (const [filePath, src] of fileContents) {
           for (const match of findConsecutiveJsxElementMatches(filePath, src, edit.original.split("\n\n"), sourceCache?.parse(filePath, src).sourceFile)) {
             const first = fileSlots.get(filePath).find(slot => slot.elStart === match.elStart && slot.context === "jsx-text");
-            if (first) exactHits.push({ filePath, slot: { ...first, decoded: edit.original, elEnd: match.elEnd, sequence: true }, mode: "exact" });
+            if (first && matchesHeaderHint(filePath, first)) {
+              exactHits.push({ filePath, slot: { ...first, decoded: edit.original, elEnd: match.elEnd, sequence: true }, mode: "exact" });
+            }
           }
         }
       }
       for (const [filePath, slots] of fileSlots.entries()) {
         for (const slot of slots) {
-          if (slot.decoded === edit.original) {
+          if (slot.decoded === edit.original && matchesHeaderHint(filePath, slot)) {
             exactHits.push({ filePath, slot, mode: "exact" });
           }
         }
@@ -954,7 +972,7 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
         const valueHits = [];
         for (const [filePath, slots] of fileSlots.entries()) {
           for (const slot of slots) {
-            if (slot.decoded === edit.value) valueHits.push(filePath);
+            if (slot.decoded === edit.value && matchesHeaderHint(filePath, slot)) valueHits.push(filePath);
           }
         }
         if (valueHits.length === 0) {
@@ -971,6 +989,7 @@ export function applyEdits({ editsPath, edits, rootDir, check = false, keys, sou
         if (edit.original.length >= 4) {
           for (const [filePath, slots] of fileSlots.entries()) {
             for (const slot of slots) {
+              if (!matchesHeaderHint(filePath, slot)) continue;
               const occs = findAllOccurrences(slot.decoded, edit.original);
               if (occs.length === 1) {
                 subHits.push({ filePath, slot, mode: "substring" });
