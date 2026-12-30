@@ -620,11 +620,10 @@ function Label({
                         <b
                             className={idx < step.pills.length - 1 ? "cf-step is-paired" : "cf-step"}
                             data-kind={pill.kind}
-                            {...(editing ? { "data-edit-sync": `${title}::pill:${pill.n}` } : {})}
                             {...pillAnim.attrs}
                             style={pillAnim.style as CSSProperties}
                         >
-                            {pill.n}
+                            {editing ? <span data-edit-sync={`${title}::pill:${pill.n}`}>{pill.n}</span> : pill.n}
                         </b>
                         {"\u2060"}
                     </Fragment>
@@ -632,11 +631,10 @@ function Label({
             })}
             <span
                 className="cf-label-text"
-                {...(editing ? { "data-edit-sync": `${title}::step:${step.id}` } : {})}
                 {...textAnim.attrs}
                 style={textAnim.style as CSSProperties}
             >
-                {step.text}
+                {editing ? <span data-edit-sync={`${title}::step:${step.id}`}>{step.text}</span> : step.text}
             </span>
         </span>
     );
@@ -684,17 +682,16 @@ function Box({
             className={`cf-node ${node.added ? "is-added" : ""} ${className}`.trim()}
             data-role={role}
             data-kind={kind}
-            {...(editing && !node.note ? { "data-edit-sync": `${title}::node:${nodeKey}` } : {})}
             style={style}
         >
-            {editing && node.note ? (
+            {editing ? (
                 <span data-edit-sync={`${title}::node:${nodeKey}`}>{node.label}</span>
             ) : (
                 node.label
             )}
             {node.note && (
-                <small {...(editing ? { "data-edit-sync": `${title}::node-note:${nodeKey}` } : {})}>
-                    {node.note}
+                <small>
+                    {editing ? <span data-edit-sync={`${title}::node-note:${nodeKey}`}>{node.note}</span> : node.note}
                 </small>
             )}
             <Rings rings={rings} role={ringRole} />
@@ -746,10 +743,9 @@ function Across({ flow, schedule }: { flow: Flow; schedule: FlowSchedule }) {
                         <div
                             className="cf-system"
                             data-role={role}
-                            {...(editing ? { "data-edit-sync": `${title}::system:${index}` } : {})}
                             style={{ gridColumn: column(index), gridRow: 1 }}
                         >
-                            {system.name}
+                            {editing ? <span data-edit-sync={`${title}::system:${index}`}>{system.name}</span> : system.name}
                         </div>
                         <Box title={title} schedule={schedule} nodeKey={`app:${index}`} node={system.app} role={role} style={{ gridColumn: column(index), gridRow: 2 }} />
                         {system.cache && checkAnim && (
@@ -899,10 +895,9 @@ function Down({ flow, schedule }: { flow: Flow; schedule: FlowSchedule }) {
                         <div
                             className="cf-system"
                             data-role={role}
-                            {...(editing ? { "data-edit-sync": `${title}::system:${index}` } : {})}
                             style={{ gridColumn: "2 / -1", gridRow: headRow[index] }}
                         >
-                            {system.name}
+                            {editing ? <span data-edit-sync={`${title}::system:${index}`}>{system.name}</span> : system.name}
                         </div>
                         <Box
                             title={title}

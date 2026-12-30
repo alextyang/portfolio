@@ -88,7 +88,8 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
         };
 
         const sync = () => {
-            if (reduced || isEditingBlocked()) {
+            // These modes remove the CSS timeline, so remaining time is no longer valid.
+            if (printMode || reduced || isEditingBlocked()) {
                 stopToRest();
                 return;
             }

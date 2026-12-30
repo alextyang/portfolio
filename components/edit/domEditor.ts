@@ -1616,51 +1616,15 @@ export class DomEditorController {
       registerWrappedRuns(el, `chart:${key}:item:${idx}:${stableHash(el.textContent ?? "")}`, `chart:${key}:legend`);
     });
 
-    document.querySelectorAll<HTMLElement>(".cf-system, .cf-step").forEach((el, idx) => {
-      const text = normalizeSingleLine(el.textContent ?? "");
-      if (!text) return;
-      const key = el.closest(".cf-flow")?.getAttribute("data-ink") ?? "cf";
-      const syncKey = el.getAttribute("data-edit-sync") ?? undefined;
+    // Only text leaves are fields: container styles and animation layers must survive cleanup.
+    document.querySelectorAll<HTMLElement>(".cf-system > span[data-edit-sync], .cf-step > span[data-edit-sync]").forEach((el) => {
+      const syncKey = el.getAttribute("data-edit-sync")!;
       register(el, {
-        baseId: syncKey ? `sync:${stableHash(syncKey)}` : `flow:${key}:${el.className}:${idx}:${stableHash(text)}`,
-        source: `flowFigures:${syncKey ?? key}`,
+        baseId: `sync:${stableHash(syncKey)}`,
+        source: `flowFigures:${syncKey}`,
         syncKey,
         breakMode: "single",
       });
-    });
-
-    document.querySelectorAll<HTMLElement>(".cf-node").forEach((el, idx) => {
-      const key = el.closest(".cf-flow")?.getAttribute("data-ink") ?? "cf";
-      const small = el.querySelector<HTMLElement>("small");
-      if (small) {
-        const labelSpan = el.querySelector<HTMLElement>(":scope > span[data-edit-sync]");
-        if (labelSpan) {
-          const syncKey = labelSpan.getAttribute("data-edit-sync") ?? undefined;
-          register(labelSpan, {
-            baseId: syncKey ? `sync:${stableHash(syncKey)}` : `flow:${key}:node:${idx}:label`,
-            source: `flowFigures:${syncKey ?? key}`,
-            syncKey,
-            breakMode: "soft",
-          });
-        } else {
-          registerWrappedRuns(el, `flow:${key}:node:${idx}:label`, `flowFigures:${key}`, "soft");
-        }
-        const smallSync = small.getAttribute("data-edit-sync") ?? undefined;
-        register(small, {
-          baseId: smallSync ? `sync:${stableHash(smallSync)}` : `flow:${key}:node:${idx}:note`,
-          source: `flowFigures:${smallSync ?? key}`,
-          syncKey: smallSync,
-          breakMode: "soft",
-        });
-      } else {
-        const syncKey = el.getAttribute("data-edit-sync") ?? undefined;
-        register(el, {
-          baseId: syncKey ? `sync:${stableHash(syncKey)}` : `flow:${key}:node:${idx}`,
-          source: `flowFigures:${syncKey ?? key}`,
-          syncKey,
-          breakMode: "soft",
-        });
-      }
     });
 
     document.querySelectorAll<HTMLElement>("[data-edit-sync]").forEach((el, idx) => {
@@ -3317,6 +3281,16 @@ export class DomEditorController {
           event.preventDefault();
           event.stopPropagation();
           return;
+        }
+        // Padding and decorative layers still lead to the box's plain text field.
+        const flowBox = event.target.closest<HTMLElement>(".cf-node, .cf-system, .cf-step, .cf-label-text");
+        if (flowBox && !event.target.closest("[data-edit-field]")) {
+          const textField = flowBox.querySelector<HTMLElement>("[data-edit-field]");
+          if (textField) {
+            event.preventDefault();
+            textField.focus({ preventScroll: true });
+            return;
+          }
         }
         const fieldEl = event.target.closest<HTMLElement>("[data-edit-field]");
         if (!fieldEl) return;

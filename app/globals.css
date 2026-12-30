@@ -2035,6 +2035,13 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on {
   text-align: left;
 }
 
+/* Reply labels break like the original drawings: "If found, / send data", "Load new / response". */
+.cf-across .cf-label.is-below.is-right {
+  max-width: 8.5rem;
+  justify-self: end;
+  text-wrap: wrap;
+}
+
 .cf-step {
   display: inline-block;
   vertical-align: baseline;
