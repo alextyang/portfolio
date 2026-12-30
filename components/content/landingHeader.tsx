@@ -56,11 +56,11 @@ export default function LandingHeader({
                 <h2 data-ink="name">Alexander Yang</h2>
                 <div data-header-intro="" className={"overflow-hidden " + introTransitionClass + " " + (showSubPagePanel ? "max-h-0 opacity-0 -mb-px" : "max-h-56 sm:max-h-32 opacity-100")}>
                     <p>
-                        <span className="block" data-ink="intro-prefix">Hi! I&apos;m a full-stack developer using TypeScript and Next.js to build{" "}</span>
+                        <span className="block" data-ink="intro-prefix">Hi! I&apos;m a full-stack developer using TypeScript, React, and Next.js to build{" "}</span>
                         <WritingText texts={[
-                            "human-first web applications.",
-                            "bespoke tools for organizations and artists.",
-                            "expressive digital experiences.",
+                            "human-centered web applications.",
+                            "bespoke tools for artists and organizations.",
+                            "expressive creative technology experiences.",
                         ]} />
                     </p>
                 </div>
