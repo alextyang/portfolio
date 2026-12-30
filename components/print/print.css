@@ -917,6 +917,9 @@ html[data-print-gl="hardware"] [data-home-page] nav a[data-live-ink][data-ink-re
   text-decoration-color: var(--proof) !important;
   text-decoration-thickness: 1.5px;
 }
+html[data-print-gl="hardware"] [data-home-page] nav a.header-link[data-live-ink][data-ink-ready]::after {
+  background-image: linear-gradient(var(--proof), var(--proof));
+}
 html[data-print-gl="hardware"] [data-live-frame] {
   position: relative;
 }

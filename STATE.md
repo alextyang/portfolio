@@ -234,8 +234,19 @@
   spring and rises 10px, 250 ms apart; a phrase fades out over 450 ms after a 3 s hold
   (`components/media/textFadeIn.tsx`, `.ink-phrases` in `print.css`).
 - **Homepage header links:** `LandingHeader` renders a visible `<nav aria-label="Contact links">` row
-  (`Email`, `GitHub`, `LinkedIn`) directly below the intro using the resting header-link styles; it
-  remains visible when the Resume or Contact panel is open, and `<main>` uses `mt-16 sm:mt-20`.
+  (`Email`, `GitHub`, `LinkedIn`) directly below the intro using the resting header-link styles
+  (`whitespace-nowrap` on the `<p>`); it remains visible when the Resume or Contact panel is open,
+  and `<main>` uses `mt-16 sm:mt-20`. Hovering (under `@media (hover: hover)`) or focusing
+  (`:focus-visible`) each `.header-link` slides in a masked `::after` symbol on the right (copy icon
+  on `Email`, arrow on `GitHub` and `LinkedIn`, rendered via `background-image: linear-gradient(...)`
+  so `PageMirror.pseudo()` skips it and styled with `var(--proof)` once inked in hardware print mode)
+  and opens `14px` of `margin-right` on non-last links (`prefers-reduced-motion: reduce` disables
+  transitions and the check pop). On hover-capable devices without modifier keys or prevented clicks,
+  clicking `Email` copies the address derived from `EMAIL_URL`, shows a 200 ms check pop
+  (`data-copied`) for 1600 ms (falling back to `mailto:` if clipboard write fails), and announces
+  `"Email address copied"` via a `<span role="status" className="sr-only">` inside `<nav>` outside
+  the `<p>` (excluded from live ink via `.sr-only` and from editor fields); click propagation stays
+  intact for visit tracking, and editor builds continue swallowing link clicks in capture phase.
 - **Universal case media plates & dynamic UI:** `NativeMedia`, `PageMirror.resting()`, and
   `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
   arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.

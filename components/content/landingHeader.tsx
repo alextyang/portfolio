@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import WritingText from "../media/textFadeIn";
 
 const RESUME_URL = "/AlexanderYang_Resume.pdf";
 const EMAIL_URL = "mailto:alexanderyang20@gmail.com";
+const EMAIL_ADDRESS = EMAIL_URL.replace(/^mailto:/i, "");
 const GITHUB_URL = "https://github.com/alextyang";
 const LINKEDIN_URL = "https://www.linkedin.com/in/alextyang";
 const CONTACT_LINK_CLASS = "inline-block py-1.5 text-left bg-transparent border-0 font-light opacity-60 hover:opacity-100 hover:underline cursor-pointer underline-offset-4";
@@ -20,6 +21,57 @@ export default function LandingHeader({
     onSubPageChange: (nextSubPage: SubPage | null) => void;
 }) {
     const [transitionsReady, setTransitionsReady] = useState(false);
+    const [emailCopied, setEmailCopied] = useState(false);
+    const copiedTimerRef = useRef<number | null>(null);
+    const mountedRef = useRef(true);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            if (copiedTimerRef.current !== null) {
+                window.clearTimeout(copiedTimerRef.current);
+                copiedTimerRef.current = null;
+            }
+        };
+    }, []);
+
+    const handleEmailClick = (event: MouseEvent<HTMLAnchorElement>) => {
+        if (
+            event.defaultPrevented ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey ||
+            !window.matchMedia?.("(hover: hover)").matches ||
+            !navigator.clipboard?.writeText
+        ) {
+            return;
+        }
+        event.preventDefault();
+        const markCopied = () => {
+            if (!mountedRef.current) return;
+            if (copiedTimerRef.current !== null) {
+                window.clearTimeout(copiedTimerRef.current);
+            }
+            setEmailCopied(true);
+            copiedTimerRef.current = window.setTimeout(() => {
+                copiedTimerRef.current = null;
+                setEmailCopied(false);
+            }, 1600);
+        };
+        let write: Promise<void>;
+        try {
+            write = navigator.clipboard.writeText(EMAIL_ADDRESS);
+        } catch {
+            window.location.href = EMAIL_URL;
+            return;
+        }
+        void write.then(markCopied, () => {
+            if (!mountedRef.current) return;
+            window.location.href = EMAIL_URL;
+        });
+    };
 
     useEffect(() => {
         const frameId = window.requestAnimationFrame(() => {
@@ -87,11 +139,12 @@ export default function LandingHeader({
                 </p>
             </div>
             <nav aria-label="Contact links" className="mt-4.5! grid grid-cols-1 sm:grid-cols-2 mb-1! px-4 md:px-0">
-                <p className="m-0! text-base! font-light!">
-                    <a href={EMAIL_URL} className={`${CONTACT_LINK_CLASS} pr-1.75 ${navTransitionClass}`}>Email</a>
-                    <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} px-1.75 ${navTransitionClass}`}>GitHub</a>
-                    <a href={LINKEDIN_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} pl-1.75 ${navTransitionClass}`}>LinkedIn</a>
+                <p className="m-0! text-base! font-light! whitespace-nowrap">
+                    <a href={EMAIL_URL} data-icon="copy" data-copied={emailCopied ? "" : undefined} onClick={handleEmailClick} className={`${CONTACT_LINK_CLASS} header-link pr-1.75 ${navTransitionClass}`}>Email</a>
+                    <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} header-link px-1.75 ${navTransitionClass}`}>GitHub</a>
+                    <a href={LINKEDIN_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} header-link pl-1.75 ${navTransitionClass}`}>LinkedIn</a>
                 </p>
+                <span role="status" className="sr-only">{emailCopied ? "Email address copied" : ""}</span>
             </nav>
 
             <div data-header-panels="" className={"relative overflow-hidden px-4 md:px-0 " + stackedPanelTransitionClass + " " + ((subPage === 'resume' || subPage === 'contact') ? 'mt-5 max-h-[90rem] sm:max-h-[56rem] opacity-100' : 'mt-0 max-h-0 opacity-0')}>
