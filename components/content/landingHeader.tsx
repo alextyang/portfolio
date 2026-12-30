@@ -1,7 +1,30 @@
 "use client";
 
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import {
+    type FocusEvent,
+    type MouseEvent,
+    type PointerEvent,
+    type TransitionEvent,
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import WritingText from "../media/textFadeIn";
+import {
+    createEmailRevealState,
+    EMAIL_REVEAL_DWELL_MS,
+    type EmailRevealState,
+    enterEmailReveal,
+    expireEmailReveal,
+    isRowAboveViewport,
+    isRowInView,
+    leaveEmailReveal,
+    nextEmailRevealDelayMs,
+    openEmailReveal,
+    returnEmailRevealToView,
+} from "./emailRevealTiming";
 
 const RESUME_URL = "/AlexanderYang_Resume.pdf";
 const EMAIL_URL = "mailto:alexanderyang20@gmail.com";
@@ -9,6 +32,10 @@ const EMAIL_ADDRESS = EMAIL_URL.replace(/^mailto:/i, "");
 const GITHUB_URL = "https://github.com/alextyang";
 const LINKEDIN_URL = "https://www.linkedin.com/in/alextyang";
 const CONTACT_LINK_CLASS = "inline-block py-1.5 text-left bg-transparent border-0 font-light opacity-60 hover:opacity-100 hover:underline cursor-pointer underline-offset-4";
+const EMAIL_REVEAL_SETTLE_MS = 360;
+
+const subscribeHydrated = () => () => {};
+const isHoverPointer = (pointerType: string) => pointerType === "mouse" || pointerType === "pen";
 
 // "about" is the legacy name of video mode: old ?p=about links still open it.
 export type SubPage = "video" | "about" | "resume" | "contact";
@@ -20,10 +47,64 @@ export default function LandingHeader({
     subPage: SubPage | null;
     onSubPageChange: (nextSubPage: SubPage | null) => void;
 }) {
+    const hydrated = useSyncExternalStore(subscribeHydrated, () => true, () => false);
     const [transitionsReady, setTransitionsReady] = useState(false);
     const [emailCopied, setEmailCopied] = useState(false);
+    const [revealState, setRevealState] = useState<EmailRevealState>(createEmailRevealState);
+    const [revealSettled, setRevealSettled] = useState(false);
+    const revealStateRef = useRef<EmailRevealState>(revealState);
+    const emailLinkRef = useRef<HTMLAnchorElement>(null);
+    const emailRowRef = useRef<HTMLDivElement>(null);
+    const emailHoveredRef = useRef(false);
+    const rowHoveredRef = useRef(false);
+    const emailFocusedRef = useRef(false);
+    const rowFocusedRef = useRef(false);
     const copiedTimerRef = useRef<number | null>(null);
+    const dwellTimerRef = useRef<number | null>(null);
+    const closeTimerRef = useRef<number | null>(null);
+    const settleTimerRef = useRef<number | null>(null);
     const mountedRef = useRef(true);
+
+    const clearDwellTimer = useCallback(() => {
+        if (dwellTimerRef.current !== null) {
+            window.clearTimeout(dwellTimerRef.current);
+            dwellTimerRef.current = null;
+        }
+    }, []);
+
+    const clearSettleTimer = useCallback(() => {
+        if (settleTimerRef.current !== null) {
+            window.clearTimeout(settleTimerRef.current);
+            settleTimerRef.current = null;
+        }
+    }, []);
+
+    const commitRevealState = useCallback((next: EmailRevealState) => {
+        const prev = revealStateRef.current;
+        if (next === prev) return;
+        revealStateRef.current = next;
+        setRevealState(next);
+        if (!prev.open && next.open) {
+            clearSettleTimer();
+            if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+                setRevealSettled(true);
+            } else {
+                setRevealSettled(false);
+                settleTimerRef.current = window.setTimeout(() => {
+                    settleTimerRef.current = null;
+                    if (mountedRef.current && revealStateRef.current.open) {
+                        setRevealSettled(true);
+                    }
+                }, EMAIL_REVEAL_SETTLE_MS);
+            }
+        } else if (prev.open && !next.open) {
+            clearSettleTimer();
+            setRevealSettled(false);
+        }
+    }, [clearSettleTimer]);
+
+    const isRevealEngaged = () =>
+        emailHoveredRef.current || rowHoveredRef.current || emailFocusedRef.current || rowFocusedRef.current;
 
     useEffect(() => {
         mountedRef.current = true;
@@ -33,8 +114,188 @@ export default function LandingHeader({
                 window.clearTimeout(copiedTimerRef.current);
                 copiedTimerRef.current = null;
             }
+            if (dwellTimerRef.current !== null) {
+                window.clearTimeout(dwellTimerRef.current);
+                dwellTimerRef.current = null;
+            }
+            if (closeTimerRef.current !== null) {
+                window.clearTimeout(closeTimerRef.current);
+                closeTimerRef.current = null;
+            }
+            if (settleTimerRef.current !== null) {
+                window.clearTimeout(settleTimerRef.current);
+                settleTimerRef.current = null;
+            }
         };
     }, []);
+
+    useEffect(() => {
+        if (closeTimerRef.current !== null) {
+            window.clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+        }
+        const delay = nextEmailRevealDelayMs(revealState, Date.now());
+        if (delay === null) return;
+        closeTimerRef.current = window.setTimeout(() => {
+            closeTimerRef.current = null;
+            if (!mountedRef.current) return;
+            const rect = emailRowRef.current?.getBoundingClientRect();
+            const aboveViewport = rect ? isRowAboveViewport(rect) : false;
+            commitRevealState(expireEmailReveal(revealStateRef.current, Date.now(), aboveViewport));
+        }, delay);
+        return () => {
+            if (closeTimerRef.current !== null) {
+                window.clearTimeout(closeTimerRef.current);
+                closeTimerRef.current = null;
+            }
+        };
+    }, [revealState, commitRevealState]);
+
+    useEffect(() => {
+        if (!revealState.open || !revealState.waitingForView) return;
+        const row = emailRowRef.current;
+        if (!row) return;
+        let resolved = false;
+        const checkVisible = (rect?: DOMRectReadOnly) => {
+            if (resolved || !mountedRef.current) return;
+            const currentRect = rect ?? row.getBoundingClientRect();
+            if (!isRowInView(currentRect, window.innerHeight)) return;
+            resolved = true;
+            commitRevealState(returnEmailRevealToView(revealStateRef.current, Date.now()));
+        };
+        if (typeof IntersectionObserver !== "undefined") {
+            const observer = new IntersectionObserver(
+                (entries) => {
+                    for (const entry of entries) {
+                        if (entry.isIntersecting) checkVisible(entry.boundingClientRect);
+                    }
+                },
+                { threshold: [0, 1] },
+            );
+            observer.observe(row);
+            return () => observer.disconnect();
+        }
+        const onScroll = () => checkVisible();
+        window.addEventListener("scroll", onScroll, { passive: true });
+        window.addEventListener("resize", onScroll);
+        return () => {
+            window.removeEventListener("scroll", onScroll);
+            window.removeEventListener("resize", onScroll);
+        };
+    }, [revealState.open, revealState.waitingForView, commitRevealState]);
+
+    const handleEmailPointerEnter = (event: PointerEvent<HTMLAnchorElement>) => {
+        if (!isHoverPointer(event.pointerType)) return;
+        emailHoveredRef.current = true;
+        if (revealStateRef.current.open) {
+            clearDwellTimer();
+            commitRevealState(enterEmailReveal(revealStateRef.current));
+            return;
+        }
+        clearDwellTimer();
+        dwellTimerRef.current = window.setTimeout(() => {
+            dwellTimerRef.current = null;
+            if (!mountedRef.current || !emailHoveredRef.current) return;
+            commitRevealState(openEmailReveal(revealStateRef.current));
+        }, EMAIL_REVEAL_DWELL_MS);
+    };
+
+    const handleEmailPointerLeave = (event: PointerEvent<HTMLAnchorElement>) => {
+        if (!isHoverPointer(event.pointerType)) return;
+        emailHoveredRef.current = false;
+        clearDwellTimer();
+        if (
+            revealStateRef.current.open &&
+            event.relatedTarget instanceof Node &&
+            emailRowRef.current?.contains(event.relatedTarget)
+        ) {
+            rowHoveredRef.current = true;
+            return;
+        }
+        if (revealStateRef.current.open && !isRevealEngaged()) {
+            commitRevealState(leaveEmailReveal(revealStateRef.current, Date.now()));
+        }
+    };
+
+    const handleRowPointerEnter = (event: PointerEvent<HTMLDivElement>) => {
+        if (!isHoverPointer(event.pointerType) || !revealStateRef.current.open) return;
+        rowHoveredRef.current = true;
+        commitRevealState(enterEmailReveal(revealStateRef.current));
+    };
+
+    const handleRowPointerLeave = (event: PointerEvent<HTMLDivElement>) => {
+        if (!isHoverPointer(event.pointerType)) return;
+        rowHoveredRef.current = false;
+        if (
+            revealStateRef.current.open &&
+            event.relatedTarget instanceof Node &&
+            emailLinkRef.current?.contains(event.relatedTarget)
+        ) {
+            emailHoveredRef.current = true;
+            return;
+        }
+        if (revealStateRef.current.open && !isRevealEngaged()) {
+            commitRevealState(leaveEmailReveal(revealStateRef.current, Date.now()));
+        }
+    };
+
+    const handleEmailFocus = (event: FocusEvent<HTMLAnchorElement>) => {
+        if (!event.currentTarget.matches(":focus-visible")) return;
+        emailFocusedRef.current = true;
+        clearDwellTimer();
+        commitRevealState(
+            revealStateRef.current.open
+                ? enterEmailReveal(revealStateRef.current)
+                : openEmailReveal(revealStateRef.current),
+        );
+    };
+
+    const handleEmailBlur = (event: FocusEvent<HTMLAnchorElement>) => {
+        if (!emailFocusedRef.current) return;
+        emailFocusedRef.current = false;
+        if (
+            revealStateRef.current.open &&
+            event.relatedTarget instanceof Node &&
+            emailRowRef.current?.contains(event.relatedTarget)
+        ) {
+            rowFocusedRef.current = true;
+            return;
+        }
+        if (revealStateRef.current.open && !isRevealEngaged()) {
+            commitRevealState(leaveEmailReveal(revealStateRef.current, Date.now()));
+        }
+    };
+
+    const handleRowLinkFocus = () => {
+        if (!revealStateRef.current.open) return;
+        rowFocusedRef.current = true;
+        commitRevealState(enterEmailReveal(revealStateRef.current));
+    };
+
+    const handleRowLinkBlur = (event: FocusEvent<HTMLAnchorElement>) => {
+        if (!rowFocusedRef.current) return;
+        rowFocusedRef.current = false;
+        if (
+            revealStateRef.current.open &&
+            event.relatedTarget instanceof Node &&
+            emailLinkRef.current?.contains(event.relatedTarget) &&
+            emailLinkRef.current.matches(":focus-visible")
+        ) {
+            emailFocusedRef.current = true;
+            return;
+        }
+        if (revealStateRef.current.open && !isRevealEngaged()) {
+            commitRevealState(leaveEmailReveal(revealStateRef.current, Date.now()));
+        }
+    };
+
+    const handleRowTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
+        if (event.target !== emailRowRef.current || event.propertyName !== "grid-template-rows") return;
+        if (revealStateRef.current.open) {
+            clearSettleTimer();
+            setRevealSettled(true);
+        }
+    };
 
     const handleEmailClick = (event: MouseEvent<HTMLAnchorElement>) => {
         if (
@@ -138,12 +399,52 @@ export default function LandingHeader({
                     }
                 </p>
             </div>
-            <nav aria-label="Contact links" className="mt-4.5! grid grid-cols-1 sm:grid-cols-2 mb-1! px-4 md:px-0">
+            <nav aria-label="Contact links" className="mt-4.5! mb-1! px-4 md:px-0">
                 <p className="m-0! text-base! font-light! whitespace-nowrap">
-                    <a href={EMAIL_URL} data-icon="copy" data-copied={emailCopied ? "" : undefined} onClick={handleEmailClick} className={`${CONTACT_LINK_CLASS} header-link pr-1.75 ${navTransitionClass}`}>Email</a>
+                    <a
+                        ref={emailLinkRef}
+                        href={EMAIL_URL}
+                        data-icon="copy"
+                        data-copied={emailCopied ? "" : undefined}
+                        onClick={handleEmailClick}
+                        onPointerEnter={handleEmailPointerEnter}
+                        onPointerLeave={handleEmailPointerLeave}
+                        onFocus={handleEmailFocus}
+                        onBlur={handleEmailBlur}
+                        className={`${CONTACT_LINK_CLASS} header-link pr-1.75 ${navTransitionClass}`}
+                    >
+                        Email
+                    </a>
                     <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} header-link px-1.75 ${navTransitionClass}`}>GitHub</a>
                     <a href={LINKEDIN_URL} target="_blank" rel="noreferrer" className={`${CONTACT_LINK_CLASS} header-link pl-1.75 ${navTransitionClass}`}>LinkedIn</a>
                 </p>
+                <div
+                    ref={emailRowRef}
+                    className={`email-reveal-panel${revealState.open ? " is-open" : ""}${revealSettled ? " is-settled" : ""}`}
+                    aria-hidden={!revealState.open}
+                    inert={!revealState.open}
+                    onPointerEnter={handleRowPointerEnter}
+                    onPointerLeave={handleRowPointerLeave}
+                    onTransitionEnd={handleRowTransitionEnd}
+                    {...(process.env.NEXT_PUBLIC_EDIT === "1" ? { "data-edit-ignore": "" } : {})}
+                >
+                    <div className="email-reveal-inner">
+                        {hydrated ? (
+                            <p className="email-reveal-content m-0! text-base! font-light! whitespace-nowrap">
+                                <a
+                                    href={EMAIL_URL}
+                                    tabIndex={revealState.open ? undefined : -1}
+                                    data-live-ink-preprint=""
+                                    onFocus={handleRowLinkFocus}
+                                    onBlur={handleRowLinkBlur}
+                                    className={`${CONTACT_LINK_CLASS} header-link ${navTransitionClass}`}
+                                >
+                                    {EMAIL_ADDRESS}
+                                </a>
+                            </p>
+                        ) : null}
+                    </div>
+                </div>
                 <span role="status" className="sr-only">{emailCopied ? "Email address copied" : ""}</span>
             </nav>
 

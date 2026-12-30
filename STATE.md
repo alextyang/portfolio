@@ -247,6 +247,15 @@
   `"Email address copied"` via a `<span role="status" className="sr-only">` inside `<nav>` outside
   the `<p>` (excluded from live ink via `.sr-only` and from editor fields); click propagation stays
   intact for visit tracking, and editor builds continue swallowing link clicks in capture phase.
+  Hovering `Email` with a mouse or pen (90 ms dwell) or focusing it via keyboard (`:focus-visible`)
+  expands a client-hydrated `.email-reveal-panel` row directly beneath the links (`grid-template-rows:
+  0fr → 1fr`, 320 ms open / 260 ms close, zero space and `inert`/`aria-hidden` when closed) showing
+  the `mailto:` address in `.header-link` style with its sliding arrow. Pure timing helpers live in
+  `components/content/emailRevealTiming.ts` (30 s after first leave, 15 s on later leaves without
+  shortening existing grants, deferred while above the viewport until back in view plus 15 s). In
+  hardware print mode, `autoTagLiveInk` pre-prints the `[data-live-ink-preprint]` link at rest with
+  `transform: none` before reveal so it never flashes unprinted text or bakes mid-motion; edit builds
+  mark the row `data-edit-ignore` to skip field discovery while swallowing link clicks in capture phase.
 - **Universal case media plates & dynamic UI:** `NativeMedia`, `PageMirror.resting()`, and
   `NativePlates` resolve pre-rendered `.riso-W.png` / `case-print-*.mp4` plates across all DPRs and
   arbitrary viewport widths via nearest-covering width lookup with aspect-ratio validation.

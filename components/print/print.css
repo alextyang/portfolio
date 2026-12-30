@@ -920,6 +920,14 @@ html[data-print-gl="hardware"] [data-home-page] nav a[data-live-ink][data-ink-re
 html[data-print-gl="hardware"] [data-home-page] nav a.header-link[data-live-ink][data-ink-ready]::after {
   background-image: linear-gradient(var(--proof), var(--proof));
 }
+/* Keep the revealed header email stationary and hidden in hardware print mode
+   until its live-ink print is ready, so it never bakes mid-motion or flashes
+   unprinted text before swapping in. */
+html[data-print-gl="hardware"] .email-reveal-content:not(:has([data-ink-ready="live"])) {
+  opacity: 0;
+  transform: none;
+  transition: none;
+}
 html[data-print-gl="hardware"] [data-live-frame] {
   position: relative;
 }

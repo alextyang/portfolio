@@ -61,7 +61,7 @@ export default function GlassBackground({
             isTopFillModeRef.current = fillsViewportWidth;
             const containerTop = container.getBoundingClientRect().top + window.scrollY;
             const backgroundTop = fillsViewportWidth ? 0 : containerTop - topOffsetPx;
-            const pageBottom = document.documentElement.scrollHeight;
+            const pageBottom = Math.max(document.body.offsetHeight, window.innerHeight);
 
             backgroundRef.current.style.top = fillsViewportWidth ? `${-containerTop}px` : `-${topOffsetPx}px`;
             backgroundRef.current.style.height = `${Math.max(pageBottom - backgroundTop, 0)}px`;

@@ -901,7 +901,7 @@ export class DomEditorController {
       if (this.applying) return;
       let shouldRescan = false;
       for (const m of mutations) {
-        if (m.target instanceof Element && m.target.closest("[data-edit-ui]")) continue;
+        if (m.target instanceof Element && m.target.closest("[data-edit-ui], [data-edit-ignore]")) continue;
         if (m.type === "childList" && m.target instanceof HTMLElement && this.docContainers.has(m.target)) {
           this.ensureIslandsIntact(m.target);
           continue;
@@ -913,7 +913,7 @@ export class DomEditorController {
           for (const added of Array.from(m.addedNodes)) {
             if (
               !(added instanceof Element) ||
-              added.closest("[data-edit-ui]") ||
+              added.closest("[data-edit-ui], [data-edit-ignore]") ||
               added.hasAttribute("data-edit-inline-wrap") ||
               added.hasAttribute("data-edit-block-host") ||
               added.hasAttribute("data-edit-field-owner")
@@ -1493,7 +1493,7 @@ export class DomEditorController {
     });
 
     document.querySelectorAll<HTMLElement>("[data-edit-subpage] :is(p, li, a)").forEach((el) => {
-      if (el.closest(".hidden, [data-slot='writing-text']")) return;
+      if (el.closest(".hidden, [data-slot='writing-text'], [data-edit-ignore]")) return;
       if (el.querySelector("span[data-ink='intro-prefix'], [data-slot='writing-text']")) return;
       if (isLinkOnlyParagraph(el)) return;
       const isLink = el.tagName === "A";
@@ -3284,6 +3284,12 @@ export class DomEditorController {
       "click",
       (event: MouseEvent) => {
         if (!(event.target instanceof Element)) return;
+        if (event.target.closest("[data-edit-ignore] a[href]")) {
+          if (event.metaKey || event.ctrlKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         const fieldEl = event.target.closest<HTMLElement>("[data-edit-field]");
         if (!fieldEl) return;
 

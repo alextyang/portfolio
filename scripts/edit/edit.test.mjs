@@ -947,11 +947,16 @@ test("rescan skips Return-added <p>/<li> elements that already carry data-edit-f
     hasAttribute: (name) => name === "data-edit-field-owner",
     closest: () => null,
   };
+  const ignoredLink = {
+    hasAttribute: () => false,
+    closest: (sel) => (sel.includes("[data-edit-ignore]") ? {} : null),
+  };
   const freshParagraph = {
     hasAttribute: () => false,
     closest: () => null,
   };
   assert.equal(shouldSkipFieldRegistration(addedParagraph, false), true);
+  assert.equal(shouldSkipFieldRegistration(ignoredLink, false), true);
   assert.equal(shouldSkipFieldRegistration(freshParagraph, false), false);
   assert.equal(shouldSkipFieldRegistration(freshParagraph, true), true);
 });

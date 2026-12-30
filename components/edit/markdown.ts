@@ -523,7 +523,7 @@ export function shouldSkipFieldRegistration(
 ): boolean {
   if (!el || alreadyRegistered) return true;
   if (el.hasAttribute("data-edit-field-owner")) return true;
-  if (el.closest("[data-edit-ui]")) return true;
+  if (el.closest("[data-edit-ui], [data-edit-ignore]")) return true;
   if (el.closest(".rf-flip-card, .rf-flip-colon, .case-video-time, .case-video-controls")) return true;
   return false;
 }

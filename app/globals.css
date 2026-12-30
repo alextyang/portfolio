@@ -3332,6 +3332,57 @@ html[data-print] .case-disclosure-toggle {
   }
 }
 
+/* Hover/focus email address reveal row directly under the header links.
+   Takes zero vertical space at rest and reverses smoothly mid-transition. */
+.email-reveal-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  pointer-events: none;
+  transition: grid-template-rows 260ms cubic-bezier(.2, .7, .2, 1);
+}
+
+.email-reveal-panel.is-open {
+  grid-template-rows: 1fr;
+  pointer-events: auto;
+  transition: grid-template-rows 320ms cubic-bezier(.2, .7, .2, 1);
+}
+
+.email-reveal-inner {
+  overflow: hidden;
+  min-height: 0;
+  margin-left: -6px;
+  padding-left: 6px;
+  margin-right: -20px;
+  padding-right: 20px;
+}
+
+.email-reveal-panel.is-open.is-settled .email-reveal-inner {
+  overflow: visible;
+}
+
+.email-reveal-content {
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 200ms ease, transform 260ms cubic-bezier(.2, .7, .2, 1);
+}
+
+.email-reveal-panel.is-open .email-reveal-content {
+  opacity: 1;
+  transform: none;
+  transition: opacity 280ms ease 40ms, transform 320ms cubic-bezier(.2, .7, .2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .email-reveal-panel,
+  .email-reveal-content {
+    transition: none;
+  }
+
+  .email-reveal-content {
+    transform: none;
+  }
+}
+
 /* Replay-only native paint. data-print remains for identical line breaks and
    geometry; live GL/atom readiness is removed from the serialized DOM. */
 html[data-replay] [data-print-poster] img,

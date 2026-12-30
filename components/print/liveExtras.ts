@@ -1707,5 +1707,19 @@ export function autoTagLiveInk(host: HTMLElement) {
         el.dataset.liveInk = "1";
         tagged.push(el);
     }
+    // Pre-print opt-in elements (e.g. collapsed header email reveal) at rest while
+    // hidden behind an ancestor opacity/clip wrapper so they print once at their
+    // exact final layout position with zero plain-text flash on reveal.
+    for (const el of document.querySelectorAll<HTMLElement>("[data-live-ink-preprint]")) {
+        if (checked.has(el) || host.contains(el)) continue;
+        checked.add(el);
+        if (el.closest(SKIP_ROOT) || el.closest(AUTO_INK_SKIP)) continue;
+        const style = isVisible.styleOf(el);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) <= 0.01) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0.5 || r.height <= 0.5) continue;
+        el.dataset.liveInk = "1";
+        tagged.push(el);
+    }
     return tagged;
 }
