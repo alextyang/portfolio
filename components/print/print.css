@@ -920,6 +920,9 @@ html[data-print-gl="hardware"] [data-home-page] nav a[data-live-ink][data-ink-re
 html[data-print-gl="hardware"] [data-home-page] nav a.header-link[data-live-ink][data-ink-ready]::after {
   background-image: linear-gradient(var(--proof), var(--proof));
 }
+html[data-print]:not([data-bake-ink]) [data-home-page] .external-poster-title::after {
+  background-image: linear-gradient(var(--proof), var(--proof));
+}
 /* Keep the revealed header email stationary and hidden in hardware print mode
    until its live-ink print is ready, so it never bakes mid-motion or flashes
    unprinted text before swapping in. */

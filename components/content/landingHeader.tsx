@@ -50,6 +50,7 @@ export default function LandingHeader({
     const hydrated = useSyncExternalStore(subscribeHydrated, () => true, () => false);
     const [transitionsReady, setTransitionsReady] = useState(false);
     const [emailCopied, setEmailCopied] = useState(false);
+    const [emailCheckIcon, setEmailCheckIcon] = useState(false);
     const [revealState, setRevealState] = useState<EmailRevealState>(createEmailRevealState);
     const [revealSettled, setRevealSettled] = useState(false);
     const revealStateRef = useRef<EmailRevealState>(revealState);
@@ -60,6 +61,7 @@ export default function LandingHeader({
     const emailFocusedRef = useRef(false);
     const rowFocusedRef = useRef(false);
     const copiedTimerRef = useRef<number | null>(null);
+    const checkIconTimerRef = useRef<number | null>(null);
     const dwellTimerRef = useRef<number | null>(null);
     const closeTimerRef = useRef<number | null>(null);
     const settleTimerRef = useRef<number | null>(null);
@@ -113,6 +115,10 @@ export default function LandingHeader({
             if (copiedTimerRef.current !== null) {
                 window.clearTimeout(copiedTimerRef.current);
                 copiedTimerRef.current = null;
+            }
+            if (checkIconTimerRef.current !== null) {
+                window.clearTimeout(checkIconTimerRef.current);
+                checkIconTimerRef.current = null;
             }
             if (dwellTimerRef.current !== null) {
                 window.clearTimeout(dwellTimerRef.current);
@@ -315,10 +321,29 @@ export default function LandingHeader({
             if (copiedTimerRef.current !== null) {
                 window.clearTimeout(copiedTimerRef.current);
             }
+            if (checkIconTimerRef.current !== null) {
+                window.clearTimeout(checkIconTimerRef.current);
+                checkIconTimerRef.current = null;
+            }
             setEmailCopied(true);
+            setEmailCheckIcon(true);
             copiedTimerRef.current = window.setTimeout(() => {
                 copiedTimerRef.current = null;
                 setEmailCopied(false);
+                // Keep the check mark mask until the 90 ms fade-out finishes
+                // when pointer and focus have already left, so it never flips
+                // back to the copy symbol while still visible.
+                const stillActive =
+                    emailHoveredRef.current ||
+                    Boolean(emailLinkRef.current?.matches(":focus-visible"));
+                if (stillActive) {
+                    setEmailCheckIcon(false);
+                } else {
+                    checkIconTimerRef.current = window.setTimeout(() => {
+                        checkIconTimerRef.current = null;
+                        if (mountedRef.current) setEmailCheckIcon(false);
+                    }, 110);
+                }
             }, 1600);
         };
         let write: Promise<void>;
@@ -406,6 +431,7 @@ export default function LandingHeader({
                         href={EMAIL_URL}
                         data-icon="copy"
                         data-copied={emailCopied ? "" : undefined}
+                        data-copied-icon={emailCheckIcon ? "" : undefined}
                         onClick={handleEmailClick}
                         onPointerEnter={handleEmailPointerEnter}
                         onPointerLeave={handleEmailPointerLeave}

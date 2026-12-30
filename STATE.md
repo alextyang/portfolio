@@ -237,16 +237,26 @@
   (`Email`, `GitHub`, `LinkedIn`) directly below the intro using the resting header-link styles
   (`whitespace-nowrap` on the `<p>`); it remains visible when the Resume or Contact panel is open,
   and `<main>` uses `mt-16 sm:mt-20`. Hovering (under `@media (hover: hover)`) or focusing
-  (`:focus-visible`) each `.header-link` slides in a masked `::after` symbol on the right (copy icon
-  on `Email`, arrow on `GitHub` and `LinkedIn`, rendered via `background-image: linear-gradient(...)`
-  so `PageMirror.pseudo()` skips it and styled with `var(--proof)` once inked in hardware print mode)
-  and opens `14px` of `margin-right` on non-last links (`prefers-reduced-motion: reduce` disables
-  transitions and the check pop). On hover-capable devices without modifier keys or prevented clicks,
-  clicking `Email` copies the address derived from `EMAIL_URL`, shows a 200 ms check pop
-  (`data-copied`) for 1600 ms (falling back to `mailto:` if clipboard write fails), and announces
-  `"Email address copied"` via a `<span role="status" className="sr-only">` inside `<nav>` outside
-  the `<p>` (excluded from live ink via `.sr-only` and from editor fields); click propagation stays
-  intact for visit tracking, and editor builds continue swallowing link clicks in capture phase.
+  (`:focus-visible`) each `.header-link` opens `16px` of `margin-right` on non-last links first
+  (140 ms) and 70 ms later reveals a masked `::after` symbol on the right (copy icon on `Email` from
+  `translateX(-3px)`, shared `:root` `data:` SVG `--ne-arrow` up-right arrow at stroke 1.4 on
+  `GitHub`, `LinkedIn`, and the revealed email address from `translate(-3px, 3px)`, rendered via
+  `background-image: linear-gradient(...)` so `PageMirror.pseudo()` skips it and styled with
+  `var(--proof)` once inked in hardware print mode). On leave, the symbol fades out in place (90 ms)
+  before the gap closes (75 ms delay, 180 ms) and restores its start offset out of sight
+  (`prefers-reduced-motion: reduce` disables transitions and the check pop). On hover-capable devices
+  without modifier keys or prevented clicks, clicking `Email` copies the address derived from
+  `EMAIL_URL`, shows a 200 ms check pop (`data-copied` + `data-copied-icon`) for 1600 ms (holding
+  `data-copied-icon` 110 ms past clear if pointer and focus already left so the check mark fades out
+  without flipping back to the copy icon, falling back to `mailto:` if clipboard write fails), and
+  announces `"Email address copied"` via a `<span role="status" className="sr-only">` inside `<nav>`
+  outside the `<p>` (excluded from live ink via `.sr-only` and from editor fields); click propagation
+  stays intact for visit tracking, and editor builds continue swallowing link clicks in capture
+  phase. External homepage poster titles (`GenreProjectPoster` and the three `ExperimentsSection`
+  posters, class `.external-poster-title`, not `CasePoster`) share the same `:root` `data:` SVG arrow
+  masks (`--ne-arrow` at stroke 1.4 in plain, `--ne-arrow-bold` at stroke 1.7 and `var(--proof)` in
+  print) via an unpositioned `::after` (`14×14`, `margin: 5px 0 0 5px`) with matching enter/leave
+  timing so layout, wrapping, and editable field text/IDs stay unchanged.
   Hovering `Email` with a mouse or pen (90 ms dwell) or focusing it via keyboard (`:focus-visible`)
   expands a client-hydrated `.email-reveal-panel` row directly beneath the links (`grid-template-rows:
   0fr → 1fr`, 320 ms open / 260 ms close, zero space and `inert`/`aria-hidden` when closed) showing

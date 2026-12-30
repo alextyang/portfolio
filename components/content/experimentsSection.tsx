@@ -333,7 +333,7 @@ function ExperimentPoster({ item, nearViewport }: { item: ExperimentItem; nearVi
                 )}
             </div>
             <div data-ink={`${item.id}-caption`} className="relative z-[2]">
-                <h3 className="mt-0! [html[data-print]_&]:mt-8!">{item.title}</h3>
+                <h3 className="external-poster-title mt-0! [html[data-print]_&]:mt-8!">{item.title}</h3>
                 <p className="opacity-60 sans small mt-1! mb-1!">{item.subtitle}</p>
             </div>
         </a>
