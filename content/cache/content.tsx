@@ -70,7 +70,5 @@ The cache went on to power a number of new features that wouldn't have been feas
 
 FIGURE (Videos of aggregated schedules on one page | The cache later supported a unified schedule and other Airtable-backed content spanning Center Centre's courses, programs, and events.)
 
-# What I'd repeat
 
-Not this exact cache—the sequence. The first proxy took an hour to test and solved most of the latency. Running it exposed the remaining client-side wait, and it produced the request inventory that made the snapshot possible. Learning the existing system closely beat replacing it.
 `;
