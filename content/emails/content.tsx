@@ -1,30 +1,18 @@
-export default `In 2025, I was one of the developers responsible for Center Centre's emails.
+export default `In 2025, I was one of the developers responsible for Center Centre's emails. As our primary form of communication, we needed **15–25** unique course, event, and marketing messages per week, roughly 5 million sends a month.
 
-As the primary form of communication, the organization needed **15–25** unique course, event, and marketing messages per week, roughly **5 million** sends a month.
+When I arrived, each email took 1-2 hours of active work: drafting the content, constructing the design, and setting up the delivery. Each step using a different combination of platforms, with input/transfers done by hand.
 
-
-
-When I arrived, each took 1-2 hours of active work: drafting the content, constructing the design, and setting up the delivery. Each step using a different combination of platforms, with input/transfers done by hand.
-
-
-
-Transferring all that content manually between platforms came with unavoidable occasional mistakes. Most small, but some critical, like an incorrect send date or a missing zoom link. 
-
-Developers felt like they were treading water. The turnover was close to unsustainable, and it forced us to defer other priorities.
+Developers felt like they were treading water. The turnover was close to unsustainable, and it forced us to defer other priorities. Transferring all that content manually between platforms also came with unavoidable occasional mistakes. Most were small but some were critical, like an incorrect send date or a missing zoom link.
 
 <!-- Notion calendar figure disabled for now -->
 
-Everyone trusted this process, though. QA reviews on each step kept most mistakes from production. Each platform had a mature library of content and the organization was well-integrated into many of their features.
+Everyone trusted this process, though. QA reviews on each step kept most mistakes from production. Each platform had a mature library of content and the organization was well-integrated into many of their features. Talking with the team and leadership, everyone was behind emails schedule-able "at the push of a button," as long as the workflow could be inspected and learned by everyone.
 
-
-
-Talking with the team and leadership, everyone was behind emails schedulable "at the push of a button," as long as the workflow could be inspected and learned by everyone.
-
-For those reasons, I set out to create a drop-in application that could take over the hands-on aspects of the work. By the end, it had become the most robust and most impactful piece of software I had created.
+I set out to create a drop-in application that could take over the hands-on aspects of the work. By the end, it had become the most robust and most impactful piece of software I had created.
 
 FIGURE (Video of template population)
 
-# The Scenic Route
+# The Scenic, Brittle Route
 
 
 
@@ -50,7 +38,7 @@ FIGURE (Image of Stripo editor | Copy moved from the approved Google Doc into St
 
 ## Import & configure - 25-35 minutes + QA
 
-Finally, the developer exported the design and re-entered its audience, timing, and sender details in ActiveCampaign or Postmark. A small mistake here could trigger an immediate send, so two more people reviewed every test.
+The developer exported the design and re-entered its audience, timing, and sender details in ActiveCampaign or Postmark. A small mistake here could trigger an immediate send, so two more people reviewed every test.
 
 FIGURE (Image of ActiveCampaign automations | Delivery settings were entered manually in ActiveCampaign. The interface was slow, and a wrong date or audience could have immediate consequences.)
 
@@ -104,7 +92,7 @@ FIGURE (Variable fill demonstration | The app showed the resolved data and rende
 
 
 
-# Stage 3: Machine does the publishing (mostly)
+# Stage 3: Machine helps publish
 
 I built a modular system for publishing automation and semi-automated steps. Where an API, internal API, or webhook was available, it progressed the email through the existing stages automatically.
 
@@ -120,19 +108,19 @@ FIGURE (Video of automation assistant | For the parts of ActiveCampaign that cou
 
 <!-- /carousel -->
 
-# Results
+# Impact of the Email Tool
 
-## 75% less active work
+## 75% less hands-on work per email
 
 FIGURE (Active work per email | Hands-on production per email fell from 1 hour 40 minutes to 25 minutes; with review, turnaround fell from roughly three hours to about one.)
 
-## About 20 hours a week returned
+## About 20 personnel-hours a week, returned
 
 FIGURE (Hours saved counter | Developer time returned since April 2025, counting live: 75 minutes saved on each of about 16 emails a week, roughly 20 hours a week.)
 
-## 77 min to 18 min for urgent builds
+## Need an urgent email sent? Turnaround went from an average of 77 min to 18 min
 
-Urgent requests showed it most clearly—their turnaround wasn't hidden inside a batch. Emails that took hours came back in a fraction of the time, and the team spent the difference revising the message instead of moving it between tools.
+Urgent requests showed the direct customer-facing impact most clearly on a chart, because urgent work wasn't subject to fluctuating competing priorities. Emails that used to take hours came back in a fraction of the time, kicking off marketing campaigns, important messages, and promotions much more responsively.
 
 FIGURE (Chart of one-off email speed | Each stem is one urgent email, timed from content hand-off: solid while it was being built, then a line up to when it passed QA and went out. Compiled from QA tickets and Slack history.)
 
@@ -140,13 +128,13 @@ FIGURE (Chart of one-off email speed | Each stem is one urgent email, timed from
 
 By the team's QA records, serious issues caught before send fell from 2–5 a day to 1–2 a week. Volume and mix affect that count too, so I'll call it a strong signal rather than proof. What clearly changed: missing data and invalid values now threw visible warnings instead of hiding inside copied text.
 
-FIGURE (QA issues tally | A typical week of serious issues caught in QA, within the ranges in the team's records.)
+FIGURE (QA issues tally | An averaged week of serious issues caught in QA, aggregated from QA ticket thread history in Slack.)
 
 ## 56% fewer serious issues per 100 emails
 
 FIGURE (Chart of email error rate | Flagged issues per 100 emails reviewed, from all 1.4k QA tickets of 2025. Pre-approved templates arrived in May; June was the first month made entirely with them. No-impact nits changed nothing a reader would notice, like 8 PM versus 8pm.)
 
-## 3 product launches, 5 site redesigns, and more
+## With the extra time: 3 product launches, 5 site redesigns
 
 The app didn't cause these launches, but it changed who had time for them. Once email production stopped filling the assigned developer's week, that time went to new work:
 
@@ -158,9 +146,9 @@ FIGURE (Freed time ledger)
 
 I understood why nobody had built it already. The custom placeholders and integrations were half the problem, and the other half was changing a process people trusted without taking away the places where they wrote, designed, and checked the work.
 
-Google Docs stayed the home for copy, Stripo for design, ActiveCampaign for delivery, Slack for review. The manual workflow stayed too, as a prerequisite to learning the assisted workflow.
+Part of the accomplishment was: Google Docs stayed the home for copy, Stripo for design, ActiveCampaign for delivery, Slack for review. And, the manual workflow stayed too, and it was able to be both a fallback prerequisite and a shared operational foundation to the assisted workflow.
 
-Two later developers learned that manual process first, moved to the app, and then maintained and took complete ownership over it, its templates, and configuration. That handoff is the result I care most about.
+Two later developers learned that manual process first, moved to the app, and then maintained and took complete ownership over it, its templates, and configuration, and that successful handoff is the most important result.
 
 FIGURE (Gallery of email tool)
 `;

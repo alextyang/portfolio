@@ -213,7 +213,7 @@ export function GenreProjectPoster() {
             <div data-ink="genre-caption" className="relative z-[2]">
                 <h3 className="external-poster-title mt-0! [html[data-print]_&]:mt-8!">The Genre Project</h3>
                 <p className="opacity-60 sans small mt-1! mb-1!">
-                    An interactive map of music styles, subgenres, scenes, traditions, and practices from across the world. Currently tracking 2,075 genres from 574 regions and cultures.
+                    An interactive map of music styles, subgenres, scenes, traditions, and practices from across the world. Currently tracking 2,075 genres from 574 regions and cultures. An independent project.
                 </p>
             </div>
         </a>

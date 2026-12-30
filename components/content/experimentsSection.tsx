@@ -364,7 +364,7 @@ export function ExperimentsSection() {
 
     return (
         <>
-            <p data-ink="experiments" className="sans small mt-16! sm:mt-20! mb-0! flex items-center"><span className="min-w-0 opacity-60">Experiments&nbsp;&nbsp;</span><span aria-hidden="true" className="ml-1 flex-1 border-t border-black" /></p>
+            <p data-ink="experiments" className="sans small mt-16! sm:mt-20! mb-0! flex items-center"><span className="min-w-0 opacity-60">Experimental</span><span aria-hidden="true" className="ml-1 flex-1 border-t border-black" /></p>
             <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-[repeat(2,minmax(0,300px))] items-start gap-10 sm:gap-x-8 mt-8 sm:-mx-[2px]">
                 {EXPERIMENTS.map((item) => (
                     <ExperimentPoster key={item.id} item={item} nearViewport={nearViewport} />
