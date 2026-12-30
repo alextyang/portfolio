@@ -48,7 +48,7 @@
   WebGL is unavailable. Plain mode uses the pre-print type weights, opacities, dashed homepage
   divider, borderless case headers/media/columns, and card hover tone (`--hover-bg-color:
   rgb(245, 245, 245)` on carousel edges; `1px` `30%` hover outline and transparent keyed posters on
-  homepage cards; `225`-weight `60%` captions and video controls); the heavier/darker values and
+  homepage cards; `525`-weight homepage poster titles; `225`-weight `60%` captions and video controls); the heavier/darker values and
   print-added rules/outlines apply only under `html[data-print]` (see
   [docs/reports/2026-12-19-plain-type-tone.md](docs/reports/2026-12-19-plain-type-tone.md)). Print
   mode is selected via host default, saved choice, or `?print=` URL parameters (`components/print/printMode.ts`):

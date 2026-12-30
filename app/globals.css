@@ -42,10 +42,11 @@ html[data-print]:not([data-bake-ink]) [data-ink="experiments"] .border-black {
   border-color: var(--proof);
 }
 
-/* Plain mode softens the homepage poster titles and raises their
+/* Plain mode softens the homepage poster titles (weight 525 vs print's 600) and raises their
    subtitles from 60% to 85% opacity; print mode stays untouched. */
 html:not([data-print]) [data-home-page] :is([data-ink="genre-caption"], [data-ink="emails-caption"], [data-ink="cache-caption"], [data-ink="campfire-caption"], [data-ink="party-game-caption"], [data-ink="emotion-caption"]) > h3 {
-  --weight-heading: 450;
+  --weight-heading: 525;
+  letter-spacing: -0.004em;
 }
 
 /* Experiments keep a single print-safe transparent <img> for SSR/pre-hydration and
