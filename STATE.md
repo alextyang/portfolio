@@ -415,10 +415,10 @@
   `#c67514` / `#a34700` for manual/before/QA-caught/miss paths, teal-blue `#187594` for app-era/
   after/browser role, red `#b42318` for production errors, green `#23743b` for cache/savings,
   indigo `#2d388a` for Our Droplet / added middleware, neutral slate `#8490a0` / `#525d6d` for
-  nits/external systems/axes). Cache flowcharts break out to `--case-width` in both modes and run
-  left to right in time order, with one lane per cache outcome (solid every visit, double preloaded,
-  heavy hit, dashed miss); containers under 680/720/860px (Before/Phase 1/Phase 2) list the same
-  steps in order instead. Their baked atoms are stale until the next `npm run bake:print`, so
+  nits/external systems/axes). Cache flowcharts break out to `--case-width` in both modes, placing
+  one box per system side by side with two-way arrows between them and caches under their apps
+  (solid every visit, double preloaded, heavy hit, dashed miss); narrow containers turn the same
+  diagram top to bottom with a left request rail. Their baked atoms are stale until the next `npm run bake:print`, so
   `?print=baked` shows them in DOM ink. Print mode (`html[data-print]`, both live and prebaked) excludes all
   plain-mode chart rules and remains ink-only. All six Emails Results chart sections now carry
   stat-led `##` subheaders in `content/emails/content.tsx` (printed live via auto-generated

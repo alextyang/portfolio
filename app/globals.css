@@ -690,11 +690,8 @@ html[data-print] .case-caption {
 .rf-note,
 .rf-ledger-label,
 .rf-ledger-foot,
-.cf-note,
-.cf-part,
-.cf-text,
-.cf-inside,
-.cf-row-text > span:first-child,
+.cf-node,
+.cf-label-text,
 .figure-container th {
   white-space: pre-line;
 }
@@ -1872,109 +1869,177 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on {
   }
 }
 
-/* Cache request flows (content/cache/flowFigures.tsx), set like the Emails charts: ink frames
-   and nodes, serif step numerals, connectors that stay unbroken through the halftone.
-   Time runs left to right in lanes; each kind of path has its own line style. */
+/* Cache request flows (content/cache/flowFigures.tsx): one box per system side by side,
+   two-way arrows between them, caches under their apps. Solid = every visit, double =
+   preloaded, heavy = found in cache, dashed = only on a miss. Narrow containers turn the
+   same diagram top to bottom with system names at the box's left padding. */
 .cf-flow {
-  --cf-card: 10fr;
-  --cf-check: 13fr;
-  --cf-gutter: 9fr;
-  --cf-lane: 5.25rem;
+  --cf-pad: 14px;
+  --cf-node: 3.5rem;
+  --cf-check: 5.25rem;
+  --cf-gap: 4.25rem;
+  --cf-system: 18fr;
+  --cf-gutter: 16fr;
+  --cf-arrow-gap: 3px;
+  --cf-rail-w: 36px;
   container-type: inline-size;
   font-family: var(--sans), sans-serif;
   font-weight: 325;
   color: var(--text-heading);
 }
 
+.cf-body {
+  max-width: calc(var(--cf-systems) * 180px + (var(--cf-systems) - 1) * 160px);
+  margin-inline: auto;
+}
+
 .cf-flow .rf-legend {
   justify-content: flex-start;
 }
 
-.cf-across {
+.cf-across,
+.cf-down {
   display: grid;
-  row-gap: 0.6rem;
+  padding-bottom: var(--cf-pad);
 }
 
-.cf-place {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.7rem 0.6rem 0.65rem;
+.cf-down {
+  display: none;
+}
+
+.cf-frame {
+  position: relative;
+  z-index: 0;
+  margin-bottom: calc(-1 * var(--cf-pad));
   border: 2px solid var(--text-heading);
   border-radius: 3px;
 }
 
 .cf-system {
+  position: relative;
+  z-index: 1;
+  align-self: start;
+  padding: 0.7rem var(--cf-pad) 0.75rem;
   font-family: var(--serif), serif;
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 550;
   line-height: 1.2;
 }
 
-.cf-part {
-  padding: 0.3rem 0.1rem;
+.cf-node {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin-inline: var(--cf-pad);
+  padding: 0 0.45rem;
   border: 2px solid var(--text-heading);
   border-radius: 4px;
   background-color: var(--background);
   text-align: center;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 500;
   line-height: 1.2;
 }
 
-.cf-part small {
+.cf-node small {
   display: block;
+  margin-top: 0.1rem;
   font-size: 0.7rem;
   font-weight: 400;
 }
 
-.cf-part.is-added {
+.cf-node.is-added {
   background-color: var(--text-heading);
   color: var(--background);
 }
 
-.cf-inside,
-.cf-note,
-.cf-text {
+.cf-arrow {
+  display: block;
+  flex: none;
+  overflow: visible;
+  color: var(--text-heading);
+}
+
+/* Zero intrinsic length so arrows fill their grid track instead of stretching it. */
+.cf-arrow.is-x {
+  width: 0;
+  min-width: 100%;
+  height: 14px;
+}
+
+.cf-arrow.is-y {
+  width: 14px;
+  height: 0;
+  min-height: 100%;
+}
+
+.cf-pair {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cf-link-slot {
+  display: flex;
+  align-items: center;
+}
+
+.cf-link-slot[data-left="box"] {
+  margin-left: var(--cf-arrow-gap);
+}
+
+.cf-link-slot[data-left="node"] {
+  margin-left: calc(var(--cf-arrow-gap) - var(--cf-pad));
+}
+
+.cf-link-slot[data-right="box"] {
+  margin-right: var(--cf-arrow-gap);
+}
+
+.cf-link-slot[data-right="node"] {
+  margin-right: calc(var(--cf-arrow-gap) - var(--cf-pad));
+}
+
+.cf-label {
+  position: relative;
+  z-index: 1;
+  display: block;
+  padding-inline: 0.4rem;
   font-size: 0.8125rem;
   font-weight: 400;
   line-height: 1.35;
+  text-wrap: balance;
 }
 
-/* Arrows run level with the system names, their text underneath. */
-.cf-edge {
-  min-width: 0;
-  padding: 0.65rem 5px 0;
+.cf-label.is-above {
+  align-self: end;
+  padding-bottom: 0.45rem;
 }
 
-.cf-line {
-  display: flex;
-  align-items: center;
-  height: 1.4rem;
+.cf-label.is-below {
+  align-self: start;
+  padding-top: 0.45rem;
 }
 
-.cf-shaft {
-  flex: 1;
-  width: 0;
-  min-width: 0;
-  height: 14px;
+.cf-label.is-right {
+  text-align: right;
 }
 
-.cf-head {
-  flex: none;
-  width: 11px;
-  height: 14px;
-}
-
-.cf-text {
-  display: block;
-  padding: 0.2rem 0.35rem 0 0;
+.cf-label.is-left {
+  text-align: left;
 }
 
 .cf-step {
   display: inline-block;
-  flex: none;
-  min-width: 1.55rem;
+  vertical-align: baseline;
+  min-width: 1.45rem;
+  margin-right: 0.35em;
   padding: 0 0.25rem;
   border: 2px solid var(--text-heading);
   border-radius: 3px;
@@ -1982,15 +2047,44 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on {
   color: var(--background);
   text-align: center;
   font-family: var(--serif), serif;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 600;
   font-variant-numeric: lining-nums;
   line-height: 1.2;
 }
 
+.cf-step.is-paired {
+  margin-right: 0.22em;
+}
+
 .cf-step[data-kind="miss"] {
   background-color: var(--background);
   color: var(--text-heading);
+}
+
+/* Check between an app node and its local cache. */
+.cf-check {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: stretch;
+  gap: 0.35rem;
+  margin: 0 8px 0 11px;
+  padding: var(--cf-arrow-gap) 0;
+}
+
+.cf-check-steps {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding-block: 0.4rem;
+}
+
+.cf-check-steps .cf-label {
+  padding-inline: 0;
+  font-size: 0.78rem;
 }
 
 .cf-swatch {
@@ -2000,88 +2094,120 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on {
   color: var(--text-heading);
 }
 
-/* Narrow: numbered steps in order. Rails mark what follows a hit or a miss. */
-.cf-list {
-  display: none;
+.cf-direction {
+  display: inline-block;
+  vertical-align: -0.15em;
+  width: 0.55rem;
+  height: 0.8rem;
+  margin-right: 0.32rem;
+  color: var(--text-heading);
 }
 
-.cf-row {
+/* Narrow: systems stack top to bottom; U-shaped request connectors run in the left rail. */
+.cf-down .cf-system {
+  padding: 0.65rem var(--cf-pad) 0.5rem;
+}
+
+.cf-down .cf-node.is-app.is-split {
+  margin-right: 0;
+}
+
+.cf-down .cf-node.is-cache {
+  margin-left: 0;
+}
+
+.cf-down .cf-check {
+  align-items: center;
+  margin: 0;
+  padding: 0 var(--cf-arrow-gap);
+}
+
+.cf-down .cf-check-steps {
   position: relative;
+  z-index: 1;
+  padding: 0.5rem var(--cf-pad) 0.1rem;
+}
+
+.cf-down .cf-check-steps.is-crossed {
+  padding-right: 2.35rem;
+}
+
+.cf-down .cf-labels {
+  position: relative;
+  z-index: 1;
   display: flex;
-  gap: 0.6rem;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: calc(var(--cf-pad) + 0.5rem) var(--cf-pad) 0.65rem;
 }
 
-.cf-row > .cf-step {
-  align-self: flex-start;
-  margin-block: 0.3rem;
+.cf-down .cf-labels.is-crossed {
+  padding-right: 2.35rem;
 }
 
-.cf-rail {
-  position: absolute;
-  top: 0;
-  width: 0.75rem;
+.cf-down .cf-labels .cf-label {
+  padding-inline: 0;
+  text-align: left;
+}
+
+.cf-elbow {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: calc(100% + var(--cf-pad));
   height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  color: var(--text-heading);
 }
 
-.cf-row-text {
+.cf-preload-rail {
+  position: relative;
+  z-index: 2;
   display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0 0.75rem;
-  min-width: 0;
-  padding-block: 0.3rem;
-  font-size: 0.875rem;
-  font-weight: 400;
-  line-height: 1.35;
+  justify-self: end;
+  margin: var(--cf-arrow-gap) calc(var(--cf-pad) + 0.45rem) var(--cf-arrow-gap) 0;
 }
 
-.cf-route {
-  font-size: 0.75rem;
-  color: var(--text-light-large);
-}
-
-@container (max-width: 819px) {
-  .cf-place {
-    padding-inline: 0.35rem;
-  }
-}
-
-@container (max-width: 1019px) {
-  .cf-flow[data-columns="6"] .cf-place {
-    padding-inline: 0.35rem;
-  }
-}
-
-/* Each chart stays horizontal down to the width its own columns need. */
-@container (max-width: 679px) {
+/* Switch to the turned layout only when the wide diagram stops fitting cleanly. */
+@container (max-width: 639px) {
   .cf-across {
     display: none;
   }
 
-  .cf-list {
-    display: block;
+  .cf-down {
+    display: grid;
+  }
+
+  .cf-body {
+    max-width: 30rem;
   }
 }
 
-@container (max-width: 719px) {
-  .cf-flow[data-branches] :is(.cf-across, .cf-across-only) {
+@container (max-width: 1039px) {
+  .cf-flow[data-systems="4"] .cf-across {
     display: none;
   }
 
-  .cf-flow[data-branches] .cf-list {
-    display: block;
+  .cf-flow[data-systems="4"] .cf-down {
+    display: grid;
+  }
+
+  .cf-flow[data-systems="4"] .cf-body {
+    max-width: 30rem;
   }
 }
 
-@container (max-width: 859px) {
-  .cf-flow[data-columns="6"] :is(.cf-across, .cf-across-only) {
-    display: none;
+@container (max-width: 349px) {
+  .cf-down .cf-node {
+    padding-inline: 0.25rem;
+    font-size: 0.78rem;
   }
 
-  .cf-flow[data-columns="6"] .cf-list {
-    display: block;
+  .cf-down .cf-node small {
+    font-size: 0.64rem;
+    line-height: 1.15;
   }
 }
 
@@ -2678,34 +2804,34 @@ html:not([data-print]) .cf-flow .rf-swatch.is-cache {
   background: var(--chart-good);
 }
 
-html:not([data-print]) :is(.cf-edge, .cf-rail, .cf-swatch) {
+html:not([data-print]) :is(.cf-arrow, .cf-elbow, .cf-direction, .cf-swatch) {
   color: var(--chart-ink);
 }
 
-html:not([data-print]) :is(.cf-edge, .cf-rail, .cf-swatch)[data-kind="preload"] {
+html:not([data-print]) :is(.cf-arrow, .cf-elbow, .cf-direction, .cf-swatch)[data-kind="preload"] {
   color: var(--chart-accent);
 }
 
-html:not([data-print]) :is(.cf-edge, .cf-rail, .cf-swatch)[data-kind="hit"] {
+html:not([data-print]) :is(.cf-arrow, .cf-elbow, .cf-direction, .cf-swatch)[data-kind="hit"] {
   color: var(--chart-good);
 }
 
-html:not([data-print]) :is(.cf-edge, .cf-rail, .cf-swatch)[data-kind="miss"] {
+html:not([data-print]) :is(.cf-arrow, .cf-elbow, .cf-direction, .cf-swatch)[data-kind="miss"] {
   color: var(--chart-before);
 }
 
-html:not([data-print]) .cf-place {
+html:not([data-print]) .cf-frame {
   border: 1.5px solid var(--chart-border);
   border-radius: 12px;
   background-color: var(--chart-surface);
 }
 
-html:not([data-print]) .cf-place[data-role="browser"] {
+html:not([data-print]) .cf-frame[data-role="browser"] {
   border-color: rgba(24, 117, 148, 0.35);
   background-color: var(--chart-after-soft);
 }
 
-html:not([data-print]) .cf-place[data-role="droplet"] {
+html:not([data-print]) .cf-frame[data-role="droplet"] {
   border-color: rgba(45, 56, 138, 0.3);
   background-color: var(--chart-accent-soft);
 }
@@ -2718,55 +2844,63 @@ html:not([data-print]) .cf-system {
   color: var(--chart-muted);
 }
 
-html:not([data-print]) [data-role="browser"] > .cf-system {
+html:not([data-print]) .cf-system[data-role="browser"] {
   color: var(--chart-after);
 }
 
-html:not([data-print]) [data-role="droplet"] > .cf-system {
+html:not([data-print]) .cf-system[data-role="droplet"] {
   color: var(--chart-accent);
 }
 
-html:not([data-print]) .cf-part {
+html:not([data-print]) .cf-node {
   border: 1.5px solid var(--chart-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background-color: #ffffff;
   color: var(--text-heading);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
 }
 
-html:not([data-print]) .cf-part[data-cache] {
+html:not([data-print]) .cf-node[data-role="browser"]:not([data-kind="cache"]) {
+  border-color: rgba(24, 117, 148, 0.45);
+}
+
+html:not([data-print]) .cf-node[data-role="droplet"]:not([data-kind="cache"]):not(.is-added) {
+  border-color: rgba(45, 56, 138, 0.4);
+}
+
+html:not([data-print]) .cf-node[data-kind="cache"] {
   border-color: rgba(35, 116, 59, 0.55);
   background-color: var(--chart-good-soft);
   color: var(--chart-good);
 }
 
-html:not([data-print]) .cf-part.is-added {
+html:not([data-print]) .cf-node.is-added {
   border-color: var(--chart-accent);
   background-color: var(--chart-accent);
   color: #ffffff;
+  box-shadow: 0 2px 6px rgba(45, 56, 138, 0.18);
 }
 
-html:not([data-print]) .cf-part[data-cache].is-added {
+html:not([data-print]) .cf-node[data-kind="cache"].is-added {
   border-color: var(--chart-good);
   background-color: var(--chart-good);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(35, 116, 59, 0.2);
 }
 
-html:not([data-print]) :is(.cf-inside, .cf-note, .cf-text, .cf-row-text) {
+html:not([data-print]) .cf-label {
   color: var(--text-copy);
 }
 
-html:not([data-print]) .cf-route {
-  color: var(--chart-muted);
-}
-
 html:not([data-print]) .cf-step {
-  min-width: 1.5rem;
-  padding: 0.08rem 0.42rem;
+  min-width: 1.45rem;
+  padding: 0.06rem 0.4rem;
   border: 1.5px solid var(--chart-ink);
   border-radius: 999px;
   background-color: var(--chart-ink);
   color: #ffffff;
   font-family: var(--sans), sans-serif;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 600;
   line-height: 1.25;
 }

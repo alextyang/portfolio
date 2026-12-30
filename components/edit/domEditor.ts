@@ -1616,22 +1616,50 @@ export class DomEditorController {
       registerWrappedRuns(el, `chart:${key}:item:${idx}:${stableHash(el.textContent ?? "")}`, `chart:${key}:legend`);
     });
 
-    document.querySelectorAll<HTMLElement>(".cf-system, .cf-note, .cf-step, .cf-route").forEach((el, idx) => {
+    document.querySelectorAll<HTMLElement>(".cf-system, .cf-step").forEach((el, idx) => {
       const text = normalizeSingleLine(el.textContent ?? "");
       if (!text) return;
       const key = el.closest(".cf-flow")?.getAttribute("data-ink") ?? "cf";
-      const soft = el.classList.contains("cf-note");
-      register(el, { baseId: `flow:${key}:${el.className}:${idx}:${stableHash(text)}`, source: `flowFigures:${key}`, breakMode: soft ? "soft" : "single" });
+      const syncKey = el.getAttribute("data-edit-sync") ?? undefined;
+      register(el, {
+        baseId: syncKey ? `sync:${stableHash(syncKey)}` : `flow:${key}:${el.className}:${idx}:${stableHash(text)}`,
+        source: `flowFigures:${syncKey ?? key}`,
+        syncKey,
+        breakMode: "single",
+      });
     });
 
-    document.querySelectorAll<HTMLElement>(".cf-part").forEach((el, idx) => {
+    document.querySelectorAll<HTMLElement>(".cf-node").forEach((el, idx) => {
       const key = el.closest(".cf-flow")?.getAttribute("data-ink") ?? "cf";
       const small = el.querySelector<HTMLElement>("small");
       if (small) {
-        registerWrappedRuns(el, `flow:${key}:part:${idx}:label`, `flowFigures:${key}`, "soft");
-        register(small, { baseId: `flow:${key}:part:${idx}:note`, source: `flowFigures:${key}`, breakMode: "soft" });
+        const labelSpan = el.querySelector<HTMLElement>(":scope > span[data-edit-sync]");
+        if (labelSpan) {
+          const syncKey = labelSpan.getAttribute("data-edit-sync") ?? undefined;
+          register(labelSpan, {
+            baseId: syncKey ? `sync:${stableHash(syncKey)}` : `flow:${key}:node:${idx}:label`,
+            source: `flowFigures:${syncKey ?? key}`,
+            syncKey,
+            breakMode: "soft",
+          });
+        } else {
+          registerWrappedRuns(el, `flow:${key}:node:${idx}:label`, `flowFigures:${key}`, "soft");
+        }
+        const smallSync = small.getAttribute("data-edit-sync") ?? undefined;
+        register(small, {
+          baseId: smallSync ? `sync:${stableHash(smallSync)}` : `flow:${key}:node:${idx}:note`,
+          source: `flowFigures:${smallSync ?? key}`,
+          syncKey: smallSync,
+          breakMode: "soft",
+        });
       } else {
-        register(el, { baseId: `flow:${key}:part:${idx}`, source: `flowFigures:${key}`, breakMode: "soft" });
+        const syncKey = el.getAttribute("data-edit-sync") ?? undefined;
+        register(el, {
+          baseId: syncKey ? `sync:${stableHash(syncKey)}` : `flow:${key}:node:${idx}`,
+          source: `flowFigures:${syncKey ?? key}`,
+          syncKey,
+          breakMode: "soft",
+        });
       }
     });
 
