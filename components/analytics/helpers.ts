@@ -65,8 +65,8 @@ export type ReplayEvent = { type: number | string; timestamp: number; data: Reco
 
 // data-print controls responsive layout and font metrics, so keep it. Only the
 // rendering machinery is removed; data-replay restores native painting in CSS.
-const renderAttribute = /^(data-(?:fitted|atoms(?:-.*)?|ink-ready|ink-sampling|ink-instant|genre-print-ready|genre-print-mode|print-gl|vt-preparing|live-(?:ink|frame|frame-ready|border-hidden|svg-ready|rail-ready|flip-ready)))$/;
-const overlayAttribute = /^(data-(?:page-print-overlay|glyph-canvas|print-(?:defs|plate|still|movie|movie-ink|movie-paper|halftone-.+)))$/;
+const renderAttribute = /^(data-(?:fitted|atoms(?:-.*)?|ink-ready|ink-sampling|ink-instant|flow-paused|print-flow-source|genre-print-ready|genre-print-mode|print-gl|vt-preparing|live-(?:ink|frame|frame-ready|border-hidden|svg-ready|rail-ready|flip-ready|flow-ready)))$/;
+const overlayAttribute = /^(data-(?:page-print-overlay|glyph-canvas|print-(?:flow|defs|plate|still|movie|movie-ink|movie-paper|halftone-.+)))$/;
 const renderStyle = /^(?:--(?:colour|live-ink|live-frame|figure-proof|fitted|ink-image|paper-x|paper-y|ink-left|ink-top))$/;
 function cleanStyle(value: unknown): unknown {
     if (value && typeof value === "object") {

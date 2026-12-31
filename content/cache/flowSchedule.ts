@@ -278,3 +278,111 @@ export const FLOW_SCHEDULES: Record<FlowId, FlowSchedule> = {
     runtime: buildRuntime(),
     preload: buildPreload(),
 };
+
+// Shared motion constants and the same cubic Bezier as the plain packet timeline.
+export const PILL_FADE_MS = 220;
+export const RUN_FADE_MS = 350;
+export const ARRIVAL_RING_MS = 740;
+export const END_RING_MS = 160;
+export const clampFlow = (t: number) => Math.max(0, Math.min(1, t));
+export function flowEase(progress: number) {
+    const x = clampFlow(progress);
+    const curve = (t: number, a: number, b: number) => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t * t * b + t ** 3;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 18; i++) {
+        const mid = (lo + hi) / 2;
+        if (curve(mid, .45, .25) < x) lo = mid; else hi = mid;
+    }
+    return curve((lo + hi) / 2, .05, 1);
+}
+
+export type FlowRect = { x: number; y: number; width: number; height: number };
+export type FlowMark = { key: string; rect: FlowRect; alpha: number; kind: "reached" | "dot" | "ring" | "bar" };
+export type FlowGeometry = {
+    steps: Record<string, { rects: FlowRect[]; from: [number, number]; to: [number, number]; check: boolean }>;
+    targets: Record<string, FlowRect>;
+    track?: FlowRect;
+};
+export function flowFrame(run: FlowRun, time: number, geometry: FlowGeometry): FlowMark[] {
+    const marks: FlowMark[] = [];
+    for (const step of run.steps) {
+        const g = geometry.steps[step.step.replace(":save", "")];
+        if (!g) continue;
+        if (!step.save && time >= step.startMs) g.rects.forEach((rect, i) => marks.push({
+            key: `step:${step.step}:${i}`, rect, kind: "reached", alpha: clampFlow((time - step.startMs) / PILL_FADE_MS),
+        }));
+        let p = -1;
+        if (time >= step.startMs && time < step.endMs) {
+            const t = time - step.startMs;
+            if (g.check && !step.save) {
+                if (t < CHECK_HALF_MS) p = flowEase(t / CHECK_HALF_MS);
+                else if (t >= CHECK_RETURN_OFFSET_MS) p = 1 - flowEase((t - CHECK_RETURN_OFFSET_MS) / CHECK_HALF_MS);
+            } else p = flowEase(t / step.durationMs);
+        }
+        if (p >= 0 && !(g.check && step.durationMs === INSTANT_STEP_MS)) {
+            const x = g.from[0] + (g.to[0] - g.from[0]) * p;
+            const y = g.from[1] + (g.to[1] - g.from[1]) * p;
+            marks.push({ key: `dot:${step.step}`, rect: { x: x - 6, y: y - 6, width: 12, height: 12 }, kind: "dot", alpha: 1 });
+        }
+    }
+    run.arrivals.forEach((arrival, i) => {
+        const rect = geometry.targets[arrival.target];
+        const p = (time - arrival.atMs) / ARRIVAL_RING_MS;
+        if (rect && p >= 0 && p < 1) {
+            const grow = 2 + 7 * p;
+            marks.push({ key: `arrival:${i}`, rect: { x: rect.x - grow, y: rect.y - grow, width: rect.width + 2 * grow, height: rect.height + 2 * grow }, kind: "ring", alpha: .75 * (1 - p) });
+        }
+    });
+    const end = geometry.targets[run.endRing.target];
+    if (end && time >= run.endRing.atMs) marks.push({ key: "end", rect: { x: end.x - 4, y: end.y - 4, width: end.width + 8, height: end.height + 8 }, kind: "ring", alpha: clampFlow((time - run.endRing.atMs) / END_RING_MS) });
+    if (run.wait && time >= run.wait.startMs && time < run.wait.endMs) {
+        const rect = geometry.targets[run.wait.target];
+        if (rect) marks.push({ key: "wait", rect: { x: rect.x + 6, y: rect.y + rect.height - 5, width: (rect.width - 12) * clampFlow((time - run.wait.startMs) / run.wait.durationMs), height: 3 }, kind: "bar", alpha: 1 });
+    }
+    if (geometry.track) marks.push({ key: "track", rect: { ...geometry.track, width: Math.round(geometry.track.width * clampFlow(time / run.totalMs) * 2) / 2 }, kind: "bar", alpha: 1 });
+    return marks;
+}
+
+// Whole raster pixels with a reconstruction gutter; changed old bounds clear trails.
+export function flowDirty(before: FlowMark[], after: FlowMark[], width: number, height: number): FlowRect[] {
+    const changed: FlowRect[] = [];
+    const old = new Map(before.map(mark => [mark.key, mark]));
+    for (const mark of after) {
+        const previous = old.get(mark.key);
+        old.delete(mark.key);
+        if (JSON.stringify(previous) === JSON.stringify(mark)) continue;
+        if (previous && mark.key === "track") {
+            const x = mark.rect.x + Math.min(previous.rect.width, mark.rect.width);
+            changed.push({ ...mark.rect, x, width: Math.abs(mark.rect.width - previous.rect.width) });
+        } else {
+            if (previous) changed.push(previous.rect);
+            changed.push(mark.rect);
+        }
+    }
+    changed.push(...Array.from(old.values(), mark => mark.rect));
+    const rects = changed.map(r => {
+        const x = Math.max(0, Math.floor((r.x - 8) * 2) / 2), y = Math.max(0, Math.floor((r.y - 8) * 2) / 2);
+        return { x, y, width: Math.min(width, Math.ceil((r.x + r.width + 8) * 2) / 2) - x, height: Math.min(height, Math.ceil((r.y + r.height + 8) * 2) / 2) - y };
+    }).filter(r => r.width > 0 && r.height > 0);
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i], b = rects[j];
+        if (a.x <= b.x + b.width && a.x + a.width >= b.x && a.y <= b.y + b.height && a.y + a.height >= b.y) {
+            rects[i] = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x), height: Math.max(a.y + a.height, b.y + b.height) - Math.min(a.y, b.y) };
+            rects.splice(j, 1); i = -1; break;
+        }
+    }
+    return rects;
+}
+
+/** Position changes preserve captures and their paper origin. */
+export function flowLayoutChange(before: { width: number; height: number; text: string }, after: { width: number; height: number; text: string }) {
+    if (before.width !== after.width || before.height !== after.height) return "resize";
+    return before.text === after.text ? "move" : "capture";
+}
+export function flowPrintInterval(medianMs: number, whole: boolean) {
+    return 1000 / (!whole && medianMs < 3 ? 60 : 30);
+}
+/** Keep a deadline rather than rounding every interval up to the next refresh. */
+export function flowPrintDeadline(now: number, deadline: number, interval: number) {
+    return now + 2 < deadline ? undefined : Math.max(deadline + interval, now + interval - 2);
+}

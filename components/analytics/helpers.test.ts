@@ -194,3 +194,16 @@ test("recorder path comparisons use the same page for aliases, commits and click
     assert.equal(normalizePath("/case/cache?p=resume"), "/case/cache");
     assert.equal(normalizePath("/portfolio/abc"), "/portfolio/abc");
 });
+
+test("live flow canvases and capture attributes never enter visit replays", () => {
+    const blocked = new Set<number>();
+    const snapshot: ReplayEvent = { type: 2, timestamp: 1, data: { node: {
+        id: 1, type: 2, tagName: "div", attributes: { "data-run": "1a", "data-live-flow-ready": "1", "data-print-flow-source": "1-ahead" },
+        childNodes: [{ id: 2, type: 2, tagName: "canvas", attributes: { "data-print-flow": "" } }],
+    } } };
+    const clean = sanitizeReplay(snapshot, blocked)!;
+    const node = clean.data.node as { attributes: object; childNodes: unknown[] };
+    assert.deepEqual(node.attributes, { "data-run": "1a" });
+    assert.equal(node.childNodes.length, 0);
+    assert.ok(blocked.has(2));
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { flowClocks, notifyFlowClock } from "./flowClock";
 
 const RESTART_AFTER_PAUSE_MS = 1500;
 
@@ -22,7 +23,8 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
 
         let inView = false;
         let reduced = reducedMq.matches;
-        let printMode = root.hasAttribute("data-print");
+        const printBlocked = () => root.hasAttribute("data-print") && root.dataset.printGl !== "hardware";
+        let printMode = printBlocked();
         let editorBlocked = root.hasAttribute("data-edit-rotation-blocked");
         let fieldFocused = false;
         let tabHidden = document.hidden;
@@ -35,6 +37,12 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
         let runEndsAt = 0;
         let remainingMs = 0;
         let timer: number | undefined;
+        const clock = { run: 0, startedAt: 0, pausedAt: 0, playing: false, paused: false };
+        flowClocks.set(host, clock);
+        const publish = () => {
+            Object.assign(clock, { run: runIndex, playing, paused, pausedAt: paused ? pausedAt : 0 });
+            notifyFlowClock();
+        };
 
         const clearTimer = () => {
             if (timer !== undefined) {
@@ -44,7 +52,7 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
         };
 
         const isEditingBlocked = () => editorBlocked || fieldFocused;
-        const canRun = () => inView && !reduced && !printMode && !tabHidden && !isEditingBlocked();
+        const canRun = () => inView && !reduced && !printMode && !tabHidden && !isEditingBlocked() && !root.hasAttribute("data-vt-preparing");
 
         const stopToRest = () => {
             clearTimer();
@@ -52,6 +60,7 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
             paused = false;
             host.removeAttribute("data-run");
             host.removeAttribute("data-flow-paused");
+            publish();
         };
 
         const startRun = (index: number) => {
@@ -61,9 +70,11 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
             const dur = durations[runIndex];
             playing = true;
             paused = false;
-            runEndsAt = Date.now() + dur;
+            clock.startedAt = performance.now();
+            runEndsAt = clock.startedAt + dur;
             host.removeAttribute("data-flow-paused");
             host.setAttribute("data-run", `${runIndex}${parity}`);
+            publish();
             timer = window.setTimeout(() => {
                 if (!canRun()) return;
                 startRun((runIndex + 1) % durations.length);
@@ -82,9 +93,10 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
             clearTimer();
             if (!playing || paused) return;
             paused = true;
-            pausedAt = Date.now();
+            pausedAt = performance.now();
             remainingMs = Math.max(0, runEndsAt - pausedAt);
             host.setAttribute("data-flow-paused", "");
+            publish();
         };
 
         const sync = () => {
@@ -102,13 +114,15 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
                 return;
             }
             if (paused) {
-                const awayMs = Date.now() - pausedAt;
+                const awayMs = performance.now() - pausedAt;
                 if (awayMs > RESTART_AFTER_PAUSE_MS || remainingMs < 50) {
                     startRun(runIndex);
                 } else {
+                    clock.startedAt += awayMs;
                     paused = false;
-                    runEndsAt = Date.now() + remainingMs;
+                    runEndsAt = performance.now() + remainingMs;
                     host.removeAttribute("data-flow-paused");
+                    publish();
                     timer = window.setTimeout(() => {
                         if (!canRun()) return;
                         startRun((runIndex + 1) % durations.length);
@@ -130,11 +144,11 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
         io.observe(host);
 
         const mo = new MutationObserver(() => {
-            printMode = root.hasAttribute("data-print");
+            printMode = printBlocked();
             editorBlocked = root.hasAttribute("data-edit-rotation-blocked");
             sync();
         });
-        mo.observe(root, { attributes: true, attributeFilter: ["data-print", "data-edit-rotation-blocked"] });
+        mo.observe(root, { attributes: true, attributeFilter: ["data-print", "data-print-gl", "data-vt-preparing", "data-edit-rotation-blocked"] });
 
         const onVisibility = () => {
             tabHidden = document.hidden;
@@ -173,6 +187,7 @@ export function FlowAnimator({ runDurations, startDelayMs = 400 }: { runDuration
             host.removeEventListener("focusin", onFocusIn);
             host.removeEventListener("focusout", onFocusOut);
             stopToRest();
+            flowClocks.delete(host);
         };
     }, [durationsKey, startDelayMs]);
 

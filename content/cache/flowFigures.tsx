@@ -412,7 +412,7 @@ function Pills({ title, schedule, step, axis }: { title: string; schedule: FlowS
     const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     return <span className="cf-pills">{step.pills.map((pill, index) => {
         const anim = stepAnim(schedule, [pill.n]);
-        return <Fragment key={pill.n}><b className="cf-step" data-kind={pill.kind} {...anim.attrs} style={anim.style as CSSProperties}>
+        return <Fragment key={pill.n}><b className="cf-step" data-flow-step={pill.n} data-kind={pill.kind} {...anim.attrs} style={anim.style as CSSProperties}>
             {editing ? <span data-edit-sync={`${title}::pill:${pill.n}`}>{pill.n}</span> : pill.n}
         </b>{index < step.pills.length - 1 && <span className="cf-pill-bridge"><Arrow axis={axis} kind={step.kind} className="cf-base-arrow" /></span>}</Fragment>;
     })}</span>;
@@ -424,7 +424,7 @@ function Label({ title, schedule, step, className = "", style }: {
     const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     const anim = stepAnim(schedule, step.pills.map(p => p.n));
     return <span className={`cf-label ${className}`.trim()} style={style}>
-        <span className="cf-label-text" {...anim.attrs} style={anim.style as CSSProperties}>
+        <span className="cf-label-text" data-flow-step={step.pills.map(p => p.n).join(",")} {...anim.attrs} style={anim.style as CSSProperties}>
             {editing ? <span data-edit-sync={`${title}::step:${step.id}`}>{step.text}</span> : step.text}
         </span>
     </span>;
@@ -524,6 +524,7 @@ function Box({
 
     return (
         <div
+            data-flow-target={nodeKey}
             className={`cf-node ${node.added ? "is-added" : ""} ${className}`.trim()}
             data-role={role}
             data-kind={kind}
@@ -588,7 +589,7 @@ function SystemRows({ title, schedule, system, index, column, row, crossed = fal
     const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     const role = roleOf(system.name);
     return <Fragment>
-        <div className="cf-frame" data-role={role} style={{ gridColumn: column, gridRow: `${row} / span ${system.cache ? 4 : 2}` }}>
+        <div className="cf-frame" data-flow-target={`box:${index}`} data-role={role} style={{ gridColumn: column, gridRow: `${row} / span ${system.cache ? 4 : 2}` }}>
             <Rings rings={arrivalRingsFor(schedule, `box:${index}`)} role={role} />
         </div>
         <div className="cf-system" data-role={role} style={{ gridColumn: column, gridRow: row }}>
@@ -702,9 +703,11 @@ function FlowChart({ flow }: { flow: Flow }) {
                         {...{ [`data-r${index}`]: run.endRing.outcome }}
                         style={{ "--cf-duration": `${run.totalMs}ms`, "--cf-scenario-color": `var(--chart-${run.endRing.outcome === "hit" ? "good" : "before"})` } as CSSProperties}>
                         <span className="cf-scenario-track" aria-hidden><i /></span>
-                        {process.env.NEXT_PUBLIC_EDIT === "1"
-                            ? <span data-edit-sync={`${flow.title}::scenario:${run.id}`}>{flow.scenarios![run.id]}</span>
-                            : <span>{flow.scenarios![run.id]}</span>}
+                        <span className="cf-scenario-name" data-flow-name={flow.scenarios![run.id]}>
+                            {process.env.NEXT_PUBLIC_EDIT === "1"
+                                ? <span data-edit-sync={`${flow.title}::scenario:${run.id}`}>{flow.scenarios![run.id]}</span>
+                                : <span>{flow.scenarios![run.id]}</span>}
+                        </span>
                     </span>)}
                 </div>}
                 <Across flow={flow} schedule={schedule} />

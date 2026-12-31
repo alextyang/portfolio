@@ -106,7 +106,9 @@
   sits directly on the plain white page background from `--page-top` using regular `poster.png`
   covers (same layout as the non-video Resume/Contact subpages). Print mode (`?print=on|baked|cpu|gpu|…`)
   keeps the background video, frosted/tinted panel, keyed posters, and phone spacer unchanged.
-- **Simple live shader (`printLayers.ts`, `liveExtras.ts`, `printEngine.ts`, `livePrinter.ts`, `liveFrame.ts`, `pageTransitions.ts`):**
+- **Simple live shader (`printLayers.ts`, `liveExtras.ts`, `printEngine.ts`, `livePrinter.ts`, `liveFrame.ts`, `flowPrinter.ts`, `pageTransitions.ts`):**
+  Cache flowcharts share the animator clock and print dirty raster patches at up to 60 fps (30 for whole-chart fades or slower patches);
+  current/next scenario mirrors are captured at idle, with only track-edge patches during holds, no draws while paused.
   One hardware-only main-thread WebGL context opens when print turns on (and is disposed/lost
   immediately on switch off). Static `[data-ink]` elements and auto-tagged `[data-live-ink]` text
   nodes (added by `autoTagLiveInk` in `components/print/liveExtras.ts` so live coverage no longer
@@ -424,10 +426,14 @@
   columns. In plain mode with motion enabled, a pure-CSS
   timeline (`content/cache/flowSchedule.ts`, `flowAnimator.tsx`, one `data-run` flip per run)
   names the playing scenario with a progress track and colors only its arrows; Phase 2 runs
-  browser hit, droplet hit, then miss. It loops across both layouts, pausing off-screen, on print switch, and during editor
-  focus/comment blocks. Their baked atoms are stale until the next `npm run bake:print`, so
-  `?print=baked` shows them in DOM ink. Print mode (`html[data-print]`, both live and prebaked) excludes all
-  plain-mode chart rules and remains ink-only. All six Emails Results chart sections now carry
+  browser hit, droplet hit, then miss. Both layouts also animate in hardware print through
+  `components/print/flowPrinter.ts`: blue ink, paper-locked grain, halftone tints, reached solid
+  pills, packets, rings and waiting bars. Software/baked print and reduced motion keep the
+  resting chart. Motion pauses off-screen or in hidden tabs and returns to the still chart
+  during editor focus/comment blocks and transition snapshots; layout and text changes
+  re-capture the sources. Their baked atoms are stale until the next `npm run bake:print`, so
+  `?print=baked` shows them in DOM ink. All print chart styling remains ink-only.
+  All six Emails Results chart sections now carry
   stat-led `##` subheaders in `content/emails/content.tsx` (printed live via auto-generated
   `data-ink` keys and baked in `?print=baked`). In plain mode (`html:not([data-print])`), the Emails
   carousel side controls (`.case-carousel-edge`) render as compact sticky floating pill buttons

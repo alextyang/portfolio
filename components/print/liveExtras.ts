@@ -1,3 +1,4 @@
+import { FlowPrinter } from "./flowPrinter";
 import { place, RASTER } from "./printBands";
 import { liningFamily } from "./liningDigits";
 import { calibrateLiveInkOpacity } from "./pageMirror";
@@ -1543,6 +1544,7 @@ export class LiveExtras {
     readonly frames: FramePrinter;
     readonly rails: RailPrinter;
     readonly flips: FlipPrinter;
+    readonly flows: FlowPrinter;
     private syncRaf = 0;
     private syncUntil = 0;
     private railRaf = 0;
@@ -1553,6 +1555,7 @@ export class LiveExtras {
         this.frames = new FramePrinter(gpu, host);
         this.rails = new RailPrinter(gpu, host);
         this.flips = new FlipPrinter(gpu, host, onReady);
+        this.flows = new FlowPrinter(gpu, host, onReady);
     }
 
     metrics() {
@@ -1566,13 +1569,15 @@ export class LiveExtras {
             railDraws: this.rails.draws,
             pendingExtras: this.pendingCount,
             flip: this.flips.metrics,
+            flow: this.flows.metrics,
         };
     }
 
     get pendingCount() {
-        return this.svgs.queueCount + this.frames.pendingCount + this.rails.pendingCount + this.flips.pendingCount;
+        return this.svgs.queueCount + this.frames.pendingCount + this.rails.pendingCount + this.flips.pendingCount + this.flows.pendingCount;
     }
 
+    // Animated flows start after the transition; their still plates satisfy readiness.
     hasInViewQueued() {
         return this.svgs.hasInViewQueued() || this.frames.hasInViewPending() ||
             this.rails.hasInViewPending() || this.flips.hasInViewPending();
@@ -1589,6 +1594,7 @@ export class LiveExtras {
         this.frames.scan(isVisible);
         this.rails.scan(isVisible, false);
         this.flips.scan(isVisible, false);
+        this.flows.scan(isVisible);
     }
 
     step(deadlineMs: number, inViewOnly = false): boolean {
@@ -1596,6 +1602,7 @@ export class LiveExtras {
         if (this.rails.step(deadlineMs, inViewOnly)) return true;
         if (this.frames.step(deadlineMs, inViewOnly)) return true;
         if (this.flips.step(deadlineMs, inViewOnly)) return true;
+        if (this.flows.step(deadlineMs, inViewOnly)) return true;
         return false;
     }
 
@@ -1664,6 +1671,7 @@ export class LiveExtras {
         this.frames.dispose();
         this.rails.dispose();
         this.flips.dispose();
+        this.flows.dispose();
     }
 }
 

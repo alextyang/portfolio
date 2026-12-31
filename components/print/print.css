@@ -615,14 +615,14 @@ html[data-print-gl="software"] [data-case-page] [data-ink-action] > div:has(+ [d
   -webkit-mask: var(--ink-mask-81) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
   mask: var(--ink-mask-81) 0 0 / var(--ink-mask-tile) var(--ink-mask-tile) repeat;
 }
-[data-ink-ready], [data-ink-ready] * {
+[data-ink-ready]:where(:not([data-print-flow-source])), [data-ink-ready]:where(:not([data-print-flow-source])) * {
   color: transparent !important;
   background-color: transparent !important;
   border-color: transparent !important;
   text-decoration-color: transparent !important;
 }
-[data-ink-ready] :is(svg,img) { opacity: 0 !important }
-[data-ink-ready] :is(svg,img) * { opacity: 0 !important }
+[data-ink-ready]:where(:not([data-print-flow-source])) :is(svg,img) { opacity: 0 !important }
+[data-ink-ready]:where(:not([data-print-flow-source])) :is(svg,img) * { opacity: 0 !important }
 
 @media (prefers-reduced-motion: reduce) {
   [data-ink], [data-ink] *, [data-ink-ready]::before,
@@ -966,7 +966,7 @@ html[data-print-gl="hardware"] [data-live-rail-ready] i {
 html[data-print-gl="hardware"] [data-live-flip-ready] .rf-flip-card {
   opacity: 0 !important;
 }
-html[data-print-gl="hardware"] [data-page-print-overlay] :is([data-print-frame], [data-print-svg], [data-print-rail], [data-print-flip]) {
+html[data-print-gl="hardware"] [data-page-print-overlay] :is([data-print-frame], [data-print-svg], [data-print-rail], [data-print-flip], [data-print-flow]) {
   position: absolute;
   max-width: none;
   pointer-events: none;
@@ -1091,3 +1091,10 @@ html[data-vt-preparing] [data-home-page] > .fixed > div,
     animation-duration: 0ms !important;
   }
 }
+
+/* Keep the static plate until the first successful moving frame. */
+html[data-print-gl="hardware"] [data-live-flow-ready]::before { visibility: hidden; }
+html[data-print-gl="hardware"][data-vt-preparing] [data-live-flow-ready]::before { visibility: visible; }
+html[data-vt-preparing] [data-print-flow] { visibility: hidden; }
+
+html[data-print-gl="hardware"] .cf-flow[data-ink-ready]::before { animation: none !important; }

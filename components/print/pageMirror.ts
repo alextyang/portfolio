@@ -443,6 +443,7 @@ export class PageMirror {
     }
 
     private pseudo(element: Element, parent: DOMRect, name: string) {
+        if (name === "::before" && element.hasAttribute("data-print-flow-source")) return;
         const style = element.ownerDocument.defaultView!.getComputedStyle(element, name);
         if (style.content === "none" || style.content === "normal" || style.display === "none" ||
             transparent(style.backgroundColor)) return;

@@ -65,7 +65,7 @@ function subscribeChoice(callback: (event: Event) => void) {
 
 type Data = Record<string, string | number>;
 type Heat = Record<string, string | number>;
-const REPLAY_OMIT = "[data-page-print-overlay],[data-print-plate],[data-print-still],[data-print-movie],[data-print-defs],[data-glyph-canvas],.genre-print-layer";
+const REPLAY_OMIT = "[data-page-print-overlay],[data-print-plate],[data-print-flow],[data-print-still],[data-print-movie],[data-print-defs],[data-glyph-canvas],.genre-print-layer";
 const INPUTS = ["pointermove", "pointerdown", "touchstart", "wheel", "scroll", "keydown"] as const;
 
 function createVisit(initialRef: string) {
