@@ -423,7 +423,8 @@
   up the right side. Balanced labels stay within gutters, and vertical arrows share fixed
   columns. In plain mode with motion enabled, a pure-CSS
   timeline (`content/cache/flowSchedule.ts`, `flowAnimator.tsx`, one `data-run` flip per run)
-  loops request runs across both layouts, pausing off-screen, on print switch, and during editor
+  names the playing scenario with a progress track and colors only its arrows; Phase 2 runs
+  browser hit, droplet hit, then miss. It loops across both layouts, pausing off-screen, on print switch, and during editor
   focus/comment blocks. Their baked atoms are stale until the next `npm run bake:print`, so
   `?print=baked` shows them in DOM ink. Print mode (`html[data-print]`, both live and prebaked) excludes all
   plain-mode chart rules and remains ink-only. All six Emails Results chart sections now carry

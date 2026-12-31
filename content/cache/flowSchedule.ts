@@ -207,7 +207,7 @@ function buildPreload(): FlowSchedule {
         ["every", "preload", "hit", "added"],
     );
 
-    // Run 1: Full miss (1a + 1b -> 2 -> 3 miss -> 3b -> 4 miss -> 5b -> wait 1.4s -> 6 -> 7)
+    // Run 2: Full miss (1a + 1b -> 2 -> 3 miss -> 3b -> 4 miss -> 5b -> wait 1.4s -> 6 -> 7)
     const m1a = makeStep("1a", 0, HOP_MS);
     const m1b = makeStep("1b", 0, HOP_MS);
     const m2 = makeStep("2", m1a.endMs + STEP_GAP_MS, HOP_MS);
@@ -242,7 +242,7 @@ function buildPreload(): FlowSchedule {
         wait,
     );
 
-    // Run 2: Droplet hit (1a + 1b -> 2 -> 3 miss -> 3b -> 4 hit -> 5a)
+    // Run 1: Droplet hit (1a + 1b -> 2 -> 3 miss -> 3b -> 4 hit -> 5a)
     const d1a = makeStep("1a", 0, HOP_MS);
     const d1b = makeStep("1b", 0, HOP_MS);
     const d2 = makeStep("2", d1a.endMs + STEP_GAP_MS, HOP_MS);
@@ -269,7 +269,7 @@ function buildPreload(): FlowSchedule {
     return {
         id: "preload",
         allSteps: ["1a", "1b", "2", "3", "3a", "3b", "4", "5a", "5b", "6", "7"],
-        runs: [browserHitRun, missRun, dropletHitRun],
+        runs: [browserHitRun, dropletHitRun, missRun],
     };
 }
 

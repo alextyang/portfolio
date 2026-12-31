@@ -45,6 +45,7 @@ type Flow = {
     id: FlowId;
     title: string;
     summary: string;
+    scenarios?: Record<string, string>;
     systems: System[];
     // Upper and lower requests between each pair of neighbouring systems.
     links: [Link, Link][];
@@ -79,6 +80,7 @@ const INITIAL: Flow = {
 
 const RUNTIME: Flow = {
     id: "runtime",
+    scenarios: { miss: "Not in the cache", hit: "Found in the cache" },
     title: "Phase 1: a runtime cache on our droplet",
     summary: "Phase 1, a runtime cache on our droplet. 1: on page load the browser calls the Next.js app instead of Airtable. 2: the app checks its local cache for a saved response. 3a: if found, it sends the data back. 3b: if not, it calls Airtable directly; 4: loads the new response; 5: and sends the data to the browser.",
     systems: [
@@ -106,6 +108,7 @@ const RUNTIME: Flow = {
 
 const PRELOAD: Flow = {
     id: "preload",
+    scenarios: { hit: "Found in browser cache", "droplet-hit": "Found in droplet cache", miss: "Not in either cache" },
     title: "Phase 2: a snapshot preloaded with the page",
     summary: "Phase 2, a snapshot preloaded with the page. 1a: the browser requests the page from Netlify while 1b: the droplet's cache snapshot loads into the browser. 2: Netlify sends the static build. 3: the page's JavaScript checks the local snapshot for a saved response; 3a: if found, it renders with no request. 3b: if not, it calls the Next.js app on the droplet, which 4: checks its own cache. 5a: if found, it sends the data. 5b: if not, it calls Airtable directly; 6: loads the new response; 7: and sends the data to the browser.",
     systems: [
@@ -323,7 +326,7 @@ function Arrow({
     );
 }
 
-// Animated straight connector: resting base arrow + counter-sliding transform reveal & packet.
+// Straight connector with a travelling packet behind the step pills.
 function AnimatedStraightArrow({
     axis,
     start,
@@ -352,13 +355,6 @@ function AnimatedStraightArrow({
             style={anim.style as CSSProperties}
         >
             <RestArrow title={title} schedule={schedule} step={step} axis={axis} start={start} end={end} />
-            <span className="cf-anim-only cf-draw-layer" aria-hidden>
-                <span className="cf-draw-clip">
-                    <span className="cf-draw-inner">
-                        <RestArrow title={title} schedule={schedule} step={step} axis={axis} start={start} end={end} active />
-                    </span>
-                </span>
-            </span>
             <span className="cf-anim-only cf-packet-track" aria-hidden>
                 <span className="cf-packet-move">
                     <span className="cf-packet" />
@@ -368,7 +364,7 @@ function AnimatedStraightArrow({
     );
 }
 
-// Animated double-headed check connector: transform-revealed outward leg to cache, cache rings,
+// Double-headed check connector: outward packet to cache, cache rings,
 // coloured packet returns back, plus optional green save dip on Phase 1 miss.
 function AnimatedCheckArrow({
     axis,
@@ -390,13 +386,6 @@ function AnimatedCheckArrow({
             style={anim.style as CSSProperties}
         >
             <CheckTrack title={title} schedule={schedule} steps={steps} axis={axis} kind={kind} />
-            <span className="cf-anim-only cf-draw-layer is-check-out" aria-hidden>
-                <span className="cf-draw-clip">
-                    <span className="cf-draw-inner">
-                        <CheckTrack title={title} schedule={schedule} steps={steps} axis={axis} kind={kind} active />
-                    </span>
-                </span>
-            </span>
             <span className="cf-anim-only cf-packet-track is-check-out" aria-hidden>
                 <span className="cf-packet-move">
                     <span className="cf-packet" />
@@ -419,13 +408,13 @@ function AnimatedCheckArrow({
 }
 
 // Pills occupy real gaps in the resting SVG shafts; no painted cover is needed in print.
-function Pills({ title, schedule, step, axis, ghost = false }: { title: string; schedule: FlowSchedule; step: Step; axis: "x" | "y"; ghost?: boolean }) {
+function Pills({ title, schedule, step, axis }: { title: string; schedule: FlowSchedule; step: Step; axis: "x" | "y" }) {
     const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     return <span className="cf-pills">{step.pills.map((pill, index) => {
         const anim = stepAnim(schedule, [pill.n]);
-        return <Fragment key={pill.n}>{ghost ? <b className="cf-pill-space" data-n={pill.n} /> : <b className="cf-step" data-kind={pill.kind} {...anim.attrs} style={anim.style as CSSProperties}>
+        return <Fragment key={pill.n}><b className="cf-step" data-kind={pill.kind} {...anim.attrs} style={anim.style as CSSProperties}>
             {editing ? <span data-edit-sync={`${title}::pill:${pill.n}`}>{pill.n}</span> : pill.n}
-        </b>}{index < step.pills.length - 1 && <span className="cf-pill-bridge"><Arrow axis={axis} kind={step.kind} className={ghost ? "cf-active-arrow" : "cf-base-arrow"} /></span>}</Fragment>;
+        </b>{index < step.pills.length - 1 && <span className="cf-pill-bridge"><Arrow axis={axis} kind={step.kind} className="cf-base-arrow" /></span>}</Fragment>;
     })}</span>;
 }
 
@@ -441,36 +430,36 @@ function Label({ title, schedule, step, className = "", style }: {
     </span>;
 }
 
-function RestSegment({ axis, kind, start, end, active = false }: {
-    axis: "x" | "y"; kind: Kind; start?: boolean; end?: boolean; active?: boolean;
+function RestSegment({ axis, kind, start, end }: {
+    axis: "x" | "y"; kind: Kind; start?: boolean; end?: boolean;
 }) {
     return <span className="cf-rest-segment">
-        <Arrow axis={axis} kind={kind} start={start} end={end} className={active ? "cf-active-arrow" : "cf-base-arrow"} />
+        <Arrow axis={axis} kind={kind} start={start} end={end} className="cf-base-arrow" />
     </span>;
 }
 
-function RestArrow({ title, schedule, step, axis, start, end, active = false }: {
-    title: string; schedule: FlowSchedule; step: Step; axis: "x" | "y"; start?: boolean; end?: boolean; active?: boolean;
+function RestArrow({ title, schedule, step, axis, start, end }: {
+    title: string; schedule: FlowSchedule; step: Step; axis: "x" | "y"; start?: boolean; end?: boolean;
 }) {
     return <span className="cf-rest-track">
-        <RestSegment axis={axis} kind={step.kind} start={start} active={active} />
-        <Pills title={title} schedule={schedule} step={step} axis={axis} ghost={active} />
-        <RestSegment axis={axis} kind={step.kind} end={end} active={active} />
+        <RestSegment axis={axis} kind={step.kind} start={start} />
+        <Pills title={title} schedule={schedule} step={step} axis={axis} />
+        <RestSegment axis={axis} kind={step.kind} end={end} />
     </span>;
 }
 
-// The overlay reserves pill space without duplicating any document text or editor fields.
-function CheckTrack({ title, schedule, steps, axis, kind, active = false }: {
-    title: string; schedule: FlowSchedule; steps: Step[]; axis: "x" | "y"; kind: Kind; active?: boolean;
+// Check labels and pills share the same shaft in both layouts.
+function CheckTrack({ title, schedule, steps, axis, kind }: {
+    title: string; schedule: FlowSchedule; steps: Step[]; axis: "x" | "y"; kind: Kind;
 }) {
     return <span className="cf-rest-track">
-        <RestSegment axis={axis} kind={kind} start active={active} />
+        <RestSegment axis={axis} kind={kind} start />
         {steps.map((step, index) => <Fragment key={step.id}>
             <span className="cf-check-step">
-                <Pills title={title} schedule={schedule} step={step} axis={axis} ghost={active} />
-                {!active && <Label title={title} schedule={schedule} step={step} />}
+                <Pills title={title} schedule={schedule} step={step} axis={axis} />
+                <Label title={title} schedule={schedule} step={step} />
             </span>
-            <RestSegment axis={axis} kind={kind} end={index === steps.length - 1} active={active} />
+            <RestSegment axis={axis} kind={kind} end={index === steps.length - 1} />
         </Fragment>)}
     </span>;
 }
@@ -708,6 +697,16 @@ function FlowChart({ flow }: { flow: Flow }) {
                         </div>
                     )}
                 </div>
+                {flow.scenarios && <div className="cf-scenarios">
+                    {schedule.runs.map((run, index) => <span className="cf-scenario" key={run.id}
+                        {...{ [`data-r${index}`]: run.endRing.outcome }}
+                        style={{ "--cf-duration": `${run.totalMs}ms`, "--cf-scenario-color": `var(--chart-${run.endRing.outcome === "hit" ? "good" : "before"})` } as CSSProperties}>
+                        <span className="cf-scenario-track" aria-hidden><i /></span>
+                        {process.env.NEXT_PUBLIC_EDIT === "1"
+                            ? <span data-edit-sync={`${flow.title}::scenario:${run.id}`}>{flow.scenarios![run.id]}</span>
+                            : <span>{flow.scenarios![run.id]}</span>}
+                    </span>)}
+                </div>}
                 <Across flow={flow} schedule={schedule} />
                 <Down flow={flow} schedule={schedule} />
             </div>
