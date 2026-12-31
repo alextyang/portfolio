@@ -1617,7 +1617,7 @@ export class DomEditorController {
     });
 
     // Only text leaves are fields: container styles and animation layers must survive cleanup.
-    document.querySelectorAll<HTMLElement>(".cf-system > span[data-edit-sync], .cf-step > span[data-edit-sync]").forEach((el) => {
+    document.querySelectorAll<HTMLElement>(".cf-system > span[data-edit-sync], .cf-pills .cf-step > span[data-edit-sync]").forEach((el) => {
       const syncKey = el.getAttribute("data-edit-sync")!;
       register(el, {
         baseId: `sync:${stableHash(syncKey)}`,

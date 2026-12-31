@@ -418,7 +418,10 @@
   nits/external systems/axes). Cache flowcharts break out to `--case-width` in both modes, placing
   one box per system side by side with two-way arrows between them and caches under their apps
   (solid every visit, double preloaded, heavy hit, dashed miss); narrow containers turn the same
-  diagram top to bottom with a left request rail. In plain mode with motion enabled, a pure-CSS
+  diagram into full-width stacked boxes with straight vertical arrows. Step pills sit in
+  the arrows, with real gaps in the resting shafts for print; the snapshot return runs
+  up the right side. Balanced labels stay within gutters, and vertical arrows share fixed
+  columns. In plain mode with motion enabled, a pure-CSS
   timeline (`content/cache/flowSchedule.ts`, `flowAnimator.tsx`, one `data-run` flip per run)
   loops request runs across both layouts, pausing off-screen, on print switch, and during editor
   focus/comment blocks. Their baked atoms are stale until the next `npm run bake:print`, so

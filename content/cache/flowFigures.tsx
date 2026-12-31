@@ -14,7 +14,7 @@ import {
    two-way arrows between them, caches under their apps, and inline SVG only for the
    connectors so the print mirror sets all box/label type with the page fonts.
    Wide containers read left to right; narrow ones turn the diagram top to bottom
-   with system names at the box's left padding and request rails to the left.
+   with straight vertical connectors between full-width system boxes.
    In the normal look, server-rendered timing variables drive a pure-CSS transform
    timeline controlled by a single `data-run` attribute flip per run. */
 
@@ -32,7 +32,6 @@ type Link = Step & {
     back?: boolean;
     leftEdge: Edge;
     rightEdge: Edge;
-    alignLeft?: boolean;
 };
 type Node = { label: string; note?: string; cache?: boolean; added?: boolean };
 type System = {
@@ -154,7 +153,6 @@ const PRELOAD: Flow = {
             back: true,
             leftEdge: "node",
             rightEdge: "node",
-            alignLeft: true,
         },
     },
 };
@@ -257,19 +255,19 @@ function legendDimAttrs(schedule: FlowSchedule, kind: LegendKind): Record<string
 /* Connectors ----------------------------------------------------------------------------- */
 
 const HEAD = 11;
-const HALF = 5.5;
-const MID = 7;
+const HALF = 7;
+const MID = 8;
 
 function strokeProps(kind: Kind) {
     return {
         stroke: "currentColor",
-        strokeWidth: kind === "hit" ? 3.75 : kind === "preload" ? 1.75 : 2.5,
+        strokeWidth: kind === "hit" ? 4 : kind === "preload" ? 1.75 : 2.5,
         strokeDasharray: kind === "miss" ? "7 5" : undefined,
     };
 }
 
 function SwatchLine({ kind }: { kind: Kind }) {
-    const offsets = kind === "preload" ? [-2.25, 2.25] : [0];
+    const offsets = kind === "preload" ? [-2.5, 2.5] : [0];
     const props = strokeProps(kind);
     return offsets.map(offset => (
         <line key={offset} x1={0} x2="100%" y1="50%" y2="50%" transform={`translate(0 ${offset})`} {...props} />
@@ -291,11 +289,11 @@ function Arrow({
     className?: string;
 }) {
     const headLen = kind === "hit" ? 12 : HEAD;
-    const headHalf = kind === "hit" ? 6 : HALF;
+    const headHalf = kind === "hit" ? 7.5 : HALF;
     const inset = kind === "preload" ? headLen - 3 : headLen - 1;
     const from = start ? inset : 0;
     const to = end ? inset : 0;
-    const offsets = kind === "preload" ? [-2.25, 2.25] : [0];
+    const offsets = kind === "preload" ? [-2.5, 2.5] : [0];
     const props = strokeProps(kind);
 
     const head = (at: "start" | "end") => {
@@ -334,6 +332,7 @@ function AnimatedStraightArrow({
     dir,
     anim,
     isSharedReturn,
+    title, schedule, step,
 }: {
     axis: "x" | "y";
     start?: boolean;
@@ -342,6 +341,7 @@ function AnimatedStraightArrow({
     dir: "right" | "left" | "up" | "down";
     anim: AnimProps;
     isSharedReturn?: boolean;
+    title: string; schedule: FlowSchedule; step: Step;
 }) {
     return (
         <span
@@ -351,11 +351,11 @@ function AnimatedStraightArrow({
             {...anim.attrs}
             style={anim.style as CSSProperties}
         >
-            <Arrow axis={axis} start={start} end={end} kind={kind} className="cf-base-arrow" />
+            <RestArrow title={title} schedule={schedule} step={step} axis={axis} start={start} end={end} />
             <span className="cf-anim-only cf-draw-layer" aria-hidden>
                 <span className="cf-draw-clip">
                     <span className="cf-draw-inner">
-                        <Arrow axis={axis} start={start} end={end} kind={kind} className="cf-active-arrow" />
+                        <RestArrow title={title} schedule={schedule} step={step} axis={axis} start={start} end={end} active />
                     </span>
                 </span>
             </span>
@@ -374,10 +374,12 @@ function AnimatedCheckArrow({
     axis,
     kind,
     anim,
+    title, schedule, steps,
 }: {
     axis: "x" | "y";
     kind: Kind;
     anim: AnimProps;
+    title: string; schedule: FlowSchedule; steps: Step[];
 }) {
     const hasSave = Object.keys(anim.attrs).some(k => k.startsWith("data-save-"));
     return (
@@ -387,11 +389,11 @@ function AnimatedCheckArrow({
             {...anim.attrs}
             style={anim.style as CSSProperties}
         >
-            <Arrow axis={axis} start end kind={kind} className="cf-base-arrow" />
+            <CheckTrack title={title} schedule={schedule} steps={steps} axis={axis} kind={kind} />
             <span className="cf-anim-only cf-draw-layer is-check-out" aria-hidden>
                 <span className="cf-draw-clip">
                     <span className="cf-draw-inner">
-                        <Arrow axis={axis} start end kind={kind} className="cf-active-arrow" />
+                        <CheckTrack title={title} schedule={schedule} steps={steps} axis={axis} kind={kind} active />
                     </span>
                 </span>
             </span>
@@ -416,228 +418,82 @@ function AnimatedCheckArrow({
     );
 }
 
-// Narrow left-rail U-connector: runs vertically in the 36px left rail and turns right
-// into either the outer box edge (x=33) or the inner node edge (x=47) at fixed offsets
-// within the 56px node rows, so no arrow ever crosses a system name or another arrow.
-// The SVG's own CSS width covers RAIL_W + DOWN_PAD so the print mirror never clips it.
-const RAIL_W = 36;
-const DOWN_PAD = 14;
-const DOWN_GAP = 3;
-
-function ElbowSvg({
-    link,
-    x,
-    topY,
-    botFromBottom,
-    topEnd,
-    botEnd,
-    className = "",
-}: {
-    link: Link;
-    x: number;
-    topY: number;
-    botFromBottom: number;
-    topEnd: number;
-    botEnd: number;
-    className?: string;
-}) {
-    const headLen = link.kind === "hit" ? 10 : 9;
-    const headHalf = link.kind === "hit" ? 5 : 4.5;
-    const props = strokeProps(link.kind);
-    const topLineEnd = link.back ? topEnd - (headLen - 1) : topEnd;
-    const botLineEnd = !link.back ? botEnd - (headLen - 1) : botEnd;
-
-    return (
-        <svg className={`cf-elbow ${className}`.trim()} data-kind={link.kind} aria-hidden>
-            <line x1={x} y1={topY} x2={topLineEnd} y2={topY} strokeLinecap="square" {...props} />
-            <line x1={x} y1={topY + botFromBottom} x2={x} y2="100%" transform={`translate(0 ${-botFromBottom})`} strokeLinecap="square" {...props} />
-            <svg overflow="visible" x="0" y="100%">
-                <line x1={x} y1={-botFromBottom} x2={botLineEnd} y2={-botFromBottom} strokeLinecap="square" {...props} />
-                {!link.back && (
-                    <path d={`M${botEnd} ${-botFromBottom}L${botEnd - headLen} ${-botFromBottom - headHalf}L${botEnd - headLen} ${-botFromBottom + headHalf}Z`} fill="currentColor" />
-                )}
-            </svg>
-            {link.back && (
-                <path d={`M${topEnd} ${topY}L${topEnd - headLen} ${topY - headHalf}L${topEnd - headLen} ${topY + headHalf}Z`} fill="currentColor" />
-            )}
-        </svg>
-    );
+// Pills occupy real gaps in the resting SVG shafts; no painted cover is needed in print.
+function Pills({ title, schedule, step, axis, ghost = false }: { title: string; schedule: FlowSchedule; step: Step; axis: "x" | "y"; ghost?: boolean }) {
+    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
+    return <span className="cf-pills">{step.pills.map((pill, index) => {
+        const anim = stepAnim(schedule, [pill.n]);
+        return <Fragment key={pill.n}>{ghost ? <b className="cf-pill-space" data-n={pill.n} /> : <b className="cf-step" data-kind={pill.kind} {...anim.attrs} style={anim.style as CSSProperties}>
+            {editing ? <span data-edit-sync={`${title}::pill:${pill.n}`}>{pill.n}</span> : pill.n}
+        </b>}{index < step.pills.length - 1 && <span className="cf-pill-bridge"><Arrow axis={axis} kind={step.kind} className={ghost ? "cf-active-arrow" : "cf-base-arrow"} /></span>}</Fragment>;
+    })}</span>;
 }
 
-// Active elbow overlay split into three transform-revealed segments (stub 1, spine, stub 2 + head)
-// so the drawn line tracks the packet centre 1:1 through both corners on the compositor thread.
-function ElbowArrow({
-    link,
-    track,
-    anim,
-    style,
-}: {
-    link: Link;
-    track: "inner" | "outer";
-    anim: AnimProps;
-    style: CSSProperties;
-}) {
-    const x = track === "outer" ? 8 : 20;
-    const topY = track === "outer" ? 35 : 46;
-    const botFromBottom = track === "outer" ? 35 : 46;
-    const topEnd = (link.leftEdge === "node" ? RAIL_W + DOWN_PAD : RAIL_W) - DOWN_GAP;
-    const botEnd = (link.rightEdge === "node" ? RAIL_W + DOWN_PAD : RAIL_W) - DOWN_GAP;
-    const topLen = topEnd - x;
-    const botLen = botEnd - x;
-    const startX = (link.back ? botEnd : topEnd) - x;
-    const endX = (link.back ? topEnd : botEnd) - x;
-    const isSharedReturn = link.pills.length > 1;
-    const headLen = link.kind === "hit" ? 10 : 9;
-    const headHalf = link.kind === "hit" ? 5 : 4.5;
-    const props = strokeProps(link.kind);
-    const strokeW = props.strokeWidth;
-    const hw = strokeW / 2;
-
-    const topSegClass = link.back ? "cf-eseg is-seg3" : "cf-eseg is-seg1";
-    const botSegClass = link.back ? "cf-eseg is-seg1" : "cf-eseg is-seg3";
-    const topCornerClass = link.back ? "cf-eseg-corner is-c2" : "cf-eseg-corner is-c1";
-    const botCornerClass = link.back ? "cf-eseg-corner is-c1" : "cf-eseg-corner is-c2";
-
-    return (
-        <div
-            className={`cf-elbow-wrap${isSharedReturn ? " is-return" : ""}`}
-            data-kind={link.kind}
-            data-dir={link.back ? "up" : "down"}
-            {...anim.attrs}
-            style={{ ...style, ...anim.style } as CSSProperties}
-        >
-            <ElbowSvg link={link} x={x} topY={topY} botFromBottom={botFromBottom} topEnd={topEnd} botEnd={botEnd} className="cf-base-arrow" />
-            <span className="cf-anim-only cf-draw-layer cf-elbow-segs" data-kind={link.kind} aria-hidden>
-                {/* Top horizontal leg */}
-                <span className={topSegClass} style={{ top: `${topY - 7}px`, left: `${x}px`, width: `${topLen}px`, height: "14px" }}>
-                    <span className="cf-draw-clip">
-                        <span className="cf-draw-inner">
-                            <svg className="cf-eseg-svg cf-active-arrow" data-kind={link.kind} width={topLen} height={14} aria-hidden>
-                                <line x1={0} y1={7} x2={link.back ? topLen - (headLen - 1) : topLen} y2={7} strokeLinecap="butt" {...props} />
-                                {link.back && (
-                                    <path d={`M${topLen} 7L${topLen - headLen} ${7 - headHalf}L${topLen - headLen} ${7 + headHalf}Z`} fill="currentColor" />
-                                )}
-                            </svg>
-                        </span>
-                    </span>
-                </span>
-                {/* Vertical spine in the left rail */}
-                <span className="cf-eseg is-seg2" style={{ top: `${topY}px`, bottom: `${botFromBottom}px`, left: `${x - 7}px`, width: "14px" }}>
-                    <span className="cf-draw-clip">
-                        <span className="cf-draw-inner">
-                            <svg className="cf-eseg-svg cf-active-arrow" data-kind={link.kind} width={14} height="100%" aria-hidden>
-                                <line x1={7} y1={0} x2={7} y2="100%" strokeLinecap="butt" {...props} />
-                            </svg>
-                        </span>
-                    </span>
-                </span>
-                {/* Bottom horizontal leg */}
-                <span className={botSegClass} style={{ bottom: `${botFromBottom - 7}px`, left: `${x}px`, width: `${botLen}px`, height: "14px" }}>
-                    <span className="cf-draw-clip">
-                        <span className="cf-draw-inner">
-                            <svg className="cf-eseg-svg cf-active-arrow" data-kind={link.kind} width={botLen} height={14} aria-hidden>
-                                <line x1={0} y1={7} x2={!link.back ? botLen - (headLen - 1) : botLen} y2={7} strokeLinecap="butt" {...props} />
-                                {!link.back && (
-                                    <path d={`M${botLen} 7L${botLen - headLen} ${7 - headHalf}L${botLen - headLen} ${7 + headHalf}Z`} fill="currentColor" />
-                                )}
-                            </svg>
-                        </span>
-                    </span>
-                </span>
-                {/* Square corner fills appearing right as the packet turns each corner */}
-                <span className={topCornerClass} style={{ top: `${topY - hw}px`, left: `${x - hw}px`, width: `${strokeW}px`, height: `${strokeW}px` }} />
-                <span className={botCornerClass} style={{ bottom: `${botFromBottom - hw}px`, left: `${x - hw}px`, width: `${strokeW}px`, height: `${strokeW}px` }} />
-            </span>
-            <span
-                className="cf-anim-only cf-elbow-pkt-box"
-                aria-hidden
-                style={{
-                    top: `${topY}px`,
-                    bottom: `${botFromBottom}px`,
-                    left: `${x}px`,
-                    width: `${Math.max(topEnd, botEnd) - x}px`,
-                    "--sx": `${startX}px`,
-                    "--ex": `${endX}px`,
-                } as CSSProperties}
-            >
-                <span className="cf-epkt-y">
-                    <span className="cf-epkt-x">
-                        <span className="cf-packet" />
-                    </span>
-                </span>
-            </span>
-        </div>
-    );
-}
-
-// Narrow labels sit beside vertical connectors, so each carries a small direction glyph.
-function Direction({ back, kind, anim }: { back?: boolean; kind: Kind; anim: AnimProps }) {
-    return (
-        <svg
-            className="cf-direction"
-            data-kind={kind}
-            viewBox="0 0 10 14"
-            aria-hidden
-            {...anim.attrs}
-            style={anim.style as CSSProperties}
-        >
-            <path d={back ? "M5 0L0 6H3.6V14H6.4V6H10Z" : "M5 14L0 8H3.6V0H6.4V8H10Z"} fill="currentColor" />
-        </svg>
-    );
-}
-
-function Label({
-    title,
-    schedule,
-    step,
-    direction,
-    back,
-    className = "",
-    style,
-}: {
-    title: string;
-    schedule: FlowSchedule;
-    step: Step;
-    direction?: boolean;
-    back?: boolean;
-    className?: string;
-    style?: CSSProperties;
+function Label({ title, schedule, step, className = "", style }: {
+    title: string; schedule: FlowSchedule; step: Step; className?: string; style?: CSSProperties;
 }) {
     const editing = process.env.NEXT_PUBLIC_EDIT === "1";
-    const textAnim = stepAnim(schedule, step.pills.map(p => p.n));
-    return (
-        <span className={`cf-label ${className}`.trim()} style={style}>
-            {direction && (
-                <>
-                    <Direction back={back} kind={step.kind} anim={textAnim} />
-                    {"\u2060"}
-                </>
-            )}
-            {step.pills.map((pill, idx) => {
-                const pillAnim = stepAnim(schedule, [pill.n]);
-                return (
-                    <Fragment key={pill.n}>
-                        <b
-                            className={idx < step.pills.length - 1 ? "cf-step is-paired" : "cf-step"}
-                            data-kind={pill.kind}
-                            {...pillAnim.attrs}
-                            style={pillAnim.style as CSSProperties}
-                        >
-                            {editing ? <span data-edit-sync={`${title}::pill:${pill.n}`}>{pill.n}</span> : pill.n}
-                        </b>
-                        {"\u2060"}
-                    </Fragment>
-                );
-            })}
-            <span
-                className="cf-label-text"
-                {...textAnim.attrs}
-                style={textAnim.style as CSSProperties}
-            >
-                {editing ? <span data-edit-sync={`${title}::step:${step.id}`}>{step.text}</span> : step.text}
-            </span>
+    const anim = stepAnim(schedule, step.pills.map(p => p.n));
+    return <span className={`cf-label ${className}`.trim()} style={style}>
+        <span className="cf-label-text" {...anim.attrs} style={anim.style as CSSProperties}>
+            {editing ? <span data-edit-sync={`${title}::step:${step.id}`}>{step.text}</span> : step.text}
         </span>
-    );
+    </span>;
+}
+
+function RestSegment({ axis, kind, start, end, active = false }: {
+    axis: "x" | "y"; kind: Kind; start?: boolean; end?: boolean; active?: boolean;
+}) {
+    return <span className="cf-rest-segment">
+        <Arrow axis={axis} kind={kind} start={start} end={end} className={active ? "cf-active-arrow" : "cf-base-arrow"} />
+    </span>;
+}
+
+function RestArrow({ title, schedule, step, axis, start, end, active = false }: {
+    title: string; schedule: FlowSchedule; step: Step; axis: "x" | "y"; start?: boolean; end?: boolean; active?: boolean;
+}) {
+    return <span className="cf-rest-track">
+        <RestSegment axis={axis} kind={step.kind} start={start} active={active} />
+        <Pills title={title} schedule={schedule} step={step} axis={axis} ghost={active} />
+        <RestSegment axis={axis} kind={step.kind} end={end} active={active} />
+    </span>;
+}
+
+// The overlay reserves pill space without duplicating any document text or editor fields.
+function CheckTrack({ title, schedule, steps, axis, kind, active = false }: {
+    title: string; schedule: FlowSchedule; steps: Step[]; axis: "x" | "y"; kind: Kind; active?: boolean;
+}) {
+    return <span className="cf-rest-track">
+        <RestSegment axis={axis} kind={kind} start active={active} />
+        {steps.map((step, index) => <Fragment key={step.id}>
+            <span className="cf-check-step">
+                <Pills title={title} schedule={schedule} step={step} axis={axis} ghost={active} />
+                {!active && <Label title={title} schedule={schedule} step={step} />}
+            </span>
+            <RestSegment axis={axis} kind={kind} end={index === steps.length - 1} active={active} />
+        </Fragment>)}
+    </span>;
+}
+
+function Connector({ title, schedule, link, axis, className = "" }: {
+    title: string; schedule: FlowSchedule; link: Link; axis: "x" | "y"; className?: string;
+}) {
+    return <div className={`cf-connector ${className}`} data-back={link.back ? "true" : "false"}
+        data-pills={link.pills.length} data-start={link.back ? link.rightEdge : link.leftEdge}>
+        <AnimatedStraightArrow axis={axis} start={link.back} end={!link.back} kind={link.kind}
+            dir={axis === "x" ? (link.back ? "left" : "right") : (link.back ? "up" : "down")}
+            anim={stepAnim(schedule, link.pills.map(p => p.n))} isSharedReturn={link.pills.length > 1}
+            title={title} schedule={schedule} step={link} />
+        <Label title={title} schedule={schedule} step={link} />
+    </div>;
+}
+
+function Check({ title, schedule, system }: { title: string; schedule: FlowSchedule; system: System }) {
+    const steps = system.check!;
+    return <div className="cf-check" data-count={steps.length}>
+        <AnimatedCheckArrow axis="y" kind={system.checkKind ?? "every"}
+            anim={stepAnim(schedule, [steps[0].id], true)} title={title} schedule={schedule} steps={steps} />
+    </div>;
 }
 
 function Rings({ rings, role }: { rings: AnimProps[]; role: string }) {
@@ -715,265 +571,81 @@ function Box({
     );
 }
 
-/* Wide: one box per system side by side, two-way arrows between them ---------------------- */
-
+/* Both layouts use the same system rows and straight connectors. */
 function Across({ flow, schedule }: { flow: Flow; schedule: FlowSchedule }) {
-    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     const { title, systems, links, preload } = flow;
-    const cached = systems.some(system => system.cache);
     const column = (index: number) => 2 * index + 1;
-    return (
-        <div
-            className="cf-across"
-            style={{
-                gridTemplateColumns: `repeat(${systems.length - 1}, minmax(0, var(--cf-system)) minmax(0, var(--cf-gutter))) minmax(0, var(--cf-system))`,
-                gridTemplateRows: cached ? "auto var(--cf-node) minmax(var(--cf-check), auto) var(--cf-node) auto" : "auto var(--cf-node) auto",
-            }}
-        >
-            {systems.map((system, index) => {
-                const role = roleOf(system.name);
-                const boxRings = arrivalRingsFor(schedule, `box:${index}`);
-                const checkStep = system.check?.[0];
-                const checkAnim = checkStep ? stepAnim(schedule, [checkStep.id], true) : null;
-                return (
-                    <Fragment key={index}>
-                        <div className="cf-frame" data-role={role} style={{ gridColumn: column(index), gridRow: system.cache ? "1 / 5" : "1 / 3" }}>
-                            <Rings rings={boxRings} role={role} />
-                        </div>
-                        <div
-                            className="cf-system"
-                            data-role={role}
-                            style={{ gridColumn: column(index), gridRow: 1 }}
-                        >
-                            {editing ? <span data-edit-sync={`${title}::system:${index}`}>{system.name}</span> : system.name}
-                        </div>
-                        <Box title={title} schedule={schedule} nodeKey={`app:${index}`} node={system.app} role={role} style={{ gridColumn: column(index), gridRow: 2 }} />
-                        {system.cache && checkAnim && (
-                            <>
-                                <div className="cf-check" style={{ gridColumn: column(index), gridRow: 3 }}>
-                                    <AnimatedCheckArrow axis="y" kind={system.checkKind ?? "every"} anim={checkAnim} />
-                                    <span className="cf-check-steps">
-                                        {system.check?.map(step => (
-                                            <Label key={step.id} title={title} schedule={schedule} step={step} />
-                                        ))}
-                                    </span>
-                                </div>
-                                <Box title={title} schedule={schedule} nodeKey={`cache:${index}`} node={system.cache} role={role} style={{ gridColumn: column(index), gridRow: 4 }} />
-                            </>
-                        )}
-                    </Fragment>
-                );
-            })}
-            {links.map(([upper, lower], index) => {
-                const upperAnim = stepAnim(schedule, upper.pills.map(p => p.n));
-                const lowerAnim = stepAnim(schedule, lower.pills.map(p => p.n));
-                return (
-                    <Fragment key={index}>
-                        <Label
-                            title={title}
-                            schedule={schedule}
-                            step={upper}
-                            className={`is-above ${upper.back && !upper.alignLeft ? "is-right" : "is-left"}`}
-                            style={{ gridColumn: column(index) + 1, gridRow: 1 }}
-                        />
-                        <div className="cf-pair" style={{ gridColumn: column(index) + 1, gridRow: 2 }}>
-                            <div className="cf-link-slot" data-left={upper.leftEdge} data-right={upper.rightEdge}>
-                                <AnimatedStraightArrow
-                                    axis="x"
-                                    start={upper.back}
-                                    end={!upper.back}
-                                    kind={upper.kind}
-                                    dir={upper.back ? "left" : "right"}
-                                    anim={upperAnim}
-                                    isSharedReturn={upper.pills.length > 1}
-                                />
-                            </div>
-                            <div className="cf-link-slot" data-left={lower.leftEdge} data-right={lower.rightEdge}>
-                                <AnimatedStraightArrow
-                                    axis="x"
-                                    start={lower.back}
-                                    end={!lower.back}
-                                    kind={lower.kind}
-                                    dir={lower.back ? "left" : "right"}
-                                    anim={lowerAnim}
-                                    isSharedReturn={lower.pills.length > 1}
-                                />
-                            </div>
-                        </div>
-                        <Label
-                            title={title}
-                            schedule={schedule}
-                            step={lower}
-                            className={`is-below ${lower.back && !lower.alignLeft ? "is-right" : "is-left"}`}
-                            style={{ gridColumn: column(index) + 1, gridRow: 3 }}
-                        />
-                    </Fragment>
-                );
-            })}
-            {preload && (
-                <>
-                    <div className="cf-pair is-preload" style={{ gridColumn: column(preload.after) + 1, gridRow: 4 }}>
-                        <div className="cf-link-slot" data-left={preload.request.leftEdge} data-right={preload.request.rightEdge}>
-                            <AnimatedStraightArrow
-                                axis="x"
-                                start={preload.request.back}
-                                end={!preload.request.back}
-                                kind={preload.request.kind}
-                                dir={preload.request.back ? "left" : "right"}
-                                anim={stepAnim(schedule, preload.request.pills.map(p => p.n))}
-                            />
-                        </div>
-                    </div>
-                    <Label
-                        title={title}
-                        schedule={schedule}
-                        step={preload.request}
-                        className={`is-below is-preload ${preload.request.back && !preload.request.alignLeft ? "is-right" : "is-left"}`}
-                        style={{ gridColumn: column(preload.after) + 1, gridRow: 5 }}
-                    />
-                </>
-            )}
-        </div>
-    );
+    return <div className="cf-across" style={{
+        gridTemplateColumns: `repeat(${systems.length - 1}, minmax(0, var(--cf-system)) minmax(0, var(--cf-gutter))) minmax(0, var(--cf-system))`,
+        gridTemplateRows: systems.some(system => system.cache) ? "auto var(--cf-node) var(--cf-check) var(--cf-node) minmax(var(--cf-pad), auto)" : "auto var(--cf-node) minmax(var(--cf-pad), auto)",
+    }}>
+        {systems.map((system, index) => <SystemRows key={index} title={title} schedule={schedule} system={system} index={index} column={column(index)} row={1} />)}
+        {links.map((pair, index) => <div key={index} className="cf-pair" style={{ gridColumn: column(index) + 1, gridRow: "2 / -1" }}>
+            {pair.map((link, side) => <div key={link.id} className="cf-link-slot" data-left={link.leftEdge} data-right={link.rightEdge}>
+                <Connector title={title} schedule={schedule} link={link} axis="x" className={side === 0 ? "is-upper" : "is-lower"} />
+            </div>)}
+        </div>)}
+        {preload && <div className="cf-pair is-preload" style={{ gridColumn: column(preload.after) + 1, gridRow: "4 / -1" }}>
+            <div className="cf-link-slot" data-left={preload.request.leftEdge} data-right={preload.request.rightEdge}>
+                <Connector title={title} schedule={schedule} link={preload.request} axis="x" className="is-lower" />
+            </div>
+        </div>}
+    </div>;
 }
 
-/* Narrow: the same diagram turned top to bottom ------------------------------------------- */
+function SystemRows({ title, schedule, system, index, column, row, crossed = false }: {
+    title: string; schedule: FlowSchedule; system: System; index: number; column: number; row: number; crossed?: boolean;
+}) {
+    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
+    const role = roleOf(system.name);
+    return <Fragment>
+        <div className="cf-frame" data-role={role} style={{ gridColumn: column, gridRow: `${row} / span ${system.cache ? 4 : 2}` }}>
+            <Rings rings={arrivalRingsFor(schedule, `box:${index}`)} role={role} />
+        </div>
+        <div className="cf-system" data-role={role} style={{ gridColumn: column, gridRow: row }}>
+            {editing ? <span data-edit-sync={`${title}::system:${index}`}>{system.name}</span> : system.name}
+        </div>
+        <Box title={title} schedule={schedule} nodeKey={`app:${index}`} node={system.app} role={role}
+            className={crossed ? "is-crossed" : ""} style={{ gridColumn: column, gridRow: row + 1 }} />
+        {system.cache && <Fragment>
+            <div className={crossed ? "cf-check-slot is-crossed" : "cf-check-slot"} style={{ gridColumn: column, gridRow: row + 2 }}>
+                <Check title={title} schedule={schedule} system={system} />
+            </div>
+            <Box title={title} schedule={schedule} nodeKey={`cache:${index}`} node={system.cache} role={role}
+                style={{ gridColumn: column, gridRow: row + 3 }} />
+        </Fragment>}
+    </Fragment>;
+}
 
 function Down({ flow, schedule }: { flow: Flow; schedule: FlowSchedule }) {
-    const editing = process.env.NEXT_PUBLIC_EDIT === "1";
     const { title, systems, links, preload } = flow;
-    const cached = systems.some(system => system.cache);
-
-    const rowTracks: string[] = [];
-    const headRow: number[] = [];
-    const nodeRow: number[] = [];
-    const checkRow: (number | undefined)[] = [];
-    const gutterRow: number[] = [];
-
+    const tracks: string[] = [];
+    const rows: number[] = [];
+    const gutters: number[] = [];
     systems.forEach((system, index) => {
-        headRow.push(rowTracks.length + 1);
-        rowTracks.push("auto");
-        nodeRow.push(rowTracks.length + 1);
-        rowTracks.push("var(--cf-node)");
-        if (system.check) {
-            checkRow.push(rowTracks.length + 1);
-            rowTracks.push("auto");
-        } else {
-            checkRow.push(undefined);
-        }
+        rows.push(tracks.length + 1);
+        tracks.push("auto", "minmax(var(--cf-node), auto)");
+        if (system.cache) tracks.push(system.check!.length > 1 ? "var(--cf-check-double)" : "var(--cf-check)", "minmax(var(--cf-node), auto)");
+        tracks.push("var(--cf-pad)");
         if (index < systems.length - 1) {
-            gutterRow.push(rowTracks.length + 1);
-            rowTracks.push("minmax(var(--cf-gap), auto)");
+            gutters.push(tracks.length + 1);
+            tracks.push(preload?.after === index ? "var(--cf-cross-gap)" : "var(--cf-gap)");
         }
     });
-
-    return (
-        <div
-            className={cached ? "cf-down is-cached" : "cf-down"}
-            style={{
-                gridTemplateColumns: cached
-                    ? "var(--cf-rail-w) minmax(0, 6fr) 2.25rem minmax(0, 5fr)"
-                    : "var(--cf-rail-w) minmax(0, 1fr)",
-                gridTemplateRows: rowTracks.join(" "),
-            }}
-        >
-            {systems.map((system, index) => {
-                const role = roleOf(system.name);
-                const crossedCheck = preload !== undefined && preload.after === index;
-                const boxRings = arrivalRingsFor(schedule, `box:${index}`);
-                const checkStep = system.check?.[0];
-                const checkAnim = checkStep ? stepAnim(schedule, [checkStep.id], true) : null;
-                return (
-                    <Fragment key={index}>
-                        <div
-                            className="cf-frame"
-                            data-role={role}
-                            style={{ gridColumn: "2 / -1", gridRow: `${headRow[index]} / span ${system.check ? 3 : 2}` }}
-                        >
-                            <Rings rings={boxRings} role={role} />
-                        </div>
-                        <div
-                            className="cf-system"
-                            data-role={role}
-                            style={{ gridColumn: "2 / -1", gridRow: headRow[index] }}
-                        >
-                            {editing ? <span data-edit-sync={`${title}::system:${index}`}>{system.name}</span> : system.name}
-                        </div>
-                        <Box
-                            title={title}
-                            schedule={schedule}
-                            nodeKey={`app:${index}`}
-                            node={system.app}
-                            role={role}
-                            className={system.cache ? "is-app is-split" : "is-app"}
-                            style={{ gridColumn: system.cache ? 2 : "2 / -1", gridRow: nodeRow[index] }}
-                        />
-                        {system.cache && checkAnim && (
-                            <>
-                                <div className="cf-check" style={{ gridColumn: 3, gridRow: nodeRow[index] }}>
-                                    <AnimatedCheckArrow axis="x" kind={system.checkKind ?? "every"} anim={checkAnim} />
-                                </div>
-                                <Box
-                                    title={title}
-                                    schedule={schedule}
-                                    nodeKey={`cache:${index}`}
-                                    node={system.cache}
-                                    role={role}
-                                    className="is-cache"
-                                    style={{ gridColumn: 4, gridRow: nodeRow[index] }}
-                                />
-                            </>
-                        )}
-                        {system.check && checkRow[index] !== undefined && (
-                            <div
-                                className={crossedCheck ? "cf-check-steps is-crossed" : "cf-check-steps"}
-                                style={{ gridColumn: "2 / -1", gridRow: checkRow[index] }}
-                            >
-                                {system.check.map(step => (
-                                    <Label key={step.id} title={title} schedule={schedule} step={step} />
-                                ))}
-                            </div>
-                        )}
-                    </Fragment>
-                );
-            })}
-            {links.map(([upper, lower], index) => {
-                const crossing = preload?.after === index ? preload.request : undefined;
-                const span = `${nodeRow[index]} / ${nodeRow[index + 1] + 1}`;
-                const upperAnim = stepAnim(schedule, upper.pills.map(p => p.n));
-                const lowerAnim = stepAnim(schedule, lower.pills.map(p => p.n));
-                return (
-                    <Fragment key={index}>
-                        <div
-                            className={crossing ? "cf-labels is-crossed" : "cf-labels"}
-                            style={{ gridColumn: "2 / -1", gridRow: gutterRow[index] }}
-                        >
-                            <Label title={title} schedule={schedule} step={upper} direction back={upper.back} />
-                            <Label title={title} schedule={schedule} step={lower} direction back={lower.back} />
-                            {crossing && <Label title={title} schedule={schedule} step={crossing} direction back={crossing.back} className="is-preload" />}
-                        </div>
-                        <ElbowArrow link={upper} track="inner" anim={upperAnim} style={{ gridColumn: 1, gridRow: span }} />
-                        <ElbowArrow link={lower} track="outer" anim={lowerAnim} style={{ gridColumn: 1, gridRow: span }} />
-                        {crossing && (
-                            <div
-                                className="cf-preload-rail"
-                                style={{ gridColumn: 4, gridRow: `${(checkRow[index] ?? gutterRow[index])} / ${nodeRow[index + 1]}` }}
-                            >
-                                <AnimatedStraightArrow
-                                    axis="y"
-                                    start={crossing.back}
-                                    end={!crossing.back}
-                                    kind={crossing.kind}
-                                    dir={crossing.back ? "up" : "down"}
-                                    anim={stepAnim(schedule, crossing.pills.map(p => p.n))}
-                                />
-                            </div>
-                        )}
-                    </Fragment>
-                );
-            })}
-        </div>
-    );
+    return <div className="cf-down" style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: tracks.join(" ") }}>
+        {systems.map((system, index) => <Fragment key={index}>
+            <SystemRows title={title} schedule={schedule} system={system} index={index} column={1} row={rows[index]}
+                crossed={preload !== undefined && index === preload.after + 1} />
+            {links[index] && [...links[index]].sort((a, b) => Number(Boolean(a.back)) - Number(Boolean(b.back))).map((link, side) => <Fragment key={link.id}>
+                <div className={preload?.after === index ? "cf-gap is-crossed" : "cf-gap"} style={{ gridColumn: 1, gridRow: gutters[index] }}>
+                    <Connector title={title} schedule={schedule} link={link} axis="y" className={link.back ? "is-reply" : "is-request"} />
+                </div>
+                {side === 0 && preload?.after === index && <div className="cf-preload-rail" style={{ gridColumn: 1, gridRow: `${rows[preload.after] + 4} / ${rows[preload.after + 1] + 3}` }}>
+                    <Connector title={title} schedule={schedule} link={preload.request} axis="y" className="is-crossing" />
+                </div>}
+            </Fragment>)}
+        </Fragment>)}
+    </div>;
 }
 
 function FlowChart({ flow }: { flow: Flow }) {
@@ -1007,6 +679,7 @@ function FlowChart({ flow }: { flow: Flow }) {
         <div
             data-ink={inkKey(flow.title)}
             className="cf-flow"
+            data-flow={flow.id}
             data-systems={flow.systems.length}
             role="img"
             aria-label={flow.summary}

@@ -1875,38 +1875,28 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on {
    same diagram top to bottom with system names at the box's left padding. */
 .cf-flow {
   --cf-pad: 14px;
-  --cf-node: 3.5rem;
+  --cf-node: 3.25rem;
   --cf-check: 5.25rem;
-  --cf-gap: 4.25rem;
+  --cf-check-double: 9rem;
+  --cf-pill-height: calc(.85rem * 1.25 + .16rem + 4px);
+  --cf-gap: 100px;
+  --cf-cross-gap: 148px;
   --cf-system: 18fr;
   --cf-gutter: 16fr;
   --cf-arrow-gap: 3px;
-  --cf-rail-w: 36px;
   container-type: inline-size;
   font-family: var(--sans), sans-serif;
-  font-weight: 325;
   color: var(--text-heading);
 }
-
 .cf-body {
   max-width: calc(var(--cf-systems) * 180px + (var(--cf-systems) - 1) * 160px);
   margin-inline: auto;
 }
-
-.cf-flow .rf-legend {
-  justify-content: flex-start;
-}
-
-.cf-across,
-.cf-down {
-  display: grid;
-  padding-bottom: var(--cf-pad);
-}
-
-.cf-down {
-  display: none;
-}
-
+.cf-flow .rf-legend { justify-content: flex-start; }
+.cf-across, .cf-down { display: grid; padding-bottom: var(--cf-pad); }
+.cf-across { --cf-pad: 16px; padding-bottom: 0; }
+.cf-down { display: none; }
+.cf-flow[data-systems="4"] .cf-across { --cf-check: 9rem; }
 .cf-frame {
   position: relative;
   z-index: 0;
@@ -1914,18 +1904,15 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on {
   border: 2px solid var(--text-heading);
   border-radius: 3px;
 }
-
 .cf-system {
   position: relative;
   z-index: 1;
-  align-self: start;
-  padding: 0.7rem var(--cf-pad) 0.75rem;
+  padding: .7rem var(--cf-pad) .75rem;
   font-family: var(--serif), serif;
   font-size: 1rem;
   font-weight: 550;
   line-height: 1.2;
 }
-
 .cf-node {
   position: relative;
   z-index: 1;
@@ -1934,329 +1921,127 @@ html[data-print] .printer-switch:not([data-anim]) .printer-img-on {
   align-items: center;
   justify-content: center;
   margin-inline: var(--cf-pad);
-  padding: 0 0.45rem;
+  padding: 0 .45rem;
   border: 2px solid var(--text-heading);
   border-radius: 4px;
   background-color: var(--background);
   text-align: center;
-  font-size: 0.875rem;
+  font-size: .8125rem;
   font-weight: 500;
   line-height: 1.2;
 }
-
-.cf-node small {
-  display: block;
-  margin-top: 0.1rem;
-  font-size: 0.7rem;
-  font-weight: 400;
-}
-
-.cf-node.is-added {
-  background-color: var(--text-heading);
-  color: var(--background);
-}
-
-.cf-arrow {
+.cf-node small { display: block; margin-top: .1rem; font-size: .7rem; font-weight: 400; }
+.cf-node.is-added { background-color: var(--text-heading); color: var(--background); }
+.cf-arrow { display: block; flex: none; overflow: visible; color: var(--text-heading); }
+.cf-arrow.is-x { width: 0; min-width: 100%; height: 16px; }
+.cf-arrow.is-y { width: 16px; height: 0; min-height: 100%; }
+.cf-pair { position: relative; z-index: 2; display: flex; flex-direction: column; align-self: start; gap: 10px; padding-top: calc(var(--cf-node) / 2 - 21px); }
+.cf-pair.is-preload { padding-top: calc(var(--cf-node) / 2 - 8px); }
+.cf-link-slot { display: flex; align-items: center; }
+.cf-link-slot[data-left="box"] { margin-left: var(--cf-arrow-gap); --cf-label-left: 2px; }
+.cf-link-slot[data-left="node"] { margin-left: calc(var(--cf-arrow-gap) - var(--cf-pad)); --cf-label-left: calc(var(--cf-pad) + 2px); }
+.cf-link-slot[data-right="box"] { margin-right: var(--cf-arrow-gap); --cf-label-right: 2px; }
+.cf-link-slot[data-right="node"] { margin-right: calc(var(--cf-arrow-gap) - var(--cf-pad)); --cf-label-right: calc(var(--cf-pad) + 2px); }
+.cf-connector { position: relative; width: 100%; --cf-stub: 2px; }
+.cf-connector[data-start="node"] { --cf-stub: calc(var(--cf-pad) + 2px); }
+.cf-label { display: block; font-size: .8125rem; font-weight: 400; line-height: 1.35; color: var(--text-copy); text-wrap: balance; }
+.cf-connector > .cf-label { position: absolute; z-index: 1; }
+.cf-across .cf-connector > .cf-label { left: var(--cf-label-left); right: var(--cf-label-right); width: auto; }
+.cf-across .cf-connector[data-back="false"] > .cf-label { text-align: left; }
+.cf-across .cf-connector[data-back="true"] > .cf-label { text-align: right; }
+.cf-across .is-upper > .cf-label { bottom: calc(50% + .7rem + 7px); }
+.cf-across .is-lower > .cf-label { position: static; margin: calc(.7rem - 1px) var(--cf-label-right) 0 var(--cf-label-left); }
+.cf-across .cf-connector[data-start="box"] { --cf-stub: 0px; }
+.cf-across .cf-connector[data-start="box"] .cf-arrow-wrap { width: calc(100% - 2px); }
+.cf-across .cf-connector[data-start="box"][data-back="false"] .cf-arrow-wrap { margin-left: 2px; }
+.cf-step, .cf-pill-space {
+  position: relative;
+  z-index: 4;
   display: block;
   flex: none;
-  overflow: visible;
-  color: var(--text-heading);
-}
-
-/* Zero intrinsic length so arrows fill their grid track instead of stretching it. */
-.cf-arrow.is-x {
-  width: 0;
-  min-width: 100%;
-  height: 14px;
-}
-
-.cf-arrow.is-y {
-  width: 14px;
-  height: 0;
-  min-height: 100%;
-}
-
-.cf-pair {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 8px;
-}
-
-.cf-link-slot {
-  display: flex;
-  align-items: center;
-}
-
-.cf-link-slot[data-left="box"] {
-  margin-left: var(--cf-arrow-gap);
-}
-
-.cf-link-slot[data-left="node"] {
-  margin-left: calc(var(--cf-arrow-gap) - var(--cf-pad));
-}
-
-.cf-link-slot[data-right="box"] {
-  margin-right: var(--cf-arrow-gap);
-}
-
-.cf-link-slot[data-right="node"] {
-  margin-right: calc(var(--cf-arrow-gap) - var(--cf-pad));
-}
-
-.cf-label {
-  position: relative;
-  z-index: 1;
-  display: block;
-  padding-inline: 0.4rem;
-  font-size: 0.8125rem;
-  font-weight: 400;
-  line-height: 1.35;
-  text-wrap: balance;
-}
-
-.cf-label.is-above {
-  align-self: end;
-  padding-bottom: 0.45rem;
-}
-
-.cf-label.is-below {
-  align-self: start;
-  padding-top: 0.45rem;
-}
-
-.cf-label.is-right {
-  text-align: right;
-}
-
-.cf-label.is-left {
-  text-align: left;
-}
-
-/* Reply labels break like the original drawings: "If found, / send data", "Load new / response". */
-.cf-across .cf-label.is-below.is-right {
-  max-width: 8.5rem;
-  justify-self: end;
-  text-wrap: wrap;
-}
-
-.cf-step {
-  display: inline-block;
-  vertical-align: baseline;
-  min-width: 1.45rem;
-  margin-right: 0.35em;
-  padding: 0 0.25rem;
+  min-width: 1.55rem;
+  padding: .08rem .42rem;
   border: 2px solid var(--text-heading);
   border-radius: 3px;
   background-color: var(--text-heading);
   color: var(--background);
   text-align: center;
   font-family: var(--serif), serif;
-  font-size: 0.8rem;
+  font-size: .85rem;
   font-weight: 600;
   font-variant-numeric: lining-nums;
-  line-height: 1.2;
+  line-height: 1.25;
+  white-space: nowrap;
 }
-
-.cf-step.is-paired {
-  margin-right: 0.22em;
-}
-
-.cf-step[data-kind="miss"] {
-  background-color: var(--background);
-  color: var(--text-heading);
-}
-
-/* Check between an app node and its local cache. */
-.cf-check {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: stretch;
-  gap: 0.35rem;
-  margin: 0 8px 0 11px;
-  padding: var(--cf-arrow-gap) 0;
-}
-
-.cf-check-steps {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.35rem;
-  min-width: 0;
-  padding-block: 0.4rem;
-}
-
-.cf-check-steps .cf-label {
-  padding-inline: 0;
-  font-size: 0.78rem;
-}
-
-.cf-swatch {
-  display: inline-block;
-  width: 1.6rem;
-  height: 0.65rem;
-  color: var(--text-heading);
-}
-
-.cf-direction {
-  display: inline-block;
-  vertical-align: -0.15em;
-  width: 0.55rem;
-  height: 0.8rem;
-  margin-right: 0.32rem;
-  color: var(--text-heading);
-}
-
-/* Narrow: systems stack top to bottom; U-shaped request connectors run in the left rail. */
-.cf-down .cf-system {
-  padding: 0.65rem var(--cf-pad) 0.5rem;
-}
-
-.cf-down .cf-node.is-app.is-split {
-  margin-right: 0;
-}
-
-.cf-down .cf-node.is-cache {
-  margin-left: 0;
-}
-
-.cf-down .cf-check {
-  align-items: center;
-  margin: 0;
-  padding: 0 var(--cf-arrow-gap);
-}
-
-.cf-down .cf-check-steps {
-  position: relative;
-  z-index: 1;
-  padding: 0.5rem var(--cf-pad) 0.1rem;
-}
-
-.cf-down .cf-check-steps.is-crossed {
-  padding-right: 2.35rem;
-}
-
-.cf-down .cf-labels {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.4rem;
-  padding: calc(var(--cf-pad) + 0.5rem) var(--cf-pad) 0.65rem;
-}
-
-.cf-down .cf-labels.is-crossed {
-  padding-right: 2.35rem;
-}
-
-.cf-down .cf-labels .cf-label {
-  padding-inline: 0;
-  text-align: left;
-}
-
-.cf-elbow-wrap {
-  position: relative;
-  z-index: 2;
-  width: calc(100% + var(--cf-pad));
-  height: 100%;
-  pointer-events: none;
-}
-
-.cf-elbow {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-  color: var(--text-heading);
-}
-
-.cf-arrow-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: none;
-}
-
-.cf-arrow-wrap.is-x {
-  width: 100%;
-  height: 14px;
-}
-
-.cf-arrow-wrap.is-y {
-  width: 14px;
-  height: 100%;
-  align-self: stretch;
-}
-
-/* Animation-only layers stay completely hidden at rest, in print mode, and with reduced motion. */
-.cf-anim-only {
-  display: none;
-  pointer-events: none;
-}
-
-/* Switching to print mode mid-run must yield the complete static chart immediately
-   with no lingering opacity transition or animation frames. */
+.cf-pill-space { visibility: hidden; }
+.cf-pill-space::before { content: attr(data-n); }
+.cf-step[data-kind="miss"] { background-color: var(--background); color: var(--text-heading); }
+.cf-pills { position: relative; z-index: 4; display: flex; flex: none; gap: 0; }
+.cf-pill-bridge { display: flex; align-items: center; justify-content: center; flex: 0 0 3px; width: 3px; }
+.cf-arrow-wrap.is-y .cf-pill-bridge { width: 16px; height: 3px; }
+.cf-rest-track { display: flex; align-items: center; width: 100%; height: 100%; }
+.cf-rest-segment { display: flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0; min-height: 0; align-self: stretch; }
+.cf-arrow-wrap { position: relative; display: flex; align-items: center; flex: none; }
+.cf-arrow-wrap.is-x { width: 100%; height: 16px; }
+.cf-arrow-wrap.is-y { width: 1.875rem; height: 100%; align-self: stretch; }
+.cf-arrow-wrap.is-y .cf-rest-track { flex-direction: column; }
+.cf-arrow-wrap.is-y .cf-rest-segment { width: 16px; align-self: center; }
+.cf-across .cf-connector[data-back="false"] .cf-rest-segment:first-child,
+.cf-across .cf-connector[data-back="true"] .cf-rest-segment:last-child { flex: 0 0 var(--cf-stub); }
+/* A request from the outer frame begins with its pill, with no preceding shaft. */
+.cf-across .cf-connector[data-start="box"][data-back="false"] .cf-rest-segment:first-child .cf-arrow,
+.cf-across .cf-connector[data-start="box"][data-back="true"] .cf-rest-segment:last-child .cf-arrow { display: none; }
+.cf-check-slot { min-width: 0; }
+.cf-check { position: relative; height: 100%; margin-inline: var(--cf-pad); padding-block: 3px; }
+.cf-check > .cf-arrow-wrap { position: absolute; top: 3px; bottom: 3px; height: auto; }
+.cf-check .cf-rest-segment { min-height: 19px; }
+.cf-check { container-type: inline-size; }
+.cf-check-step { position: relative; flex: none; width: 100%; }
+.cf-arrow-wrap.is-y .cf-pills { width: 100%; flex-direction: column; align-items: center; }
+.cf-check-step > .cf-label { position: absolute; left: calc(100% + 7px); top: 50%; transform: translateY(-50%); width: calc(100cqw - 1.875rem - 7px); }
+.cf-swatch { display: inline-block; width: 1.6rem; height: .65rem; color: var(--text-heading); }
+.cf-anim-only { display: none; pointer-events: none; }
 html[data-print] .cf-flow,
 html[data-print] .cf-flow *,
 html[data-print] .cf-flow :is(svg, img),
-html[data-print] .cf-flow :is(svg, img) * {
-  animation: none !important;
-  transition: none !important;
+html[data-print] .cf-flow :is(svg, img) * { animation: none !important; transition: none !important; }
+/* Narrow systems retain the app / check / cache stack; only straight arrows join boxes. */
+.cf-down { --cf-node: 2.25rem; --cf-check: 5rem; container-type: inline-size; }
+.cf-down .cf-node:has(small) { padding-block: 6px; }
+.cf-down .cf-node.is-crossed, .cf-down .cf-check-slot.is-crossed { margin-right: calc(var(--cf-pad) + 40px); }
+.cf-down .cf-check-slot.is-crossed .cf-check { margin-right: 0; }
+.cf-gap { position: relative; margin-block: 4px; margin-inline: var(--cf-pad); --cf-label-lead: max(0px, calc(.8125rem * 1.35 - var(--cf-pill-height) / 2)); }
+.cf-gap > .cf-connector { position: absolute; top: 0; bottom: 0; width: 1.875rem; }
+.cf-gap > .is-request { left: 0; }
+.cf-gap > .is-reply { left: 36px; }
+.cf-gap > .cf-connector[data-start="box"] { bottom: 1px; --cf-label-lead: 0px; }
+.cf-gap .cf-connector > .cf-label { left: 72px; width: calc(var(--cf-gap-label-width, 100cqw) - 114px); }
+.cf-gap .is-reply > .cf-label { left: 36px; }
+.cf-gap .cf-connector[data-back="false"] > .cf-label { top: calc(var(--cf-label-lead) + var(--cf-pill-height) / 2); transform: translateY(-50%); }
+.cf-gap .cf-connector[data-back="true"] > .cf-label { bottom: calc(var(--cf-label-lead) + var(--cf-pill-height) / 2); transform: translateY(50%); }
+.cf-gap .cf-connector[data-back="true"][data-pills="2"] > .cf-label { bottom: calc(var(--cf-label-lead) + var(--cf-pill-height) * 1.5 + 3px); }
+.cf-gap.is-crossed { --cf-gap-label-width: calc(100cqw - 40px); }
+.cf-down .cf-pills { flex-direction: column; align-items: center; }
+.cf-gap .cf-connector[data-back="false"] .cf-rest-segment:first-child,
+.cf-gap .cf-connector[data-back="true"] .cf-rest-segment:last-child { flex: 0 0 var(--cf-label-lead); }
+.cf-preload-rail { position: relative; z-index: 2; width: 1.875rem; justify-self: end; margin-right: var(--cf-pad); margin-block: 3px; --cf-cross-pill-top: calc(var(--cf-pad) + var(--cf-cross-gap) / 2 - .75rem - 3px); }
+.cf-preload-rail .cf-connector { height: 100%; }
+.cf-preload-rail .cf-rest-segment:first-child { flex: 0 0 var(--cf-cross-pill-top); }
+.cf-preload-rail .cf-label { right: 2.5rem; top: calc(var(--cf-cross-pill-top) + var(--cf-pill-height) / 2); transform: translateY(-50%); width: calc(100cqw - 160px); text-align: right; }
+@container (max-width: 459px) {
+  .cf-across { display: none; }
+  .cf-down { display: grid; }
+  .cf-body { max-width: 30rem; }
 }
-
-.cf-preload-rail {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  justify-self: end;
-  margin: var(--cf-arrow-gap) calc(var(--cf-pad) + 0.45rem) var(--cf-arrow-gap) 0;
+@container (max-width: 754px) {
+  .cf-flow[data-flow="runtime"] .cf-across { display: none; }
+  .cf-flow[data-flow="runtime"] .cf-down { display: grid; }
+  .cf-flow[data-flow="runtime"] .cf-body { max-width: 30rem; }
 }
-
-/* Switch to the turned layout only when the wide diagram stops fitting cleanly. */
-@container (max-width: 639px) {
-  .cf-across {
-    display: none;
-  }
-
-  .cf-down {
-    display: grid;
-  }
-
-  .cf-body {
-    max-width: 30rem;
-  }
-}
-
-@container (max-width: 1039px) {
-  .cf-flow[data-systems="4"] .cf-across {
-    display: none;
-  }
-
-  .cf-flow[data-systems="4"] .cf-down {
-    display: grid;
-  }
-
-  .cf-flow[data-systems="4"] .cf-body {
-    max-width: 30rem;
-  }
-}
-
-@container (max-width: 349px) {
-  .cf-down .cf-node {
-    padding-inline: 0.25rem;
-    font-size: 0.78rem;
-  }
-
-  .cf-down .cf-node small {
-    font-size: 0.64rem;
-    line-height: 1.15;
-  }
+@container (max-width: 1052px) {
+  .cf-flow[data-systems="4"] .cf-across { display: none; }
+  .cf-flow[data-systems="4"] .cf-down { display: grid; }
+  .cf-flow[data-systems="4"] .cf-body { max-width: 30rem; }
 }
 
 /* Plain-mode chart restyling (html:not([data-print]) only).
@@ -2839,6 +2624,8 @@ html:not([data-print]) .rf-ledger-foot {
 }
 
 /* Cache request flowcharts ------------------------------------------------------------ */
+html:not([data-print]) .cf-flow { --cf-pill-height: calc(.75rem * 1.25 + .16rem + 3px); }
+
 html:not([data-print]) .cf-flow .rf-chart-head {
   margin-bottom: 1rem;
 }
@@ -2852,19 +2639,19 @@ html:not([data-print]) .cf-flow .rf-swatch.is-cache {
   background: var(--chart-good);
 }
 
-html:not([data-print]) :is(.cf-arrow, .cf-elbow, .cf-direction, .cf-swatch) {
+html:not([data-print]) :is(.cf-arrow, .cf-swatch) {
   color: var(--chart-ink);
 }
 
-html:not([data-print]) :is(.cf-arrow, .cf-elbow, .cf-direction, .cf-swatch)[data-kind="preload"] {
+html:not([data-print]) :is(.cf-arrow, .cf-swatch)[data-kind="preload"] {
   color: var(--chart-accent);
 }
 
-html:not([data-print]) :is(.cf-arrow, .cf-elbow, .cf-direction, .cf-swatch)[data-kind="hit"] {
+html:not([data-print]) :is(.cf-arrow, .cf-swatch)[data-kind="hit"] {
   color: var(--chart-good);
 }
 
-html:not([data-print]) :is(.cf-arrow, .cf-elbow, .cf-direction, .cf-swatch)[data-kind="miss"] {
+html:not([data-print]) :is(.cf-arrow, .cf-swatch)[data-kind="miss"] {
   color: var(--chart-before);
 }
 
@@ -2902,19 +2689,13 @@ html:not([data-print]) .cf-system[data-role="droplet"] {
 
 html:not([data-print]) .cf-node {
   border: 1.5px solid var(--chart-border);
-  border-radius: 10px;
+  border-radius: 8px;
   background-color: #ffffff;
   color: var(--text-heading);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  box-shadow: none;
 }
 
-html:not([data-print]) .cf-node[data-role="browser"]:not([data-kind="cache"]) {
-  border-color: rgba(24, 117, 148, 0.45);
-}
 
-html:not([data-print]) .cf-node[data-role="droplet"]:not([data-kind="cache"]):not(.is-added) {
-  border-color: rgba(45, 56, 138, 0.4);
-}
 
 html:not([data-print]) .cf-node[data-kind="cache"] {
   border-color: rgba(35, 116, 59, 0.55);
@@ -2926,29 +2707,29 @@ html:not([data-print]) .cf-node.is-added {
   border-color: var(--chart-accent);
   background-color: var(--chart-accent);
   color: #ffffff;
-  box-shadow: 0 2px 6px rgba(45, 56, 138, 0.18);
+  box-shadow: none;
 }
 
 html:not([data-print]) .cf-node[data-kind="cache"].is-added {
   border-color: var(--chart-good);
   background-color: var(--chart-good);
   color: #ffffff;
-  box-shadow: 0 2px 6px rgba(35, 116, 59, 0.2);
+  box-shadow: none;
 }
 
 html:not([data-print]) .cf-label {
   color: var(--text-copy);
 }
 
-html:not([data-print]) .cf-step {
-  min-width: 1.45rem;
-  padding: 0.06rem 0.4rem;
+html:not([data-print]) :is(.cf-step, .cf-pill-space) {
+  min-width: 1.5rem;
+  padding: .08rem .42rem;
   border: 1.5px solid var(--chart-ink);
   border-radius: 999px;
   background-color: var(--chart-ink);
   color: #ffffff;
   font-family: var(--sans), sans-serif;
-  font-size: 0.72rem;
+  font-size: .75rem;
   font-weight: 600;
   line-height: 1.25;
 }
@@ -2969,6 +2750,8 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
   color: var(--chart-before-text);
 }
 
+/* All moving layers share the exact axis of the resting segments. */
+.cf-arrow-wrap.is-y > .cf-packet-track { left: calc(50% - 8px); right: auto; width: 16px; }
 /* Cache flowchart animation (plain look only, zero layout shift, pure CSS timeline).
    Print mode (`html[data-print]`) and `prefers-reduced-motion: reduce` exclude every rule
    below and keep `.cf-anim-only` at `display: none`, so switching mid-run yields the exact
@@ -3003,27 +2786,14 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
   }
 
   /* Connectors: dim unreached base lines to 30%, restore at end of hold. */
-  html:not([data-print]) .cf-flow[data-run$="a"] :is(.cf-base-arrow, .cf-direction) {
+  html:not([data-print]) .cf-flow[data-run$="a"] .cf-base-arrow {
     opacity: 0.3;
     animation: cf-undim-a 480ms ease-out var(--cf-rest) forwards;
   }
 
-  html:not([data-print]) .cf-flow[data-run$="b"] :is(.cf-base-arrow, .cf-direction) {
+  html:not([data-print]) .cf-flow[data-run$="b"] .cf-base-arrow {
     opacity: 0.3;
     animation: cf-undim-b 480ms ease-out var(--cf-rest) forwards;
-  }
-
-  /* Direction glyphs in narrow layout brighten when their step arrives. */
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-direction[data-r0],
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-direction[data-r1],
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-direction[data-r2] {
-    animation: cf-undim-a 220ms ease-out var(--cf-t) both;
-  }
-
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-direction[data-r0],
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-direction[data-r1],
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-direction[data-r2] {
-    animation: cf-undim-b 220ms ease-out var(--cf-t) both;
   }
 
   /* Active draw overlay + packet layers (pure transform reveals, zero clip-path) */
@@ -3040,32 +2810,6 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
     overflow: hidden;
   }
 
-  html:not([data-print]) .cf-elbow-segs {
-    overflow: visible;
-    color: var(--chart-ink);
-  }
-
-  html:not([data-print]) .cf-elbow-segs[data-kind="preload"] { color: var(--chart-accent); }
-  html:not([data-print]) .cf-elbow-segs[data-kind="hit"] { color: var(--chart-good); }
-  html:not([data-print]) .cf-elbow-segs[data-kind="miss"] { color: var(--chart-before); }
-
-  html:not([data-print]) .cf-eseg {
-    position: absolute;
-    overflow: hidden;
-  }
-
-  html:not([data-print]) .cf-eseg-svg {
-    display: block;
-    overflow: visible;
-    color: inherit;
-  }
-
-  html:not([data-print]) .cf-eseg-corner {
-    position: absolute;
-    background-color: currentColor;
-    opacity: 0;
-  }
-
   html:not([data-print]) .cf-draw-clip {
     overflow: hidden;
   }
@@ -3079,31 +2823,26 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
     color: var(--chart-ink);
   }
 
-  html:not([data-print]) [data-kind="preload"] > .cf-packet-track,
-  html:not([data-print]) [data-kind="preload"] > .cf-elbow-pkt-box {
+  html:not([data-print]) [data-kind="preload"] > .cf-packet-track {
     color: var(--chart-accent);
   }
 
-  html:not([data-print]) [data-kind="hit"] > .cf-packet-track,
-  html:not([data-print]) [data-kind="hit"] > .cf-elbow-pkt-box {
+  html:not([data-print]) [data-kind="hit"] > .cf-packet-track {
     color: var(--chart-good);
   }
 
-  html:not([data-print]) [data-kind="miss"] > .cf-packet-track,
-  html:not([data-print]) [data-kind="miss"] > .cf-elbow-pkt-box {
+  html:not([data-print]) [data-kind="miss"] > .cf-packet-track {
     color: var(--chart-before);
   }
 
   /* Shared return arrow (3a/5, 5a/7) draws amber on miss runs and green on hit runs. */
-  html:not([data-print]) .cf-flow[data-run^="0"] .is-return[data-r0="miss"] :is(.cf-elbow-segs, .cf-active-arrow, .cf-packet-track, .cf-elbow-pkt-box),
-  html:not([data-print]) .cf-flow[data-run^="1"] .is-return[data-r1="miss"] :is(.cf-elbow-segs, .cf-active-arrow, .cf-packet-track, .cf-elbow-pkt-box),
-  html:not([data-print]) .cf-flow[data-run^="2"] .is-return[data-r2="miss"] :is(.cf-elbow-segs, .cf-active-arrow, .cf-packet-track, .cf-elbow-pkt-box) {
+  html:not([data-print]) .cf-flow[data-run^="0"] .is-return[data-r0="miss"] :is(.cf-active-arrow, .cf-packet-track),
+  html:not([data-print]) .cf-flow[data-run^="1"] .is-return[data-r1="miss"] :is(.cf-active-arrow, .cf-packet-track),
+  html:not([data-print]) .cf-flow[data-run^="2"] .is-return[data-r2="miss"] :is(.cf-active-arrow, .cf-packet-track) {
     color: var(--chart-before);
   }
 
-  html:not([data-print]) .cf-packet-move,
-  html:not([data-print]) .cf-epkt-y,
-  html:not([data-print]) .cf-epkt-x {
+  html:not([data-print]) .cf-packet-move {
     position: absolute;
     inset: 0;
   }
@@ -3130,27 +2869,15 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
     transform: translate(-50%, -50%);
   }
 
-  html:not([data-print]) .cf-elbow-pkt-box {
-    position: absolute;
-    z-index: 3;
-    color: var(--chart-ink);
-  }
-
-  html:not([data-print]) .cf-elbow-pkt-box .cf-packet {
-    top: 0;
-    left: 0;
-    transform: translate(-50%, -50%);
-  }
-
   /* Active draw layer visibility: hidden until step starts, fades out at end of hold. */
-  html:not([data-print]) .cf-flow[data-run="0a"] :is(.cf-arrow-wrap, .cf-elbow-wrap)[data-r0] > .cf-draw-layer,
-  html:not([data-print]) .cf-flow[data-run="1a"] :is(.cf-arrow-wrap, .cf-elbow-wrap)[data-r1] > .cf-draw-layer,
-  html:not([data-print]) .cf-flow[data-run="2a"] :is(.cf-arrow-wrap, .cf-elbow-wrap)[data-r2] > .cf-draw-layer {
+  html:not([data-print]) .cf-flow[data-run="0a"] .cf-arrow-wrap[data-r0] > .cf-draw-layer,
+  html:not([data-print]) .cf-flow[data-run="1a"] .cf-arrow-wrap[data-r1] > .cf-draw-layer,
+  html:not([data-print]) .cf-flow[data-run="2a"] .cf-arrow-wrap[data-r2] > .cf-draw-layer {
     animation: cf-show-a 1ms linear var(--cf-t) both, cf-fade-out-a 420ms ease-out calc(var(--cf-rest) + 80ms) forwards;
   }
-  html:not([data-print]) .cf-flow[data-run="0b"] :is(.cf-arrow-wrap, .cf-elbow-wrap)[data-r0] > .cf-draw-layer,
-  html:not([data-print]) .cf-flow[data-run="1b"] :is(.cf-arrow-wrap, .cf-elbow-wrap)[data-r1] > .cf-draw-layer,
-  html:not([data-print]) .cf-flow[data-run="2b"] :is(.cf-arrow-wrap, .cf-elbow-wrap)[data-r2] > .cf-draw-layer {
+  html:not([data-print]) .cf-flow[data-run="0b"] .cf-arrow-wrap[data-r0] > .cf-draw-layer,
+  html:not([data-print]) .cf-flow[data-run="1b"] .cf-arrow-wrap[data-r1] > .cf-draw-layer,
+  html:not([data-print]) .cf-flow[data-run="2b"] .cf-arrow-wrap[data-r2] > .cf-draw-layer {
     animation: cf-show-b 1ms linear var(--cf-t) both, cf-fade-out-b 420ms ease-out calc(var(--cf-rest) + 80ms) forwards;
   }
 
@@ -3239,112 +2966,6 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
     animation: cf-counter-down-b var(--cf-hop) var(--cf-hop-ease) var(--cf-t) both;
   }
 
-  /* Narrow U-elbow 3-segment counter-sliding transform reveals (exact 0/12/88/100% match to packet) */
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0] .is-seg1 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1] .is-seg1 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2] .is-seg1 > .cf-draw-clip {
-    animation: cf-eseg1-clip-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0] .is-seg1 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1] .is-seg1 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2] .is-seg1 > .cf-draw-clip {
-    animation: cf-eseg1-clip-b var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0] .is-seg1 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1] .is-seg1 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2] .is-seg1 .cf-draw-inner {
-    animation: cf-eseg1-inner-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0] .is-seg1 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1] .is-seg1 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2] .is-seg1 .cf-draw-inner {
-    animation: cf-eseg1-inner-b var(--cf-hop) linear var(--cf-t) both;
-  }
-
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0][data-dir="down"] .is-seg2 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1][data-dir="down"] .is-seg2 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2][data-dir="down"] .is-seg2 > .cf-draw-clip {
-    animation: cf-eseg2-down-clip-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0][data-dir="down"] .is-seg2 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1][data-dir="down"] .is-seg2 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2][data-dir="down"] .is-seg2 > .cf-draw-clip {
-    animation: cf-eseg2-down-clip-b var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0][data-dir="down"] .is-seg2 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1][data-dir="down"] .is-seg2 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2][data-dir="down"] .is-seg2 .cf-draw-inner {
-    animation: cf-eseg2-down-inner-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0][data-dir="down"] .is-seg2 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1][data-dir="down"] .is-seg2 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2][data-dir="down"] .is-seg2 .cf-draw-inner {
-    animation: cf-eseg2-down-inner-b var(--cf-hop) linear var(--cf-t) both;
-  }
-
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0][data-dir="up"] .is-seg2 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1][data-dir="up"] .is-seg2 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2][data-dir="up"] .is-seg2 > .cf-draw-clip {
-    animation: cf-eseg2-up-clip-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0][data-dir="up"] .is-seg2 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1][data-dir="up"] .is-seg2 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2][data-dir="up"] .is-seg2 > .cf-draw-clip {
-    animation: cf-eseg2-up-clip-b var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0][data-dir="up"] .is-seg2 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1][data-dir="up"] .is-seg2 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2][data-dir="up"] .is-seg2 .cf-draw-inner {
-    animation: cf-eseg2-up-inner-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0][data-dir="up"] .is-seg2 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1][data-dir="up"] .is-seg2 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2][data-dir="up"] .is-seg2 .cf-draw-inner {
-    animation: cf-eseg2-up-inner-b var(--cf-hop) linear var(--cf-t) both;
-  }
-
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0] .is-seg3 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1] .is-seg3 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2] .is-seg3 > .cf-draw-clip {
-    animation: cf-eseg3-clip-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0] .is-seg3 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1] .is-seg3 > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2] .is-seg3 > .cf-draw-clip {
-    animation: cf-eseg3-clip-b var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0] .is-seg3 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1] .is-seg3 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2] .is-seg3 .cf-draw-inner {
-    animation: cf-eseg3-inner-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0] .is-seg3 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1] .is-seg3 .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2] .is-seg3 .cf-draw-inner {
-    animation: cf-eseg3-inner-b var(--cf-hop) linear var(--cf-t) both;
-  }
-
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0] .is-c1,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1] .is-c1,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2] .is-c1 {
-    animation: cf-ec1-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0] .is-c1,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1] .is-c1,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2] .is-c1 {
-    animation: cf-ec1-b var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0] .is-c2,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1] .is-c2,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2] .is-c2 {
-    animation: cf-ec2-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0] .is-c2,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1] .is-c2,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2] .is-c2 {
-    animation: cf-ec2-b var(--cf-hop) linear var(--cf-t) both;
-  }
-
   /* Straight packet travel */
   html:not([data-print]) .cf-flow[data-run="0a"] .cf-arrow-wrap[data-r0][data-dir="right"] .cf-packet-move,
   html:not([data-print]) .cf-flow[data-run="1a"] .cf-arrow-wrap[data-r1][data-dir="right"] .cf-packet-move,
@@ -3402,51 +3023,6 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
     animation: cf-pkt-vis-b var(--cf-hop) linear var(--cf-t) both;
   }
 
-  /* Narrow U-elbow packet travel (GPU transform-only via nested Y and X wrappers) */
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0][data-dir="down"] .cf-epkt-y,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1][data-dir="down"] .cf-epkt-y,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2][data-dir="down"] .cf-epkt-y {
-    animation: cf-elbow-y-down-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0][data-dir="down"] .cf-epkt-y,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1][data-dir="down"] .cf-epkt-y,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2][data-dir="down"] .cf-epkt-y {
-    animation: cf-elbow-y-down-b var(--cf-hop) linear var(--cf-t) both;
-  }
-
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0][data-dir="up"] .cf-epkt-y,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1][data-dir="up"] .cf-epkt-y,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2][data-dir="up"] .cf-epkt-y {
-    animation: cf-elbow-y-up-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0][data-dir="up"] .cf-epkt-y,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1][data-dir="up"] .cf-epkt-y,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2][data-dir="up"] .cf-epkt-y {
-    animation: cf-elbow-y-up-b var(--cf-hop) linear var(--cf-t) both;
-  }
-
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0] .cf-epkt-x,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1] .cf-epkt-x,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2] .cf-epkt-x {
-    animation: cf-elbow-x-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0] .cf-epkt-x,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1] .cf-epkt-x,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2] .cf-epkt-x {
-    animation: cf-elbow-x-b var(--cf-hop) linear var(--cf-t) both;
-  }
-
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-elbow-wrap[data-r0] .cf-packet,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-elbow-wrap[data-r1] .cf-packet,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-elbow-wrap[data-r2] .cf-packet {
-    animation: cf-pkt-vis-a var(--cf-hop) linear var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-elbow-wrap[data-r0] .cf-packet,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-elbow-wrap[data-r1] .cf-packet,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-elbow-wrap[data-r2] .cf-packet {
-    animation: cf-pkt-vis-b var(--cf-hop) linear var(--cf-t) both;
-  }
-
   /* Check arrows: outward 280ms transform reveal to cache, return 280ms in hit (green) or miss (amber). */
   html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow.is-y[data-r0] > .cf-draw-layer > .cf-draw-clip,
   html:not([data-print]) .cf-flow[data-run="1a"] .cf-check-arrow.is-y[data-r1] > .cf-draw-layer > .cf-draw-clip,
@@ -3469,26 +3045,6 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
     animation: cf-counter-down-b 280ms var(--cf-hop-ease) var(--cf-t) both;
   }
 
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow.is-x[data-r0] > .cf-draw-layer > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-check-arrow.is-x[data-r1] > .cf-draw-layer > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-check-arrow.is-x[data-r2] > .cf-draw-layer > .cf-draw-clip {
-    animation: cf-reveal-right-a 280ms var(--cf-hop-ease) var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-check-arrow.is-x[data-r0] > .cf-draw-layer > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-check-arrow.is-x[data-r1] > .cf-draw-layer > .cf-draw-clip,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-check-arrow.is-x[data-r2] > .cf-draw-layer > .cf-draw-clip {
-    animation: cf-reveal-right-b 280ms var(--cf-hop-ease) var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow.is-x[data-r0] > .cf-draw-layer .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-check-arrow.is-x[data-r1] > .cf-draw-layer .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-check-arrow.is-x[data-r2] > .cf-draw-layer .cf-draw-inner {
-    animation: cf-counter-right-a 280ms var(--cf-hop-ease) var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-check-arrow.is-x[data-r0] > .cf-draw-layer .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-check-arrow.is-x[data-r1] > .cf-draw-layer .cf-draw-inner,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-check-arrow.is-x[data-r2] > .cf-draw-layer .cf-draw-inner {
-    animation: cf-counter-right-b 280ms var(--cf-hop-ease) var(--cf-t) both;
-  }
 
   /* Check outward packet */
   html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow.is-y[data-r0] > .is-check-out .cf-packet-move,
@@ -3502,16 +3058,6 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
     animation: cf-move-down-b 280ms var(--cf-hop-ease) var(--cf-t) both;
   }
 
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow.is-x[data-r0] > .is-check-out .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-check-arrow.is-x[data-r1] > .is-check-out .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-check-arrow.is-x[data-r2] > .is-check-out .cf-packet-move {
-    animation: cf-move-right-a 280ms var(--cf-hop-ease) var(--cf-t) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-check-arrow.is-x[data-r0] > .is-check-out .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-check-arrow.is-x[data-r1] > .is-check-out .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-check-arrow.is-x[data-r2] > .is-check-out .cf-packet-move {
-    animation: cf-move-right-b 280ms var(--cf-hop-ease) var(--cf-t) both;
-  }
 
   html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow[data-r0] > .is-check-out .cf-packet,
   html:not([data-print]) .cf-flow[data-run="1a"] .cf-check-arrow[data-r1] > .is-check-out .cf-packet,
@@ -3548,16 +3094,6 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
     animation: cf-move-up-b 280ms var(--cf-hop-ease) var(--cf-ret) both;
   }
 
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow.is-x[data-r0] > .is-check-back .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-check-arrow.is-x[data-r1] > .is-check-back .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-check-arrow.is-x[data-r2] > .is-check-back .cf-packet-move {
-    animation: cf-move-left-a 280ms var(--cf-hop-ease) var(--cf-ret) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-check-arrow.is-x[data-r0] > .is-check-back .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-check-arrow.is-x[data-r1] > .is-check-back .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-check-arrow.is-x[data-r2] > .is-check-back .cf-packet-move {
-    animation: cf-move-left-b 280ms var(--cf-hop-ease) var(--cf-ret) both;
-  }
 
   html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow[data-r0] > .is-check-back .cf-packet,
   html:not([data-print]) .cf-flow[data-run="1a"] .cf-check-arrow[data-r1] > .is-check-back .cf-packet,
@@ -3586,16 +3122,6 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
     animation: cf-move-down-b 380ms var(--cf-hop-ease) var(--cf-save) both;
   }
 
-  html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow.is-x[data-save-r0] > .is-check-save .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="1a"] .cf-check-arrow.is-x[data-save-r1] > .is-check-save .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="2a"] .cf-check-arrow.is-x[data-save-r2] > .is-check-save .cf-packet-move {
-    animation: cf-move-right-a 380ms var(--cf-hop-ease) var(--cf-save) both;
-  }
-  html:not([data-print]) .cf-flow[data-run="0b"] .cf-check-arrow.is-x[data-save-r0] > .is-check-save .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="1b"] .cf-check-arrow.is-x[data-save-r1] > .is-check-save .cf-packet-move,
-  html:not([data-print]) .cf-flow[data-run="2b"] .cf-check-arrow.is-x[data-save-r2] > .is-check-save .cf-packet-move {
-    animation: cf-move-right-b 380ms var(--cf-hop-ease) var(--cf-save) both;
-  }
 
   html:not([data-print]) .cf-flow[data-run="0a"] .cf-check-arrow[data-save-r0] > .is-check-save .cf-packet,
   html:not([data-print]) .cf-flow[data-run="1a"] .cf-check-arrow[data-save-r1] > .is-check-save .cf-packet,
@@ -3821,85 +3347,6 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
 @keyframes cf-counter-up-a { from { transform: translateY(-100%); } to { transform: translateY(0%); } }
 @keyframes cf-counter-up-b { from { transform: translateY(-100%); } to { transform: translateY(0%); } }
 
-@keyframes cf-eseg1-clip-a {
-  0% { opacity: 1; transform: translateX(100%); }
-  12%, 100% { opacity: 1; transform: translateX(0%); }
-}
-@keyframes cf-eseg1-clip-b {
-  0% { opacity: 1; transform: translateX(100%); }
-  12%, 100% { opacity: 1; transform: translateX(0%); }
-}
-@keyframes cf-eseg1-inner-a {
-  0% { transform: translateX(-100%); }
-  12%, 100% { transform: translateX(0%); }
-}
-@keyframes cf-eseg1-inner-b {
-  0% { transform: translateX(-100%); }
-  12%, 100% { transform: translateX(0%); }
-}
-
-@keyframes cf-eseg2-down-clip-a {
-  0%, 11.9% { opacity: 0; transform: translateY(-100%); }
-  12% { opacity: 1; transform: translateY(-100%); }
-  88%, 100% { opacity: 1; transform: translateY(0%); }
-}
-@keyframes cf-eseg2-down-clip-b {
-  0%, 11.9% { opacity: 0; transform: translateY(-100%); }
-  12% { opacity: 1; transform: translateY(-100%); }
-  88%, 100% { opacity: 1; transform: translateY(0%); }
-}
-@keyframes cf-eseg2-down-inner-a {
-  0%, 12% { transform: translateY(100%); }
-  88%, 100% { transform: translateY(0%); }
-}
-@keyframes cf-eseg2-down-inner-b {
-  0%, 12% { transform: translateY(100%); }
-  88%, 100% { transform: translateY(0%); }
-}
-
-@keyframes cf-eseg2-up-clip-a {
-  0%, 11.9% { opacity: 0; transform: translateY(100%); }
-  12% { opacity: 1; transform: translateY(100%); }
-  88%, 100% { opacity: 1; transform: translateY(0%); }
-}
-@keyframes cf-eseg2-up-clip-b {
-  0%, 11.9% { opacity: 0; transform: translateY(100%); }
-  12% { opacity: 1; transform: translateY(100%); }
-  88%, 100% { opacity: 1; transform: translateY(0%); }
-}
-@keyframes cf-eseg2-up-inner-a {
-  0%, 12% { transform: translateY(-100%); }
-  88%, 100% { transform: translateY(0%); }
-}
-@keyframes cf-eseg2-up-inner-b {
-  0%, 12% { transform: translateY(-100%); }
-  88%, 100% { transform: translateY(0%); }
-}
-
-@keyframes cf-eseg3-clip-a {
-  0%, 87.9% { opacity: 0; transform: translateX(-100%); }
-  88% { opacity: 1; transform: translateX(-100%); }
-  100% { opacity: 1; transform: translateX(0%); }
-}
-@keyframes cf-eseg3-clip-b {
-  0%, 87.9% { opacity: 0; transform: translateX(-100%); }
-  88% { opacity: 1; transform: translateX(-100%); }
-  100% { opacity: 1; transform: translateX(0%); }
-}
-@keyframes cf-eseg3-inner-a {
-  0%, 88% { transform: translateX(100%); }
-  100% { transform: translateX(0%); }
-}
-@keyframes cf-eseg3-inner-b {
-  0%, 88% { transform: translateX(100%); }
-  100% { transform: translateX(0%); }
-}
-
-@keyframes cf-ec1-a { 0%, 11.9% { opacity: 0; } 12%, 100% { opacity: 1; } }
-@keyframes cf-ec1-b { 0%, 11.9% { opacity: 0; } 12%, 100% { opacity: 1; } }
-@keyframes cf-ec2-a { 0%, 87.9% { opacity: 0; } 88%, 100% { opacity: 1; } }
-@keyframes cf-ec2-b { 0%, 87.9% { opacity: 0; } 88%, 100% { opacity: 1; } }
-
 @keyframes cf-move-right-a { from { transform: translateX(0%); } to { transform: translateX(100%); } }
 @keyframes cf-move-right-b { from { transform: translateX(0%); } to { transform: translateX(100%); } }
 @keyframes cf-move-left-a { from { transform: translateX(100%); } to { transform: translateX(0%); } }
@@ -3908,33 +3355,6 @@ html:not([data-print]) .cf-step[data-kind="miss"] {
 @keyframes cf-move-down-b { from { transform: translateY(0%); } to { transform: translateY(100%); } }
 @keyframes cf-move-up-a { from { transform: translateY(100%); } to { transform: translateY(0%); } }
 @keyframes cf-move-up-b { from { transform: translateY(100%); } to { transform: translateY(0%); } }
-
-@keyframes cf-elbow-y-down-a {
-  0%, 12% { transform: translateY(0%); }
-  88%, 100% { transform: translateY(100%); }
-}
-@keyframes cf-elbow-y-down-b {
-  0%, 12% { transform: translateY(0%); }
-  88%, 100% { transform: translateY(100%); }
-}
-@keyframes cf-elbow-y-up-a {
-  0%, 12% { transform: translateY(100%); }
-  88%, 100% { transform: translateY(0%); }
-}
-@keyframes cf-elbow-y-up-b {
-  0%, 12% { transform: translateY(100%); }
-  88%, 100% { transform: translateY(0%); }
-}
-@keyframes cf-elbow-x-a {
-  0% { transform: translateX(var(--sx)); }
-  12%, 88% { transform: translateX(0px); }
-  100% { transform: translateX(var(--ex)); }
-}
-@keyframes cf-elbow-x-b {
-  0% { transform: translateX(var(--sx)); }
-  12%, 88% { transform: translateX(0px); }
-  100% { transform: translateX(var(--ex)); }
-}
 
 @keyframes cf-pkt-vis-a {
   0% { opacity: 0; }
